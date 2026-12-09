@@ -1,5 +1,8 @@
 # CLAUDE.md — Fly Me to the Moon (rocket engineering & orbital flight sim, GREY-BOX PHASE)
 
+## Repo rule (user)
+- This repo is only Fly Me to the Moon. Nothing from other projects (code, data, names, notes) goes in here.
+
 ## Game concept (user)
 Fly Me to the Moon is a first-person rocket engineering and spaceflight sandbox for PC and VR where you build a ship from the hangar floor up, inspect it at 1:1 scale, climb inside the hatch, and launch into a living, procedurally generated solar system governed by realistic orbital physics. Whether you aim for the Moon, slingshot past it toward distant planets and deep space, or navigate fiery Earth re-entries, it balances tactile aerospace realism and walkable zero-G ship interiors with an instant creative mode so you can either engineer serious interplanetary missions or strap together an absurd contraption just to see how far it goes.
 Game bible (shared doc): https://claude.ai/artifact/UwCz7M7ctDbXDHkKhfQNKF
@@ -19,7 +22,7 @@ Game bible (shared doc): https://claude.ai/artifact/UwCz7M7ctDbXDHkKhfQNKF
 - Texturing/art pass happens ONLY after the user approves the grey-box in-game.
 
 ## Deliverable
-- One `index.html` for code. Data assets only in `rocket/assets/`, each built by a script in `rocket/tools/` from a cited public source (user approved, Dec 9). No placeholder stubs or TODOs.
+- One `index.html` for code. Data assets only in `assets/`, each built by a script in `tools/` from a cited public source (user approved, Dec 9). No placeholder stubs or TODOs.
 - Three.js r187 via CDN ES modules (`importmap`), `BufferGeometryUtils.mergeGeometries`, `VRButton`.
 - Controls: PC (WASD + mouse, pointer lock) and WebXR VR (controller ray UI, teleport + smooth locomotion).
 
@@ -112,7 +115,7 @@ Planned (each later pass must add its part):
 
 ## Pass log
 ### Pass 1 (done; in-game check needed)
-- `rocket/index.html`: Earth (far shell RE-600 m + 3 tangent-plane LOD patches with own origins and holes), coastal equatorial site (pad mound, flame trench + deflector, hold-down table, 13-level gantry with switchback stairs at 0.18 m risers and an elevator, crew access arm aligned to the capsule hatch, 1 km crawlerway with a 5 % ramp, VAB 158 × 218 × 160 m with 139 m door, catwalks at 40 / 80 / 120 m and an elevator, mobile launcher platform, bunker with consoles, beach and ocean), one-draw starfield, ECI physics (RK4 1/120 s, Earth rotation, air-relative drag, Isp(p) thrust, propagating mass / CoM / inertia, gimbal + RCS torque, SAS hold / prograde / retrograde), staging into on-rails debris, Kepler readouts and on-rails warp, G and q·α structural failure, landing / splashdown / crash, floating origin (2 km).
+- `index.html`: Earth (far shell RE-600 m + 3 tangent-plane LOD patches with own origins and holes), coastal equatorial site (pad mound, flame trench + deflector, hold-down table, 13-level gantry with switchback stairs at 0.18 m risers and an elevator, crew access arm aligned to the capsule hatch, 1 km crawlerway with a 5 % ramp, VAB 158 × 218 × 160 m with 139 m door, catwalks at 40 / 80 / 120 m and an elevator, mobile launcher platform, bunker with consoles, beach and ocean), one-draw starfield, ECI physics (RK4 1/120 s, Earth rotation, air-relative drag, Isp(p) thrust, propagating mass / CoM / inertia, gimbal + RCS torque, SAS hold / prograde / retrograde), staging into on-rails debris, Kepler readouts and on-rails warp, G and q·α structural failure, landing / splashdown / crash, floating origin (2 km).
 - Default vehicle (until the editor in pass 2): Falcon-class 2-stage, 558 t, 9 × Merlin-class (914 kN vac, Isp 282/311), Merlin-Vac class (981 kN, 348 s), 3-crew capsule 9.5 t with RCS.
 - Test hook: `?test` exposes `window.__sim` (run, walk, liftKey, elements...).
 
@@ -139,7 +142,7 @@ Planned (each later pass must add its part):
 
 ### Player character (done; in-game check needed)
 - `assets/cooper.glb` (282 KB): "Cooper" by Julien Hondaa, CC BY-SA 4.0 (credit on the start screen; adaptation shared under the same license). Grey, auto-rigged (19 joints, identity bind rotations) by `tools/make_avatar.py` from the user's file.
-- Motion: the user's baked Mixamo locomotion `assets/mocap.json` (copy of cqc/models/anim/mocap.json, built by tools/bake_mocap.mjs) (8 directions x walk / run / sprint + idle), blended by real speed and direction, phase advanced by stride so feet do not slide; two-bone leg IK to the clip ankles + knee poles. The rifle low-ready lean is eased to an upright walk (swing-twist: lean x0.35-0.6, facing kept).
+- Motion: the user's Mixamo locomotion `assets/locomotion.json` (built by `tools/make_locomotion.mjs`; 8 directions x walk / run / sprint + idle only), blended by real speed and direction, phase advanced by stride so feet do not slide; two-bone leg IK to the clip ankles + knee poles. The low-ready lean is eased to an upright walk (swing-twist: lean x0.35-0.6, facing kept).
 - Head from the head pose; VR hands by arm IK (0 cm error tested); PC arms swing against the legs; a lower head (VR crouch) drops the hips up to 0.5 m. Body yaw follows the head when moving or past ~50 degrees.
 - Tested headless: all gaits + crouch + hands screenshots; multiplayer avatar 0.1 m from the other player. No protocol change (NET_PROTO 2).
 

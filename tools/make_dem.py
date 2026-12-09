@@ -1,4 +1,4 @@
-"""Build rocket/assets/earth_dem.bin.gz from NOAA ETOPO1 (public domain) netCDF grids fetched from ERDDAP:
+"""Build assets/earth_dem.bin.gz from NOAA ETOPO1 (public domain) netCDF grids fetched from ERDDAP:
   global 0.1 deg: https://coastwatch.pfeg.noaa.gov/erddap/griddap/etopo180.nc?altitude[(-90):6:(90)][(-180):6:(180)]
   local 1 arc-min around Kourou: ...?altitude[(1.2):1:(9.2)][(-56.8):1:(-48.8)]
 Usage: python3 make_dem.py global.nc local.nc out.bin.gz

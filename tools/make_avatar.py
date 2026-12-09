@@ -1,4 +1,4 @@
-"""Builds rocket/assets/cooper.glb: the player character as a grey-box skinned mesh.
+"""Builds assets/cooper.glb: the player character as a grey-box skinned mesh.
 
 Source: "Cooper" by Julien Hondaa, https://sketchfab.com/3d-models/cooper-4420e8085e2f42c7a2e153df8a984faf
 License: CC BY-SA 4.0. This adaptation (textures removed, re-oriented, rigged) is shared under the same license.
@@ -104,7 +104,7 @@ def main(src, dst):
         if kids: nd['children'] = kids
         nodes.append(nd)
     nodes.append({'name': 'cooper', 'mesh': 0, 'skin': 0})
-    g = {'asset': {'version': '2.0', 'generator': 'rocket/tools/make_avatar.py',
+    g = {'asset': {'version': '2.0', 'generator': 'tools/make_avatar.py',
                    'extras': {'title': 'Cooper (grey-box, rigged)', 'author': 'Julien Hondaa (https://sketchfab.com/julien_hondaa)',
                               'license': 'CC-BY-SA-4.0', 'source': 'https://sketchfab.com/3d-models/cooper-4420e8085e2f42c7a2e153df8a984faf'}},
          'scene': 0, 'scenes': [{'nodes': [0, len(J)]}], 'nodes': nodes,
