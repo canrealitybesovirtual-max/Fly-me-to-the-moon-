@@ -282,6 +282,69 @@ function moonH(x, y, z) {   // height (m) under the unit Moon-fixed direction, b
   const a = (i0 % 1440 + 1440) % 1440, b = (a + 1) % 1440, r0 = j0 * 1440, r1 = r0 + 1440, H = MDEM;
   return (H[r0 + a] * (1 - u) + H[r0 + b] * u) * (1 - w) + (H[r1 + a] * (1 - u) + H[r1 + b] * u) * w;
 }
+// ---- Moon below the DEM: craters 2 m - 16 km, placed by a hash of 3-D cells (every client and every LOD ring agrees).
+// Counts per octave [D, 2D): Neukum et al. 2001 production function at the local age's N(1) (Neukum chronology), capped by the
+// standard lunar equilibrium (Trask 1966: N(>D) = 10^-1.1 D^-2 per km²). Shape: Pike 1977 fresh simple craters (depth
+// 0.196 D^1.010, rim 0.036 D^1.014, km) times a degradation state (0.25-1); parabolic bowl, ejecta flank (r/R)^-3 to 2 R.
+// Fresh craters (1 in 10) have bright ejecta. Age from albedo: the darkest tenth (maria) 3.5 Ga, above the 30th percentile 4.1 Ga.
+const MOON_JPG = 'assets/moon.jpg';   // one reference: the bundle embeds it once
+const MAGE = await (async () => {
+  const bm = await createImageBitmap(await (await fetch(MOON_JPG)).blob(), { resizeWidth: 512, resizeHeight: 256, resizeQuality: 'medium' });
+  const cv = new OffscreenCanvas(512, 256), g = cv.getContext('2d'); g.drawImage(bm, 0, 0); const px = g.getImageData(0, 0, 512, 256).data;
+  const L = new Float32Array(512 * 256); for (let i = 0; i < L.length; i++) L[i] = 0.2126 * px[4 * i] + 0.7152 * px[4 * i + 1] + 0.0722 * px[4 * i + 2];
+  const q = Float32Array.from(L).sort(), a = q[Math.floor(q.length * 0.1)], b = q[Math.floor(q.length * 0.3)];
+  for (let i = 0; i < L.length; i++) L[i] = 3.5 + 0.6 * smooth(a, b, L[i]);
+  return L;
+})();
+const CR = (() => {
+  const NPF = [-3.557528, 0.781027, 1.021521, -0.156012, -0.444058, 0.019977, 0.086850, -0.005874, -0.006809, 8.25e-4, 5.54e-5];
+  const N = (D, T) => {   // cumulative craters > D km per km²
+    const eq = 0.0794 / (D * D); if (D < 0.01) return eq;
+    const x = Math.log10(D); let s = 0, p = x; for (const a of NPF) { s += a * p; p *= x; }
+    return Math.min((5.44e-14 * (Math.exp(6.93 * T) - 1) + 8.38e-4 * T) * 10 ** s, eq);
+  };
+  const O = 13, NT = 7, ex = new Float64Array(O * NT), lam = new Float64Array(O * NT), vary = [];
+  for (let o = 0; o < O; o++) {   // octave o: D from 2^(o+1) m, cell 2^(o+2) m (a crater's reach, 2 R, never passes a neighbour cell)
+    const D = 2 ** (o + 1), s = 2 * D; let lo = Infinity, hi = 0;
+    for (let t = 0; t < NT; t++) { const l = (N(D / 1000, 3.5 + 0.1 * t) - N(2 * D / 1000, 3.5 + 0.1 * t)) * 1e-6 * s * s; lam[o * NT + t] = l; ex[o * NT + t] = Math.exp(-l); lo = Math.min(lo, l); hi = Math.max(hi, l); }
+    vary.push(hi > lo * 1.02);
+  }
+  return { O, NT, lam, ex, vary, c: new Float64Array(8 * 8), hs: 0 };
+})();
+function crRand() { let h = CR.hs = (CR.hs + 0x9e3779b9) | 0; h = Math.imul(h ^ (h >>> 16), 0x85ebca6b); h = Math.imul(h ^ (h >>> 13), 0xc2b2ae35); return ((h ^ (h >>> 16)) >>> 0) / 4294967296; }
+function crCell(o, ix, iy, iz) {   // craters of octave o centred in cell (ix, iy, iz) near the reference sphere -> CR.c rows [dir x y z, rim height, depth, D, bright]
+  const s = 2 ** (o + 2), R = MOON.R, mx = (ix + 0.5) * s, my = (iy + 0.5) * s, mz = (iz + 0.5) * s, mr = Math.hypot(mx, my, mz);
+  if (Math.abs(mr - R) > 1.37 * s) return 0;
+  CR.hs = Math.imul(ix, 0x8da6b343) ^ Math.imul(iy, 0xd8163841) ^ Math.imul(iz, 0xcb1ab31f) ^ Math.imul(o + 1, 0x165667b1);
+  let t = 0;
+  if (CR.vary[o]) { const T = MAGE[clamp(Math.floor((90 - Math.asin(my / mr) / D2R) * 256 / 180), 0, 255) * 512 + (Math.floor((Math.atan2(-mz, mx) / D2R + 180) * 512 / 360) & 511)]; t = clamp(Math.round((T - 3.5) * 10), 0, CR.NT - 1); }
+  const l = CR.lam[o * CR.NT + t]; let u = crRand(), p = CR.ex[o * CR.NT + t], c = p, k = 0;
+  while (u > c && k < 7) { k++; p *= l / k; c += p; }   // Poisson
+  let n = 0; const C = CR.c;
+  for (let q = 0; q < k; q++) {
+    const x = (ix + crRand()) * s, y = (iy + crRand()) * s, z = (iz + crRand()) * s, r = Math.hypot(x, y, z);
+    const D = 2 ** (o + 1) / Math.sqrt(1 - 0.75 * crRand()), g = 0.25 + 0.75 * crRand(), f = crRand();   // D^-2 within the octave
+    if (Math.abs(r - R) > s / 2) continue;   // a shell one cell thick: uniform per area
+    const b = n * 8, Dk = D / 1000; C[b] = x / r; C[b + 1] = y / r; C[b + 2] = z / r;
+    C[b + 3] = 36 * Dk ** 1.014 * g; C[b + 4] = 196 * Dk ** 1.010 * g; C[b + 5] = D; C[b + 6] = f > 0.9 ? (f - 0.9) * 4 : 0; n++;
+  }
+  return n;
+}
+function crH(b, x) {   // height of crater row b at x m from its centre (0 past 2 R)
+  const C = CR.c, rr = 2 * x / C[b + 5]; if (rr >= 2) return 0;
+  return rr < 1 ? C[b + 3] - C[b + 4] * (1 - rr * rr) : C[b + 3] / (rr * rr * rr) * (2 - rr) * (2 - rr);
+}
+function moonHd(x, y, z) {   // LOLA + every crater: the ground a lander touches (unit Moon-fixed direction)
+  let h = moonH(x, y, z); const R = MOON.R, C = CR.c;
+  for (let o = 0; o < CR.O; o++) {
+    const s = 2 ** (o + 2), ix = Math.floor(x * R / s), iy = Math.floor(y * R / s), iz = Math.floor(z * R / s);
+    for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) for (let c = -1; c <= 1; c++) {
+      const n = crCell(o, ix + a, iy + b, iz + c);
+      for (let q = 0; q < n; q++) h += crH(q * 8, R * Math.hypot(x - C[q * 8], y - C[q * 8 + 1], z - C[q * 8 + 2]));
+    }
+  }
+  return h;
+}
 SITE_ELEV = Math.max(2, Math.round(terrainRaw(SITE_LAT / D2R, SITE_LON / D2R)));
 const SITE_O = SU.clone().multiplyScalar(RE + SITE_ELEV);
 const origin = new THREE.Vector3();   // floating origin (ECI, Float64)
@@ -602,22 +665,22 @@ sunDisc.frustumCulled = false; sunDisc.renderOrder = -4; scene.add(sunDisc);
 // factor (uF) chosen so the whole disc follows the Moon's measured fading with phase (0.026 mag/° + 4e-9 α⁴); earthshine on the
 // night side (the Earth: geometric albedo 0.367, a Lambert sphere at its phase); the Earth's umbra and penumbra in an eclipse.
 // Seen from the Earth it is drawn before the air passes (they veil and redden it); from space after them, depth-tested.
-const MOON_U = { uCol: { value: TEXL.load('assets/moon.jpg', t => { t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; }) }, uNrm: { value: TEXL.load('assets/moon_nrm.jpg') },
+const MOON_U = { uCol: { value: TEXL.load(MOON_JPG, t => { t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; }) }, uNrm: { value: TEXL.load('assets/moon_nrm.jpg') },
   uSun: { value: new THREE.Vector3() }, uEarth: { value: new THREE.Vector3() }, uEP: { value: new THREE.Vector3() }, uCam: { value: new THREE.Vector3() }, uE: { value: SUN_E }, uF: { value: 1 }, uEs: { value: 0 } };
 // one shading for the sphere and the LOD patches: vP is the Moon-fixed point (patch origin uC + vertex); the sphere skips the
 // cells the outer visible patch covers (uHh = its half size / R, 0 = none), measured on the patch's tangent plane
-const moonMat = () => new THREE.ShaderMaterial({ uniforms: { ...MOON_U, uC: { value: new THREE.Vector3() }, uHc: { value: new THREE.Vector3() }, uHE: { value: new THREE.Vector3() }, uHN: { value: new THREE.Vector3() }, uHh: { value: 0 } },
+const moonMat = (geo = 0) => new THREE.ShaderMaterial({ uniforms: { ...MOON_U, uGeo: { value: geo }, uC: { value: new THREE.Vector3() }, uHc: { value: new THREE.Vector3() }, uHE: { value: new THREE.Vector3() }, uHN: { value: new THREE.Vector3() }, uHh: { value: 0 } },
   vertexShader: `
   #include <common>
   #include <logdepthbuf_pars_vertex>
-  uniform vec3 uC; varying vec3 vP;
-  void main() { vP = uC + position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+  uniform vec3 uC; attribute float aS, aA; varying vec3 vP, vN; varying float vS, vA;
+  void main() { vP = uC + position; vN = normal; vS = aS; vA = aA; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
     #include <logdepthbuf_vertex>
   }`,
   fragmentShader: `
   #include <common>
   #include <logdepthbuf_pars_fragment>
-  uniform sampler2D uCol, uNrm; uniform vec3 uSun, uEarth, uEP, uCam, uHc, uHE, uHN; uniform float uE, uF, uEs, uHh; varying vec3 vP;
+  uniform sampler2D uCol, uNrm; uniform vec3 uSun, uEarth, uEP, uCam, uHc, uHE, uHN; uniform float uE, uF, uEs, uHh, uGeo; varying vec3 vP, vN; varying float vS, vA;
   vec4 equi(sampler2D s, vec2 uv) {   // seam-safe mip selection across 180°
     vec2 dx = dFdx(uv), dy = dFdy(uv); float u2 = fract(uv.x + 0.5), ax = dFdx(u2), ay = dFdy(u2);
     if (abs(ax) + abs(ay) < abs(dx.x) + abs(dy.x)) { dx.x = ax; dy.x = ay; }
@@ -629,12 +692,13 @@ const moonMat = () => new THREE.ShaderMaterial({ uniforms: { ...MOON_U, uC: { va
     if (uHh > 0.0) { float k = dot(d, uHc); if (k > 0.0 && max(abs(dot(d, uHE)), abs(dot(d, uHN))) < uHh * k) discard; }
     float la = asin(clamp(d.y, -1.0, 1.0)), lo = atan(-d.z, d.x);
     vec2 uv = vec2(lo / (2.0 * PI) + 0.5, la / PI + 0.5);
-    vec3 alb = equi(uCol, uv).rgb * 0.40;
-    vec2 sl = (equi(uNrm, uv).rg - 0.5) * 1.4;   // east / north slope
-    vec3 e = normalize(vec3(d.z, 0.0, -d.x) + vec3(1e-7, 0.0, 0.0)), nn = cross(d, e);
-    vec3 n = normalize(d - sl.x * e - sl.y * nn), v = normalize(uCam - vP);
+    vec3 alb = equi(uCol, uv).rgb * 0.40 * (1.0 + vA);
+    vec3 n, v = normalize(uCam - vP);
+    if (uGeo > 0.5) n = normalize(vN);   // LOD patches: the mesh (LOLA + craters), shadows marched on the CPU (vS)
+    else { vec2 sl = (equi(uNrm, uv).rg - 0.5) * 1.4;   // the far sphere: LOLA east / north slope
+      vec3 e = normalize(vec3(d.z, 0.0, -d.x) + vec3(1e-7, 0.0, 0.0)), nn = cross(d, e); n = normalize(d - sl.x * e - sl.y * nn); }
     float mu0 = dot(n, uSun), mu = max(dot(n, v), 0.0);
-    float ls = mu0 > 0.0 ? 2.0 * mu0 / (mu0 + mu + 1e-4) * smoothstep(-0.006, 0.002, dot(d, uSun)) : 0.0;   // slopes catch light just past the terminator
+    float ls = mu0 > 0.0 ? 2.0 * mu0 / (mu0 + mu + 1e-4) * vS * smoothstep(uGeo > 0.5 ? -0.08 : -0.006, 0.002, dot(d, uSun)) : 0.0;   // slopes catch light just past the terminator
     vec3 q = vP - uEP; float al = dot(q, uSun), sh = 1.0;   // the Earth's shadow (cone of the sun's disc past the Earth)
     if (al < 0.0) sh = smoothstep(6.39e6 + al * 0.00461, 6.39e6 - al * 0.00470, length(q - al * uSun));
     vec3 c = alb * (uE * uF * sh * ls + uEs * max(dot(n, uEarth), 0.0)) * RECIPROCAL_PI;
@@ -645,7 +709,8 @@ const moonMat = () => new THREE.ShaderMaterial({ uniforms: { ...MOON_U, uC: { va
 const moonMesh = new THREE.Mesh((() => {   // LOLA relief on the sphere (limb and far views); the patches carry it near the camera
   const g = new THREE.SphereGeometry(MOON.R, 256, 128), P = g.attributes.position.array;
   for (let k = 0; k < P.length; k += 3) { const x = P[k] / MOON.R, y = P[k + 1] / MOON.R, z = P[k + 2] / MOON.R, r = MOON.R + moonH(x, y, z); P[k] = x * r; P[k + 1] = y * r; P[k + 2] = z * r; }
-  g.deleteAttribute('normal'); g.deleteAttribute('uv'); return g;
+  g.deleteAttribute('uv'); const nv = P.length / 3;
+  g.setAttribute('aS', new THREE.BufferAttribute(new Float32Array(nv).fill(1), 1)); g.setAttribute('aA', new THREE.BufferAttribute(new Float32Array(nv), 1)); return g;
 })(), moonMat());
 moonMesh.frustumCulled = false; scene.add(moonMesh);
 const _mc = new THREE.Vector3(), _ms = new THREE.Vector3();
@@ -653,12 +718,17 @@ function moonPlace(cAlt) {   // after updateEarth: pose, light, LOD patches and 
   moonMesh.position.set(MOON.r[0] - origin.x, MOON.r[1] - origin.y, MOON.r[2] - origin.z); moonMesh.quaternion.copy(MOON.q);
   const ro = cAlt < ATM_TOP ? -3.5 : -0.5; moonMesh.renderOrder = ro;
   _mc.set(camECI.x - MOON.r[0], camECI.y - MOON.r[1], camECI.z - MOON.r[2]).applyQuaternion(MOON.qi); const mr = _mc.length();
-  const mla = Math.asin(_mc.y / mr), mlo = Math.atan2(-_mc.z, _mc.x), H = moonMesh.material.uniforms; let out = null;
-  for (const p of mPatches) { p.update(mla, mlo, mr - MOON.R); if (p.mesh.visible) { p.place(); p.mesh.renderOrder = ro; out = p; } }
+  const mla = Math.asin(_mc.y / mr), mlo = Math.atan2(-_mc.z, _mc.x), H = moonMesh.material.uniforms; let out = null, stale = null;
+  MOON_U.uSun.value.copy(SUN).applyQuaternion(MOON.qi);
+  for (const p of mPatches) {
+    p.update(mla, mlo, mr - MOON.R); if (!p.mesh.visible) continue;
+    p.place(); p.mesh.renderOrder = ro; out = p;
+    if (p.sun.dot(MOON_U.uSun.value) < 0.9999996 && (!stale || p.shT > stale.shT)) stale = p; p.shT++;
+  }
+  stale?.shade();
   H.uHh.value = out ? (out.size / 2 - out.step) / MOON.R : 0;
   if (out) { H.uHc.value.copy(out.C).normalize(); H.uHE.value.copy(out.E); H.uHN.value.copy(out.N); }
   const u = MOON_U, dm = Math.hypot(MOON.r[0], MOON.r[1], MOON.r[2]);
-  u.uSun.value.copy(SUN).applyQuaternion(MOON.qi);
   u.uEP.value.set(-MOON.r[0], -MOON.r[1], -MOON.r[2]).applyQuaternion(MOON.qi); u.uEarth.value.copy(u.uEP.value).normalize();
   u.uCam.value.set(camECI.x - MOON.r[0], camECI.y - MOON.r[1], camECI.z - MOON.r[2]).applyQuaternion(MOON.qi);
   const a = Math.min(Math.acos(clamp(u.uCam.value.dot(u.uSun.value) / u.uCam.value.length(), -1, 1)), 170 * D2R), ad = a / D2R;   // phase angle at the Moon
@@ -778,7 +848,7 @@ class Patch {   // grid on the tangent plane, projected onto a body's sphere (B:
   constructor(B, size, res, sink, maxAlt, inner) {
     Object.assign(this, { B, size, res, step: size / res, sink, maxAlt, inner, lat: NaN, lon: NaN, hole: '',
       C: new THREE.Vector3(), E: new THREE.Vector3(), N: new THREE.Vector3() });
-    const n = res + 1;
+    const n = res + 1; this.dir = new Float64Array(n * n * 3); this.hgt = new Float64Array(n * n);
     this.geo = new THREE.BufferGeometry();
     this.pos = new Float32Array(n * n * 3);
     this.geo.setAttribute('position', new THREE.BufferAttribute(this.pos, 3));
@@ -805,17 +875,19 @@ class Patch {   // grid on the tangent plane, projected onto a body's sphere (B:
     this.E.set(ex, 0, ez); this.N.set(nx, ny, nz);
     const { R, h: H } = this.B, hc = H(cx, cy, cz) - this.sink;
     this.C.set(cx, cy, cz).multiplyScalar(R + hc);
-    const n = this.res + 1, P = this.pos; this.mesh.material.uniforms.uC.value.copy(this.C);
+    const n = this.res + 1, P = this.pos, Dr = this.dir, Hg = this.hgt; this.mesh.material.uniforms.uC.value.copy(this.C);
     for (let j = 0, k = 0; j < n; j++) for (let i = 0; i < n; i++, k += 3) {
       const u = (i - this.res / 2) * this.step, v = (j - this.res / 2) * this.step;
       let x = cx * R + ex * u + nx * v, y = cy * R + ny * v, z = cz * R + ez * u + nz * v;
       const l = Math.hypot(x, y, z); x /= l; y /= l; z /= l;
-      const r = R + H(x, y, z) - this.sink;
-      P[k] = x * r - this.C.x; P[k + 1] = y * r - this.C.y; P[k + 2] = z * r - this.C.z;
+      Dr[k] = x; Dr[k + 1] = y; Dr[k + 2] = z; Hg[k / 3] = H(x, y, z);
     }
+    this.detail();
+    for (let k = 0; k < Dr.length; k += 3) { const r = R + Hg[k / 3] - this.sink; P[k] = Dr[k] * r - this.C.x; P[k + 1] = Dr[k + 1] * r - this.C.y; P[k + 2] = Dr[k + 2] * r - this.C.z; }
     this.geo.attributes.position.needsUpdate = true;
     this.geo.setIndex(this.full); this.geo.computeVertexNormals(); this.geo.setIndex(this.idx);
   }
+  detail() {}
   cutHole() {   // skip the cells the inner ring covers, wherever that ring is centred now (inner rings snap independently)
     const I = this.inner, on = !!I && I.mesh.visible;
     if (on === this.hOn && (!on || (I.lat === this.hLat && I.lon === this.hLon))) return;
@@ -832,12 +904,74 @@ class Patch {   // grid on the tangent plane, projected onto a body's sphere (B:
   }
   place() { const { q, c } = this.B; this.mesh.position.copy(this.C).applyQuaternion(q).sub(origin); if (c) { this.mesh.position.x += c[0]; this.mesh.position.y += c[1]; this.mesh.position.z += c[2]; } this.mesh.quaternion.copy(q); }
 }
+class MoonPatch extends Patch {   // + craters below the DEM (faded at the edge where the next ring leaves them out), sun shadows, bright ejecta
+  constructor(...a) {
+    super(...a); const nv = (this.res + 1) ** 2;
+    this.sh = new Float32Array(nv); this.alb = new Float32Array(nv); this.sun = new THREE.Vector3(); this.shT = 0;
+    this.geo.setAttribute('aS', new THREE.BufferAttribute(this.sh, 1)); this.geo.setAttribute('aA', new THREE.BufferAttribute(this.alb, 1));
+  }
+  detail() {
+    const res = this.res, n = res + 1, st = this.step, R = MOON.R, Dr = this.dir, Hg = this.hgt, A = this.alb, C = CR.c, half = this.size / 2;
+    const cn = _c.copy(this.C).normalize(), E = this.E, N = this.N, oSt = this.outer ? this.outer.step : Infinity; A.fill(0);
+    const ax = Math.abs(cn.x) > Math.abs(cn.y) ? (Math.abs(cn.x) > Math.abs(cn.z) ? 0 : 2) : (Math.abs(cn.y) > Math.abs(cn.z) ? 1 : 2);   // columns along the dominant axis
+    const a1 = (ax + 1) % 3, a2 = (ax + 2) % 3, sg = Math.sign(ax === 0 ? cn.x : ax === 1 ? cn.y : cn.z);
+    let p0 = Infinity, p1 = -Infinity, q0 = Infinity, q1 = -Infinity;
+    for (let k = 0; k < Dr.length; k += 3) { const p = Dr[k + a1] * R, q = Dr[k + a2] * R; p0 = Math.min(p0, p); p1 = Math.max(p1, p); q0 = Math.min(q0, q); q1 = Math.max(q1, q); }
+    const I = [0, 0, 0];
+    for (let o = 0; o < CR.O; o++) {
+      if (2 ** (o + 2) < st) continue;   // the octave's biggest craters are below this grid
+      const s = 2 ** (o + 2), fade = s < oSt;
+      for (let ip = Math.floor(p0 / s) - 1; ip <= Math.floor(p1 / s) + 1; ip++) for (let iq = Math.floor(q0 / s) - 1; iq <= Math.floor(q1 / s) + 1; iq++) {
+        const pp = (ip + 0.5) * s, qq = (iq + 0.5) * s, w2 = R * R - pp * pp - qq * qq; if (w2 <= 0) continue;
+        const w = sg * Math.sqrt(w2);
+        for (let iw = Math.floor((w - 1.5 * s) / s); iw <= Math.floor((w + 1.5 * s) / s); iw++) {
+          I[ax] = iw; I[a1] = ip; I[a2] = iq; const m = crCell(o, I[0], I[1], I[2]);
+          for (let c = 0; c < m; c++) {
+            const b = c * 8, dc = C[b] * cn.x + C[b + 1] * cn.y + C[b + 2] * cn.z; if (dc < 0.5) continue;
+            const gi = R * (C[b] * E.x + C[b + 1] * E.y + C[b + 2] * E.z) / dc / st + res / 2, gj = R * (C[b] * N.x + C[b + 1] * N.y + C[b + 2] * N.z) / dc / st + res / 2, rg = C[b + 5] / st + 1;
+            const i0 = Math.max(0, Math.ceil(gi - rg)), i1 = Math.min(res, Math.floor(gi + rg)), j0 = Math.max(0, Math.ceil(gj - rg)), j1 = Math.min(res, Math.floor(gj + rg));
+            for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
+              const k = j * n + i, x = R * Math.hypot(Dr[3 * k] - C[b], Dr[3 * k + 1] - C[b + 1], Dr[3 * k + 2] - C[b + 2]), h = crH(b, x); if (h === 0) continue;
+              const f = fade ? smooth(half, 0.8 * half, Math.max(Math.abs(i - res / 2), Math.abs(j - res / 2)) * st) : 1;
+              Hg[k] += h * f; if (C[b + 6] > 0 && x < C[b + 5]) A[k] += C[b + 6] * (x < C[b + 5] / 2 ? 1 : 2 - 2 * x / C[b + 5]) * f;
+            }
+          }
+        }
+      }
+    }
+    this.geo.attributes.aA.needsUpdate = true;
+  }
+  build(lat, lon) { super.build(lat, lon); this.shade(); }
+  shade() {   // sun light per vertex: the highest horizon toward the sun on this grid (exact chords: curvature included), soft over the sun's disc
+    const S = this.sun.copy(MOON_U.uSun.value), res = this.res, n = res + 1, P = this.pos, Dr = this.dir, Hg = this.hgt, L = this.sh, st = this.step;
+    this.shT = 0; const se = S.dot(this.E), sn = S.dot(this.N), t = Math.hypot(se, sn), di = se / t, dj = sn / t;
+    let hx = -Infinity; for (let k = 0; k < Hg.length; k++) hx = Math.max(hx, Hg[k]);
+    for (let j = 0, k = 0; j < n; j++) for (let i = 0; i < n; i++, k++) {
+      const ux = Dr[3 * k], uy = Dr[3 * k + 1], uz = Dr[3 * k + 2], sinS = S.x * ux + S.y * uy + S.z * uz;
+      if (sinS < -0.1 || t < 1e-6) { L[k] = sinS < 0 ? 0 : 1; continue; }
+      let m = -1;
+      for (let q = 1; ; q++) {
+        const i2 = Math.round(i + di * q), j2 = Math.round(j + dj * q); if (!(i2 >= 0 && j2 >= 0 && i2 <= res && j2 <= res)) break;
+        const k2 = j2 * n + i2, wx = P[3 * k2] - P[3 * k], wy = P[3 * k2 + 1] - P[3 * k + 1], wz = P[3 * k2 + 2] - P[3 * k + 2], wl = Math.hypot(wx, wy, wz);
+        m = Math.max(m, (wx * ux + wy * uy + wz * uz) / wl);
+        if (m > sinS + 0.0047 || (hx - Hg[k]) / (q * st) < Math.max(m, sinS - 0.0047)) break;   // settled: nothing further changes it
+      }
+      L[k] = smooth(-0.0047, 0.0047, sinS - m);
+    }
+    this.geo.attributes.aS.needsUpdate = true;
+  }
+}
 // nested rings, each ~6x the last; a ring skips the cells its inner ring covers and sits slightly lower to hide seams
-function rings(B, list) { const out = []; for (const [size, res, sink, maxAlt] of list) out.push(new Patch(B, size, res, sink, maxAlt, out[out.length - 1])); return out; }
+function rings(B, list, K = Patch) {
+  const out = []; for (const [size, res, sink, maxAlt] of list) out.push(new K(B, size, res, sink, maxAlt, out[out.length - 1]));
+  for (let i = 0; i < out.length - 1; i++) out[i].outer = out[i + 1];
+  return out;
+}
 const patches = rings({ R: RE, h: (x, y, z) => Math.max(terrainH(x, y, z), 0), mat: earthMat, q: earthQ, c: null },
   [[4000, 100, 0, 25e3], [24000, 96, 0.3, 150e3], [150000, 96, 2, 900e3], [900000, 96, 15, 5e6], [5000000, 96, 120, 3e7]]);
-// the Moon: the same rings on LOLA heights (no outer 5000 km ring: the displaced sphere covers the rest, holed under them)
-const mPatches = rings({ R: MOON.R, h: moonH, mat: moonMat, q: MOON.q, c: MOON.r }, [[4000, 100, 0, 25e3], [24000, 96, 0.3, 150e3], [150000, 96, 2, 900e3], [900000, 96, 15, 3e6]]);
+// the Moon: rings down to 2.5 m cells on LOLA heights + craters (no 5000 km ring: the displaced sphere covers the rest, holed under them)
+const mPatches = rings({ R: MOON.R, h: moonH, mat: () => moonMat(1), q: MOON.q, c: MOON.r },
+  [[250, 100, 0, 1500], [1000, 100, 0.05, 6e3], [4000, 100, 0.3, 25e3], [24000, 96, 2, 150e3], [150000, 96, 15, 900e3], [900000, 96, 60, 3e6]], MoonPatch);
 
 // =============================================================== launch complex (local frame, 1 unit = 1 m)
 const solids = [], ramps = [], dyn = [];   // collision for walking + vessel contact
@@ -1263,7 +1397,12 @@ const vessel = { root: new THREE.Group(), inner: new THREE.Group(), r: new Float
   q: new THREE.Quaternion(), qE: new THREE.Quaternion(), w: new THREE.Vector3(), ecef: new THREE.Vector3(), com: new THREE.Vector3(), tqExt: new THREE.Vector3(), cop: new THREE.Vector3(), aP: new THREE.Vector3(), flames: [], canopies: [] };   // aP: proper acceleration (ECI)
 vessel.root.add(vessel.inner); scene.add(vessel.root);
 // EVA body: astronaut + suit + MMU-class backpack (15 N per axis, cold nitrogen Isp 65 s, 11.8 kg: ~25 m/s), on its own conic
-const EVA = { on: false, r: new Float64Array(3), v: new Float64Array(3), q: new THREE.Quaternion(), gas: 0, jet: new THREE.Vector3(), third: false, mesh: null, h: { h: 10 } };
+const EVA = { on: false, r: new Float64Array(3), v: new Float64Array(3), q: new THREE.Quaternion(), gas: 0, jet: new THREE.Vector3(), third: false, mesh: null, h: { h: 10 },
+  surf: false, gnd: false, hd: new THREE.Vector3(), pt: 0, jump: false, mp: new THREE.Vector3(), mu: new THREE.Vector3() };   // surf: on foot on the Moon (state mp / mu from the
+// Moon's centre, inertial axes; heading hd Moon-fixed, head pitch pt)
+// on foot on the Moon (A7L-class suit + backpack, ~170 kg with the crew): walk 1 m/s, lope 2 m/s (Apollo 16 records ~2.2 m/s),
+// traction ~0.8 of the 1.62 m/s² weight (slow to start and stop), a jump leaves at 1.3 m/s (~0.5 m high); eye 1.7 m over the boots
+const EVA_EYE = 1.7, EVA_WALK = 1.0, EVA_LOPE = 2.0, EVA_TRAC = 0.8, EVA_JUMP = 1.3;
 const EVA_DRY = 298.2, EVA_GAS = 11.8, EVA_F = 15, EVA_ISP = 65;
 const CANOPY_GEO = new THREE.SphereGeometry(1, 16, 8, 0, Math.PI * 2, 0, Math.PI / 2);
 // ---- exhaust plumes: emissive, additive, shaped by the nozzle's pressure ratio. Colour and sea-level peak radiance by
@@ -1313,7 +1452,7 @@ const PLUME_LIGHT = new THREE.PointLight(0xffffff, 0); scene.add(PLUME_LIGHT);  
 let LAUNCH_CRAFT = null;   // the craft rolled out to your pad (from the hangar)
 
 function resetVessel() {
-  careerRecover(); EVA.on = false;
+  careerRecover(); EVA.on = EVA.surf = false;
   for (const k in vessel.groups || {}) { vessel.inner.remove(vessel.groups[k]); vessel.groups[k].traverse(o => o.geometry?.dispose()); }
   for (const f of vessel.flames) f.visible = false;
   for (const c of vessel.canopies) vessel.inner.remove(c); vessel.canopies.length = 0;
@@ -1493,32 +1632,39 @@ function boosterSpec(parts) {   // can this stage fly itself home? legs, grid fi
 // burn at 80 % thrust (with drag) would just stop at ~15 m, braking to there, then a held descent rate with horizontal speed (and the
 // offset to the target) nulled, tilt <= 15°. kd = 0.5 CdA / m (drag accel = kd ρ u²), alt0 = altitude of the surface reference.
 // st.burn latches once the burn starts; returns LG.dir (thrust direction) and LG.thr (fraction of full thrust, 0 = engines off).
-function stopHeight(h, vd, vh, a, g, kd, alt0) {   // braking ahead in 2-D (thrust a and drag along -velocity): height where it stops
+function stopHeight(h, vd, vh, a, g, kd, alt0, R0) {   // braking ahead in 2-D (thrust a and drag along -velocity, gravity less the
+  const dt = Math.max(0.05, Math.hypot(vd, vh) / a / 1500);   // centrifugal relief of the speed over a curved ground of radius R0): height where it stops
   for (let k = 0; k < 4000; k++) {
-    const sp = Math.hypot(vd, vh); if (sp < 5 || vd < 0 || h < 0) return h;
+    const sp = Math.hypot(vd, vh); if (sp < 5 || h < 0) return h;
     const dec = a + kd * atmosphere(alt0 + h) * sp * sp;
-    vd += (g - dec * vd / sp) * 0.05; vh -= dec * vh / sp * 0.05; h -= vd * 0.05;
+    vd += (g - vh * vh / (R0 + h) - dec * vd / sp) * dt; vh -= dec * vh / sp * dt; h -= vd * dt;
   }
   return h;
 }
-function landGuide(st, up, u, h, aMax, aMin, g, off, kd, alt0) {
+// where the braking burn should stop: 15 m; in vacuum higher while far to go (unseen ground ahead, 5 % of the braking distance,
+// up to 3 km: like Apollo's "high gate"), so the last part is near vertical over ground the radar sees
+const gate = (vh, aMax, kd) => 15 + (kd ? 0 : Math.min(3000, 0.05 * vh * vh / (1.6 * aMax)));
+function landGuide(st, up, u, h, aMax, aMin, g, off, kd, alt0, R0) {   // R0: radius of the ground under it
   const us = u.length(), vdown = -u.dot(up);
   if (!st.burn) {
     LG.dir.copy(u).negate().addScaledVector(up, Math.max(0, 60 - us)).normalize(); LG.thr = 0;   // retrograde; engines down while slow (near apex retrograde is undefined)
     if (vdown <= 0 || h > 40e3 || (st.chk = (st.chk || 0) - 1) > 0) return LG;
-    const left = stopHeight(h, vdown, Math.sqrt(Math.max(us * us - vdown * vdown, 0)), 0.8 * aMax, g, kd, alt0) - 15 - 0.3 * vdown;
+    const vh = Math.sqrt(Math.max(us * us - vdown * vdown, 0)), left = stopHeight(h, vdown, vh, 0.8 * aMax, g, kd, alt0, R0) - gate(vh, aMax, kd) - 0.3 * vdown;
     st.chk = clamp(Math.floor(30 * left / vdown), 1, 15);   // look ahead again in half the time the margin lasts (at most 15 steps): ignition on the right step
     if (left > 0) return LG;
     st.burn = true;
   }
   const vt = Math.min(1.5 + 0.12 * Math.max(h, 0), 40);   // descent rate to hold near the ground
-  if (h > 25 && us > 15) {   // braking along retrograde: vertical deceleration (thrust + drag) to reach 15 m at 3 m/s
-    const cosv = clamp(vdown / us, 0.3, 1), aV = Math.max(vdown * vdown - 9, 0) / (2 * Math.max(h - 15, 1)) + g - kd * atmosphere(alt0 + h) * us * vdown / 3;   // 3 m/s at 15 m; drag falls with v², so a third of today's drag is the average left
+  if (h > 25 && us > 15 && !kd) {   // no air (the Moon): braking along retrograde, throttled so the predicted stop stays at 15 m (a shallow
+    if ((st.lc = (st.lc || 0) - 1) <= 0) { st.lc = 6; const vh = Math.sqrt(Math.max(us * us - vdown * vdown, 0)); st.left = stopHeight(h, vdown, vh, 0.8 * aMax, g, 0, alt0, R0) - gate(vh, aMax, 0); }   // orbital descent is mostly horizontal)
+    LG.dir.copy(u).multiplyScalar(-1 / us); LG.thr = clamp(0.8 - 0.8 * st.left / Math.max(h, 200), 0, 1);
+  } else if (h > 25 && us > 15) {   // braking along retrograde: vertical deceleration (thrust + drag) to reach 15 m at 3 m/s
+    const cosv = clamp(vdown / us, 0.3, 1), aV = Math.max(vdown * vdown - 9, 0) / (2 * Math.max(h - 15, 1)) + g - (us * us - vdown * vdown) / (R0 + h) - kd * atmosphere(alt0 + h) * us * vdown / 3;   // 3 m/s at 15 m; drag falls with v², so a third of today's drag is the average left
     LG.dir.copy(u).multiplyScalar(-1 / us); LG.thr = Math.max(aV, 0) / cosv / aMax;
   } else {
     const aV = Math.max(g + 2 * (vdown - vt), 0);
     _lgh.copy(u).addScaledVector(up, vdown).multiplyScalar(-0.8); if (off) _lgh.addScaledVector(off, -0.05 * clamp((h - 20) / 60, 0, 1));   // seek the target high up; the last 20 m only null the drift
-    const hl = _lgh.length(), hmax = aV * 0.27; if (hl > hmax) _lgh.multiplyScalar(hmax / hl);
+    const hl = _lgh.length(), hmax = aV * (kd ? 0.27 : 0.58);   // tilt up to 15° in air, 30° in vacuum (weak gravity, little vertical thrust to lean) if (hl > hmax) _lgh.multiplyScalar(hmax / hl);
     LG.dir.copy(up).multiplyScalar(aV).add(_lgh); const al = LG.dir.length();
     if (al < 1e-6) { LG.dir.copy(up); LG.thr = 0; } else { LG.dir.divideScalar(al); LG.thr = al / aMax; }
   }
@@ -1638,7 +1784,7 @@ function droneStep(D, quiet) {   // one 1/60 s step
     // too heavy for the centre engine alone: three, down to where the centre engine can finish the stop by itself
     const vd = -u.dot(up), a1 = 0.8 * D.nL * f1 / m - g, nl = D.n < 3 || D.nL >= 3 ? D.nL : D.phase === 'land' && D.nl3 ? (a1 > 0 && vd * vd / (2 * a1) < h - 20 ? D.nL : 3) : D.nL * f1 < 1.8 * m * g ? 3 : D.nL;
     D.nl3 = nl === 3 && D.nL !== 3;
-    landGuide(D.st, up, u, h, nl * f1 / m, nl * f1 * D.minThr / m, g, off, 0.5 * D.cda / m, alt - h);
+    landGuide(D.st, up, u, h, nl * f1 / m, nl * f1 * D.minThr / m, g, off, 0.5 * D.cda / m, alt - h, RE + alt - h);
     if (D.st.burn && D.phase === 'aero') { D.phase = 'land'; say('Booster: landing burn'); }
     nOn = nl; thr = LG.thr;
   }
@@ -1698,10 +1844,17 @@ function landAssist() {   // every tick: the player's vessel under landing guida
     const f = e.eng.thrVac * (e.eng.ispVac + (e.eng.ispSL - e.eng.ispVac) * Math.min(p / P0, 1)) / e.eng.ispVac; F += f; Fmin += f * e.eng.minThr;
   }
   if (!F) { vessel.assist = null; vessel.throttle = 0; return note('Landing assist: no lit throttleable engine with propellant — off'); }
-  _de.set(r[0], r[1], r[2]).applyQuaternion(earthQi);
-  const h = rm - RE - groundUnder(_de) - (vessel.com.y - vessel.ymin);
-  _du.set(r[0], r[1], r[2]).divideScalar(rm); _dv.set(v[0] - OMEGA * r[2], v[1], v[2] + OMEGA * r[0]);
-  landGuide(A, _du, _dv, h, F / vessel.m, Fmin / vessel.m, MU / (rm * rm), null, 0.5 * vessel.cdaB / vessel.m, rm - RE - h);
+  const lift = vessel.com.y - vessel.ymin, mx = r[0] - MOON.r[0], my = r[1] - MOON.r[1], mz = r[2] - MOON.r[2], mr = Math.hypot(mx, my, mz);
+  if (mr < MOON.soi) {   // the Moon: ground under it with its craters, no air
+    _de.set(mx, my, mz).applyQuaternion(MOON.qi).divideScalar(mr); const gr = MOON.R + moonHd(_de.x, _de.y, _de.z), h = mr - gr - lift;
+    _du.set(mx, my, mz).divideScalar(mr); groundVel(r, v, true, _dv);
+    landGuide(A, _du, _dv, h, F / vessel.m, Fmin / vessel.m, MOON.mu / (mr * mr), null, 0, 1e9, gr);
+  } else {
+    _de.set(r[0], r[1], r[2]).applyQuaternion(earthQi);
+    const h = rm - RE - groundUnder(_de) - lift;
+    _du.set(r[0], r[1], r[2]).divideScalar(rm); _dv.set(v[0] - OMEGA * r[2], v[1], v[2] + OMEGA * r[0]);
+    landGuide(A, _du, _dv, h, F / vessel.m, Fmin / vessel.m, MU / (rm * rm), null, 0.5 * vessel.cdaB / vessel.m, rm - RE - h, rm - h);
+  }
   A.dir.copy(LG.dir); vessel.throttle = LG.thr;
 }
 
@@ -2170,7 +2323,7 @@ function moonContact() {   // touchdown on the Moon: LOLA height under each end 
   for (let k = 0; k < 2; k++) {
     const end = k ? vessel.ymax : vessel.ymin;
     _a.set(-c.x, end - c.y, -c.z).applyQuaternion(vessel.q).add(_b.set(rx, ry, rz)).applyQuaternion(MOON.qi);   // Moon-fixed
-    const al = _a.length(), over = al - MOON.R - moonH(_a.x / al, _a.y / al, _a.z / al);
+    const al = _a.length(), over = al - MOON.R - moonHd(_a.x / al, _a.y / al, _a.z / al);
     if (over > 0) continue;
     const tilt = Math.acos(clamp(PH.axis.dot(_d.set(rx, ry, rz).divideScalar(rn)), -1, 1)), legs = vessel.leg > 0;
     if (um < (legs ? 6 : 4) && tilt < (legs ? 0.45 : 0.26) && end === vessel.ymin) { land('landed', -over, 'moon'); note('Touchdown on the Moon'); }
@@ -2419,7 +2572,8 @@ function evaMesh() {   // grey-box suit: torso, helmet, legs, backpack (the eye 
 }
 function evaStart() {
   const r = vessel.r, k = CAB.part.tp.kind;
-  if (vessel.status !== 'flight' || Math.hypot(r[0], r[1], r[2]) - RE < ATM_TOP) return note('EVA only in free fall above the atmosphere');
+  if (vessel.status === 'landed' && vessel.body === 'moon') return evaMoon(k);
+  if (vessel.status !== 'flight' || Math.hypot(r[0], r[1], r[2]) - RE < ATM_TOP) return note('EVA only in free fall above the atmosphere, or landed on the Moon');
   if (vessel.thrust > 0) return note('Not while the engines burn');
   if (k === 'hab' && CAB.p.x < 1.3) return note('Go through the door into the airlock first');
   hatchECI(_a); EVA.r[0] = _a.x; EVA.r[1] = _a.y; EVA.r[2] = _a.z;
@@ -2429,21 +2583,65 @@ function evaStart() {
   EVA.gas = EVA_GAS; EVA.jet.set(0, 0, 0); EVA.on = true; EVA.third = false; CAB.seated = false;
   note(k === 'hab' ? 'Airlock down to vacuum — outside. WASD / Space / C jets, mouse turns, Q/E roll, F back in at the hatch' : 'Cabin down to vacuum, hatch open — outside. WASD / Space / C jets, mouse turns, F back in at the hatch');
 }
+function evaMoon(k) {   // down the ladder: standing on the ground 1.5 m out from under the hatch, facing it
+  if (k === 'hab' && CAB.p.x < 1.3) return note('Go through the door into the airlock first');
+  hatchECI(_a); const out = _b.fromArray(HATCH[k]).setY(0).normalize().applyQuaternion(cabEye(_c)), M = MOON;
+  _a.addScaledVector(out, 1.5).sub(_d.set(M.r[0], M.r[1], M.r[2])); const up = _d.copy(_a).normalize();
+  out.addScaledVector(up, -out.dot(up)).normalize(); EVA.hd.copy(out).negate().applyQuaternion(M.qi);   // heading: back at the craft
+  _c.copy(up).applyQuaternion(M.qi); const pr = M.R + moonHd(_c.x, _c.y, _c.z) + EVA_EYE;
+  EVA.mp.copy(up).multiplyScalar(pr); EVA.mu.copy(M.ax).multiplyScalar(M.w).cross(EVA.mp);
+  for (let i = 0; i < 3; i++) { EVA.r[i] = M.r[i] + EVA.mp.getComponent(i); EVA.v[i] = M.v[i] + EVA.mu.getComponent(i); }
+  Object.assign(EVA, { gas: 0, on: true, third: false, surf: true, gnd: true, pt: -0.2, jump: false }); EVA.jet.set(0, 0, 0); CAB.seated = false; evaPose();
+  note('Down the ladder onto the Moon — WASD walk (Shift lope), Space jump, mouse looks, F back up the ladder within 3 m');
+}
+function evaPose() {   // on the Moon: upright on the local vertical, facing the heading, head pitched
+  const M = MOON; _a.set(EVA.r[0] - M.r[0], EVA.r[1] - M.r[1], EVA.r[2] - M.r[2]).normalize();
+  _b.copy(EVA.hd).applyQuaternion(M.q); _b.addScaledVector(_a, -_b.dot(_a)).normalize(); _c.crossVectors(_b, _a);   // ahead, right
+  _m4.makeBasis(_c, _a, _b.negate()); EVA.q.setFromRotationMatrix(_m4).multiply(_q.setFromAxisAngle(_d.set(1, 0, 0), EVA.pt));
+}
+function ladderDist() {   // on the Moon: distance along the ground to the point under the hatch
+  hatchECI(_a); _b.set(EVA.r[0] - MOON.r[0], EVA.r[1] - MOON.r[1], EVA.r[2] - MOON.r[2]).normalize(); _a.sub(_c.set(EVA.r[0], EVA.r[1], EVA.r[2]));
+  return _a.addScaledVector(_b, -_a.dot(_b)).length();
+}
 function evaEnd() {
-  hatchECI(_a); const d = Math.hypot(_a.x - EVA.r[0], _a.y - EVA.r[1], _a.z - EVA.r[2]);
-  if (d > 2) return note(`The hatch is ${d < 100 ? d.toFixed(1) + ' m' : fmtD(d)} away (within 2 m to get in)`);
+  hatchECI(_a); let d = Math.hypot(_a.x - EVA.r[0], _a.y - EVA.r[1], _a.z - EVA.r[2]);
+  if (EVA.surf) { d = ladderDist(); if (d > 3) return note(`The ladder is ${d < 1000 ? d.toFixed(1) + ' m' : fmtD(d)} away (within 3 m to climb in)`); EVA.surf = false; }
+  else if (d > 2) return note(`The hatch is ${d < 100 ? d.toFixed(1) + ' m' : fmtD(d)} away (within 2 m to get in)`);
   EVA.on = false; CAB.on = true; CAB.seated = false; CAB.v.set(0, 0, 0);
   const k = CAB.part.tp.kind; if (k === 'pod1') cabSeat(0); else CAB.p.set(k === 'hab' ? 1.75 : 1.0, 2.0, 0);
   note(k === 'hab' ? 'In the airlock, repressurised' : 'Hatch closed, cabin repressurised');
 }
-function evaInput(dt) {   // jets from the keys / stick (body frame: -Z ahead), Q/E roll
+function evaInput(dt) {   // jets from the keys / stick (body frame: -Z ahead), Q/E roll; on the Moon the same keys walk
+  if (EVA.surf) { EVA.jet.set((keys.has('KeyD') ? 1 : 0) - (keys.has('KeyA') ? 1 : 0) + TOUCH.x, 0, (keys.has('KeyS') ? 1 : 0) - (keys.has('KeyW') ? 1 : 0) + TOUCH.z); if (EVA.jet.lengthSq() > 1) EVA.jet.normalize(); EVA.jump = keys.has('Space'); return; }
   EVA.jet.set((keys.has('KeyD') ? 1 : 0) - (keys.has('KeyA') ? 1 : 0) + TOUCH.x, (keys.has('Space') ? 1 : 0) - (keys.has('KeyC') ? 1 : 0), (keys.has('KeyS') ? 1 : 0) - (keys.has('KeyW') ? 1 : 0) + TOUCH.z);
   if (EVA.jet.lengthSq() > 1) EVA.jet.normalize();
   if (EVA.gas <= 0) EVA.jet.set(0, 0, 0);
   const roll = (keys.has('KeyQ') ? 1 : 0) - (keys.has('KeyE') ? 1 : 0); if (roll) EVA.q.multiply(_q.setFromAxisAngle(_a.set(0, 0, 1), roll * 0.6 * dt));
 }
-function evaTurn(dx, dy) { EVA.q.multiply(_q.setFromAxisAngle(Y_AXIS, -dx)).multiply(_q.setFromAxisAngle(_a.set(1, 0, 0), -dy)).normalize(); }
-function evaTick(dt) {   // jets (impulse over the step), then the coast (Earth, Moon, Sun)
+function evaTurn(dx, dy) {
+  if (EVA.surf) { _a.set(EVA.r[0] - MOON.r[0], EVA.r[1] - MOON.r[1], EVA.r[2] - MOON.r[2]).applyQuaternion(MOON.qi).normalize(); EVA.hd.applyAxisAngle(_a, -dx); EVA.pt = clamp(EVA.pt - dy, -1.4, 1.4); return evaPose(); }
+  EVA.q.multiply(_q.setFromAxisAngle(Y_AXIS, -dx)).multiply(_q.setFromAxisAngle(_a.set(1, 0, 0), -dy)).normalize(); }
+function evaWalk(dt) {   // on the Moon, from its centre (it falls round the Earth with us): traction toward the commanded ground speed,
+  const M = MOON, p = EVA.mp, w = _gw.copy(M.ax).multiplyScalar(M.w);   // gravity, ballistic hops; steps of at most 1/60 s
+  for (let n = Math.ceil(dt * 60), h = dt / n; n > 0; n--) {
+    const pl = p.length(), up = _a.copy(p).divideScalar(pl), vg = _b.crossVectors(w, p), g = M.mu / (pl * pl);
+    const u = _c.copy(EVA.mu).sub(vg); let uv = u.dot(up); u.addScaledVector(up, -uv);   // u: over the ground, horizontal
+    if (EVA.gnd) {
+      const sp = keys.has('ShiftLeft') ? EVA_LOPE : EVA_WALK, fw = _d.copy(EVA.hd).applyQuaternion(M.q); fw.addScaledVector(up, -fw.dot(up)).normalize();
+      const rt = _e.crossVectors(fw, up); _gv.copy(fw).multiplyScalar(-EVA.jet.z * sp).addScaledVector(rt, EVA.jet.x * sp).sub(u);   // wanted change
+      const dl = _gv.length(), lim = EVA_TRAC * g * h; if (dl > lim) _gv.multiplyScalar(lim / dl); u.add(_gv);
+      uv = 0; if (EVA.jump) { uv = EVA_JUMP; EVA.gnd = false; }
+    } else uv -= g * h;
+    p.addScaledVector(u, h).addScaledVector(vg, h).addScaledVector(up, uv * h);
+    _e.copy(p).normalize().applyQuaternion(M.qi); const gr = M.R + moonHd(_e.x, _e.y, _e.z) + EVA_EYE, nl = p.length();
+    if (EVA.gnd || nl <= gr) { p.multiplyScalar(gr / nl); if (!EVA.gnd) { EVA.gnd = true; uv = 0; } }   // boots on the ground (a landing keeps the horizontal speed)
+    up.copy(p).normalize(); EVA.mu.crossVectors(w, p).add(u).addScaledVector(up, uv);
+  }
+  for (let i = 0; i < 3; i++) { EVA.r[i] = M.r[i] + p.getComponent(i); EVA.v[i] = M.v[i] + EVA.mu.getComponent(i); }
+  evaPose();
+}
+function evaTick(dt) {   // jets (impulse over the step), then the coast (Earth, Moon, Sun); on the Moon's surface, walking
+  if (EVA.surf) return evaWalk(dt);
   if (EVA.jet.lengthSq() > 0 && EVA.gas > 0) {
     const a = EVA_F / (EVA_DRY + EVA.gas) * dt; _a.copy(EVA.jet).applyQuaternion(EVA.q);
     for (let i = 0; i < 3; i++) EVA.v[i] += _a.getComponent(i) * a;
@@ -2453,6 +2651,7 @@ function evaTick(dt) {   // jets (impulse over the step), then the coast (Earth,
 }
 function evaLine() {
   hatchECI(_a); const d = Math.hypot(_a.x - EVA.r[0], _a.y - EVA.r[1], _a.z - EVA.r[2]), rel = Math.hypot(EVA.v[0] - vessel.v[0], EVA.v[1] - vessel.v[1], EVA.v[2] - vessel.v[2]);
+  if (EVA.surf) { const l = ladderDist(); return `\nOn the Moon · ${rel.toFixed(1)} m/s · ${EVA.gnd ? 'on the ground' : 'in a hop'} · ladder ${l < 1000 ? l.toFixed(1) + ' m' : fmtD(l)}${l < 3 ? ' · F: up the ladder' : ''} · Tab view`; }
   const dv = EVA_ISP * G0 * Math.log((EVA_DRY + EVA.gas) / EVA_DRY);
   return `\nEVA gas ${EVA.gas.toFixed(1)} kg (Δv ${dv.toFixed(1)} m/s) · hatch ${d < 100 ? d.toFixed(1) + ' m' : fmtD(d)} · relative ${rel.toFixed(2)} m/s${d < 2 ? ' · F: back in' : ''} · Tab view`;
 }
@@ -2639,7 +2838,12 @@ function touchUpdate() { if (TOUCH.el && TOUCH.mode !== touchSet()) touchButtons
 function toggleAssist() {
   const r = vessel.r, v = vessel.v, rm = Math.hypot(r[0], r[1], r[2]), vUp = (r[0] * v[0] + r[1] * v[1] + r[2] * v[2]) / rm;
   if (vessel.assist) { vessel.assist = null; note('Assist off'); }
-  else if (relTo(r, v).moon || vessel.body === 'moon') note('No assist near the Moon: fly it by hand (SAS retrograde, the radar altitude)');
+  else if (relTo(r, v).moon || vessel.body === 'moon') {   // the Moon: landing guidance only, once falling toward the ground
+    const mr = Math.hypot(r[0] - MOON.r[0], r[1] - MOON.r[1], r[2] - MOON.r[2]), e = relElements(r, v);
+    if (vessel.status === 'flight' && (REL.r[0] * REL.v[0] + REL.r[1] * REL.v[1] + REL.r[2] * REL.v[2]) / mr < -1 && (mr - MOON.R < 40e3 || e.pe < 0)) {
+      vessel.assist = { phase: 'land', dir: new THREE.Vector3(), burn: false }; vessel.throttle = 0; note('Landing assist: braking burn along retrograde, then a soft touchdown');
+    } else note('Near the Moon the assist only lands: lower the periapsis into the ground first, then G while descending');
+  }
   else if (vessel.status === 'flight' && vUp < -1 && (rm - RE < ATM_TOP || elements(r, v).pe < 0)) { vessel.assist = { phase: 'land', dir: new THREE.Vector3(), burn: false }; vessel.throttle = 0; note('Landing assist: engines-first, hoverslam, soft touchdown'); }
   else if (vessel.status === 'pad' || vessel.status === 'flight') {
     const A = vessel.assist = { phase: 'ascent', dir: new THREE.Vector3(), stageAt: -1, n: new THREE.Vector3(), alt: 200e3 }; vessel.throttle = 1; assistPlane(A);
@@ -3899,7 +4103,8 @@ function warpCap() {   // highest warp this player's situation allows, and why
   if (mode !== 'flight') return [PHYS_WARP_MAX, mode === 'foot' ? 'on foot' : 'in the hangar'];
   if (dronesFlying()) return [PHYS_WARP_MAX, 'booster landing'];
   if (CRE.zeroG && st === 'flight') return [PHYS_WARP_MAX, 'zero-G (no orbit to coast on)'];
-  if (st === 'flight' && thrusting || EVA.on && EVA.jet.lengthSq() > 0) return [PHYS_WARP_MAX, 'thrusting'];
+  if (st === 'flight' && thrusting || EVA.on && EVA.jet.lengthSq() > 0 && !EVA.surf) return [PHYS_WARP_MAX, 'thrusting'];
+  if (EVA.on && EVA.surf) return [PHYS_WARP_MAX, 'walking on the Moon'];
   if (st === 'flight' && alt < ATM_TOP) return [PHYS_WARP_MAX, 'in atmosphere'];
   if (st === 'flight' && Math.hypot(r[0] - MOON.r[0], r[1] - MOON.r[1], r[2] - MOON.r[2]) - MOON.R < MOON_LOW) return [PHYS_WARP_MAX, 'near the Moon\'s surface'];
   if (st === 'pad' && thrusting) return [PHYS_WARP_MAX, 'engines lit'];
@@ -4260,7 +4465,7 @@ function updateHud(warp) {
   const R = relTo(r, v), rm = Math.hypot(R.r[0], R.r[1], R.r[2]), alt = rm - R.R, vUp = (R.r[0] * R.v[0] + R.r[1] * R.v[1] + R.r[2] * R.v[2]) / rm, moon = R.moon;
   const vo = Math.hypot(R.v[0], R.v[1], R.v[2]), weight = vessel.m * R.mu / (rm * rm), o = elements(R.r, R.v, R.mu, R.R), gs = groundVel(r, v, moon, _gv).length();
   const p = P0 * atmosphere(altE) / RHO0;
-  let radar = ''; if (moon && alt < 30e3) { _a.set(R.r[0], R.r[1], R.r[2]).applyQuaternion(MOON.qi).normalize(); radar = `  radar ${fmtD(alt - moonH(_a.x, _a.y, _a.z))}`; }
+  let radar = ''; if (moon && alt < 30e3) { _a.set(R.r[0], R.r[1], R.r[2]).applyQuaternion(MOON.qi).normalize(); radar = `  radar ${fmtD(alt - moonHd(_a.x, _a.y, _a.z))}`; }
   let mono = 0, propLit = 0; const keysLit = new Set();
   for (const g of new Set(vessel.parts.map(q => q.g))) mono += vessel.mono[g] || 0;
   for (const q of vessel.parts) if (q.eng && q.lit) keysLit.add(q.g + ':' + q.eng.fuel);
@@ -4337,10 +4542,10 @@ renderer.setAnimationLoop(t => {
   renderer.render(scene, camera);
 });
 
-if (TEST) window.__sim = { SKY, ENV, envUpdate, CL, CLOUD, clTau, clMapAt, cloudLight, clHashT: clHash, MAT, sun, SMK, smokeTick, GLOW, PLUME_LIGHT, renderer, VRC, VIG, vigTarget, vigTick, horizonQ, rig, CRE, warpJump, updateFoot, P, EVA, evaStart, evaEnd, evaTick, evaTurn, evaInput, hatchECI, CAB, cabEnter, cabToggle, cabBuckle, cabMove, CABIN, TGT, tgtAt, rdvWindow, rdvPark, IN, vessel, C, P, surfaceBelow, droneAhead, ORB, elements, CAR, craftCost, careerSave, FAIL, failLine, MIS, WX, IMP, contracts, missionAccept, windAt, predictImpact, boardToggle, contractWindow, missionCheck, raanOf, stage, board, keys, debris, get simT() { return simT; },
+if (TEST) window.__sim = { SKY, ENV, envUpdate, CL, CLOUD, clTau, clMapAt, cloudLight, clHashT: clHash, MAT, sun, SMK, smokeTick, GLOW, PLUME_LIGHT, renderer, VRC, VIG, vigTarget, vigTick, horizonQ, rig, CRE, warpJump, updateFoot, P, EVA, evaStart, evaEnd, evaTick, evaTurn, evaInput, ladderDist, hatchECI, CAB, cabEnter, cabToggle, cabBuckle, cabMove, CABIN, TGT, tgtAt, rdvWindow, rdvPark, IN, vessel, C, P, surfaceBelow, droneAhead, ORB, elements, CAR, craftCost, careerSave, FAIL, failLine, MIS, WX, IMP, contracts, missionAccept, windAt, predictImpact, boardToggle, contractWindow, missionCheck, raanOf, stage, board, keys, debris, get simT() { return simT; },
   assist() { vessel.assist = null; toggleAssist(); },
   run(sec) { const n = Math.round(sec / DT); for (let i = 0; i < n; i++) { simT += DT; updateEarth(); step(DT); dronesTick(DT); if (EVA.on) evaTick(DT); assistT += DT; if (assistT >= 0.1) { assistT = 0; assistUpdate(); } } }, DRONES, WATCH, toggleAssist,
-  coast(sec) { propagate(vessel.r, vessel.v, simT, sec, RAIL.hv); simT += sec; updateEarth(); }, propagate, ephAt, EPH, MOON, relElements, REL, moonH, SUN, mapFocus, pathUpdate,
+  coast(sec) { propagate(vessel.r, vessel.v, simT, sec, RAIL.hv); simT += sec; updateEarth(); }, propagate, ephAt, EPH, MOON, relElements, REL, moonH, moonHd, mPatches, CR, SUN, mapFocus, pathUpdate,
   walk(code, sec) { keys.add(code); const n = Math.round(sec * 60); for (let i = 0; i < n; i++) updateFoot(1 / 60); keys.delete(code); },
   liftKey, surfaceBelow, mode: () => mode, ED, PRESETS, compileCraft, dvSim, poolsOf, edEnter, edExit, edLaunch, edPress, edRelease, edDelete, edNodes, edPointer, interact,
   setCraft(c) { LAUNCH_CRAFT = c; resetVessel(); }, cam(y, p, d) { camYaw = y; camPitch = p; camDist = d; },
