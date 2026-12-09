@@ -14,12 +14,12 @@ Game bible (shared doc): https://claude.ai/artifact/UwCz7M7ctDbXDHkKhfQNKF
 - Each player flies their own vessel from their own pad (host A, joiner B). Remote vessels are dead-reckoned (Kepler when coasting above 100 km) with corrections blended over 0.3 s.
 
 ## Phase Rule (READ FIRST)
-**This phase is grey-box only.** Build every environment and part as untextured blockout geometry at true 1:1 scale.
-- No textures, no image maps, no decals, no PBR detail, no post-processing beauty passes.
-- Materials: `MeshStandardMaterial`, flat greys only. Use value shifts (not color) to tell categories apart:
-  - Structure `#808080`, Tanks `#9a9a9a`, Engines `#555555`, Crew parts `#b5b5b5`, Interactive/hatches `#d0d0d0`, Ground `#6a6a6a`, Ocean `#4a4a4a`.
+**Art pass (user approved the grey-box).** Realism first: real data and physically based light, in steps, each tested in game.
+- Only real, credited sources: NASA / NOAA public-domain imagery and data, CC0 materials. Credit each in the Assets list.
+- Lighting is physical and shared: one sun irradiance (`SUN_E`), the air's transmittance table (`AT_LUT`) reddens the sun for the sky, the Earth and the scene light alike; ACES tone mapping, exposure 1.4.
+- Keep VR / phone cost in mind: no screen-space post passes unless measured; textures 4096 at most.
 - 1 unit = 1 m. Real dimensions everywhere (doors 2.1 m, stair risers 0.18 m, ladder rungs 0.3 m).
-- Texturing/art pass happens ONLY after the user approves the grey-box in-game.
+- Parts and the launch complex are still flat greys (`MAT`) until their art step.
 
 ## Deliverable
 - Code lives in `dev.html` (edit this; serve over http to develop). `python3 tools/bundle.py` builds `index.html`: the complete game in one file, assets embedded as data URLs (user: must work anywhere, no server). Always rebuild and commit both. Data assets only in `assets/`, each built by a script in `tools/` from a cited public source (user approved, Dec 9). No placeholder stubs or TODOs.
@@ -108,7 +108,7 @@ Fixed in pass 2:
 - Staging confusion → auto staging by stack depth (engines deepest first, decoupler fires with the next ignition, separators / fairings after, chutes last); drag chips for manual; HUD lists what the next stage does; Δv / TWR / burn time per burn from a staged burn-out simulation.
 
 Planned (each later pass must add its part):
-- Pass 4 done. Next pass: ask the user (art pass only after approval).
+- Pass 4 done. Art pass (approved): 1 Earth + atmosphere (done), 2 launch complex + part materials, 3 engine plumes / re-entry plasma / smoke, 4 clouds.
 
 ## Pass log
 ### Pass 1 (done; in-game check needed)
@@ -225,4 +225,11 @@ Planned (each later pass must add its part):
 - `VRC` (localStorage `fmttm.vr.v1`; mission board buttons; in VR left grip + X / Y). Vignette (default on): a black cone mask 0.15 m ahead of the eyes (camera child, depth test off) closes from 58° to 24° with the rig's rotation rate (artificial turning only: cabin pitch-over, camera orbit; > 20 rad/s = a cut, ignored) and G above 1.5; in fast (8/s), out slow (1.5/s); flight only.
 - Fixed horizon (default off): in the cabin the rig keeps the local vertical as up and turns only with the cabin's heading (`horizonQ`; facing straight up uses the head's direction).
 - Tested headless (vrc.cjs): horizonQ up·vertical 1.0000 and heading 1.0000 at 0-85° pitch-over; vignette targets 0 / 0.37 / 0.85 at 0 / 0.5 / 1 rad/s, 0.5 at 4.5 G; 0.5 s of 1.2 rad/s turn → k 0.84, decays out of VR; shader compiles, darkened corners on screen.
+
+### Art step 1: Earth + atmosphere (done; in-game check needed)
+- Earth surface (far shell + all LOD patches, one `ShaderMaterial` each, `earthMat`): NASA Blue Marble NG July base map (no baked relief) as albedo, Black Marble 2016 lights (warm, night side only), ETOPO water mask (0.1°, from `DEM.g`) for GGX sun glint. Sampled by Earth-fixed direction with a seam-safe `textureGrad`. Lit by the sun through the air (`sunT`) plus a blue sky-light term.
+- Atmosphere: two back-faced shells (depth test off, drawn after the Earth, before everything else): multiply by the view ray's transmittance (T^(1/2.2), display space), then add single scattering (16 steps, Rayleigh 8 km, Mie 1.2 km g 0.8, ozone 10-40 km, Bruneton 2017 coefficients) plus an isotropic multiple-scattering term (1.4/4π). Sun disc (0.533°) behind it, reddened by the same pass.
+- CPU twin (`skyL`, `atSunT`): sun light colour, hemisphere sky light (π × mean of zenith and horizon radiance) and earthshine in orbit, fog colour (horizon sky as displayed; fog mixes after tone mapping), stars only when the zenith is darker than deep twilight.
+- Assets: `earth_day.jpg` (858 KB), `earth_night.jpg` (408 KB), 4096 x 2048, made by `tools/make_earth_tex.py` (sources and credit in it: NASA Earth Observatory).
+- Tested headless: pad at noon (blue sky, white horizon, green rainforest), 2° below horizon (red band, stars), orbit 200 km (blue limb with an orange band, haze over the ocean), map (continents, glint).
 

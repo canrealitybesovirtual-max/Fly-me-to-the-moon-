@@ -26,11 +26,11 @@ h1{font-size:18px;margin:0 0 10px}
 </head>
 <body>
 <div id="board"><div></div></div><div id="hud"></div><div id="hud2"></div><div id="msg"></div><div id="hint"></div><div id="dot"></div>
-<div id="start"><div><h1>Fly Me to the Moon — grey-box</h1><button id="bSolo">Play</button>  <button id="bHost">Host multiplayer</button>  <input id="iCode" size="5" maxlength="4" placeholder="code"> <button id="bJoin">Join</button>
+<div id="start"><div><h1>Fly Me to the Moon</h1><button id="bSolo">Play</button>  <button id="bHost">Host multiplayer</button>  <input id="iCode" size="5" maxlength="4" placeholder="code"> <button id="bJoin">Join</button>
 PC and VR play together: host on one, join with the 4-digit code on the other, then press ENTER VR in the headset.
 H shows all controls. N opens multiplayer in game.
 Phone / tablet: hold it sideways. Left thumb stick (push to the rim to run), right thumb drag to look (pinch zoom in flight), buttons on the right.
-Crew figure: "Cooper" by Julien Hondaa, CC BY-SA 4.0 (adapted: rigged, grey). Motion: Mixamo locomotion.
+Crew figure: "Cooper" by Julien Hondaa, CC BY-SA 4.0 (adapted: rigged, grey). Motion: Mixamo locomotion. Earth imagery: NASA Earth Observatory (Blue Marble NG, Black Marble 2016). Terrain: NOAA ETOPO1.
 
 On foot: WASD walk, Shift run, mouse look, E/Q elevator up/down (or call),
 F interact (hangar console: design + launch · crew-arm hatch: board · bunker: mission board), 1-7 fast travel, B board now, P missions.
@@ -191,6 +191,7 @@ function ecefToLocal(p, out) { return out.copy(p).sub(SITE_O).applyQuaternion(si
 
 // =============================================================== renderer / scene
 const renderer = new THREE.WebGLRenderer({ antialias: true, logarithmicDepthBuffer: true });
+renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.4;   // HDR sun / sky / night lights onto the screen; exposure ~ a daylight-adapted eye
 const MOBILE = matchMedia('(pointer: coarse)').matches || new URLSearchParams(location.search).has('mobile');   // phones / tablets: touch controls
 renderer.setPixelRatio(Math.min(devicePixelRatio, MOBILE ? 1.5 : 2));
 renderer.setSize(innerWidth, innerHeight);
@@ -199,7 +200,6 @@ document.body.prepend(renderer.domElement);
 { const vb = VRButton.createButton(renderer); document.body.appendChild(vb);   // phones without a headset: no VR button over the touch controls
   if (MOBILE) navigator.xr?.isSessionSupported('immersive-vr').then(ok => { if (!ok) vb.remove(); }) ?? vb.remove(); }
 const scene = new THREE.Scene();
-scene.background = new THREE.Color(0x000000);
 scene.fog = new THREE.FogExp2(0x000000, 0);
 const camera = new THREE.PerspectiveCamera(70, innerWidth / innerHeight, 0.05, 2e9);
 const rig = new THREE.Group(); rig.add(camera); scene.add(rig);   // XR: the headset pose is relative to the rig
@@ -207,14 +207,13 @@ addEventListener('resize', () => { camera.aspect = innerWidth / innerHeight; cam
 
 const SUN = new THREE.Vector3(0.82, 0.25, 0.52).normalize(); // fixed in ECI: launch at mid-morning
 const sun = new THREE.DirectionalLight(0xffffff, 2.6); scene.add(sun, sun.target);
-const hemi = new THREE.HemisphereLight(0xd0d0d0, 0x5a5a5a, 1); scene.add(hemi);
+const hemi = new THREE.HemisphereLight(0x000000, 0x000000, 1); scene.add(hemi);   // sky light and earthshine, set each frame
 
 const std = c => new THREE.MeshStandardMaterial({ color: c, roughness: 0.92, metalness: 0 });
 const MAT = { struct: std(0x808080), tank: std(0x9a9a9a), engine: std(0x555555), crew: std(0xb5b5b5), inter: std(0xd0d0d0), ground: std(0x6a6a6a) };
 MAT.cabin = std(0xb5b5b5); MAT.cabin.side = THREE.BackSide;   // cabin lining: drawn from inside only, invisible from outside
 const SCREEN = document.createElement('canvas'); SCREEN.width = 1024; SCREEN.height = 512;
 MAT.screen = new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(SCREEN) });   // cockpit display: the flight numbers
-const COL_GROUND = new THREE.Color(0x6a6a6a), COL_OCEAN = new THREE.Color(0x4a4a4a);
 
 // =============================================================== starfield (one draw call)
 const stars = (() => {
@@ -228,20 +227,148 @@ const stars = (() => {
     _m4.makeScale(sz, sz, sz).setPosition(_a); m.setMatrixAt(i, _m4);
     const g = 0.45 + rnd() * 0.55; m.setColorAt(i, c.setRGB(g, g, g));
   }
-  m.frustumCulled = false; scene.add(m); return m;
+  m.frustumCulled = false; m.renderOrder = -4; scene.add(m); return m;
 })();
 
 // =============================================================== Earth: far shell + near LOD patches
-const farEarth = (() => {
-  const g = new THREE.SphereGeometry(RE - 600, 384, 192), p = g.attributes.position, col = new Float32Array(p.count * 3);
-  for (let i = 0; i < p.count; i++) {
-    _a.fromBufferAttribute(p, i).normalize();
-    (terrainH(_a.x, _a.y, _a.z) > 0 ? COL_GROUND : COL_OCEAN).toArray(col, i * 3);
+// ---- Atmosphere (single scattering, Bruneton 2017 coefficients): Rayleigh 8 km, Mie 1.2 km (g 0.8), ozone layer 10-40 km.
+// Sun transmittance is a 128 x 64 table (sun zenith cosine x sqrt height) computed once here; the sky shader marches the
+// view ray in 16 steps and looks the sun's light up per step. Two passes over the Earth and the sky: multiply by the view
+// ray's transmittance, then add the scattered light. Units in the shaders: km. Sun irradiance = the scene's sun light.
+const AT = { R: 6371, top: 6471, Hr: 8, Hm: 1.2, bR: [5.802e-3, 13.558e-3, 33.1e-3], bM: 3.996e-3, eM: 4.44e-3, bO: [0.65e-3, 1.881e-3, 0.085e-3], g: 0.8, NU: 128, NH: 64, ms: 1.4 / (4 * Math.PI) };   // ms: higher orders of scattering as an isotropic phase term (~1.4x a single bounce: Hillaire 2020 order of magnitude)
+const SUN_E = 3.2;   // sun irradiance in scene light units (above the air)
+const atDens = (h, o) => { o[0] = Math.exp(-h / AT.Hr); o[1] = Math.exp(-h / AT.Hm); o[2] = Math.max(0, 1 - Math.abs(h - 25) / 15); return o; };
+const AT_LUT = (() => {   // RGB transmittance to the sun, from height h (row, sqrt-spaced) at sun zenith cosine mu (column, -0.2 .. 1)
+  const L = new Float32Array(AT.NU * AT.NH * 4), d = [0, 0, 0];
+  for (let j = 0; j < AT.NH; j++) for (let i = 0; i < AT.NU; i++) {
+    const h = (j / (AT.NH - 1)) ** 2 * (AT.top - AT.R), r = AT.R + h, mu = -0.2 + 1.2 * i / (AT.NU - 1), k = (j * AT.NU + i) * 4;
+    L[k + 3] = 1;
+    if (mu < -Math.sqrt(Math.max(0, 1 - (AT.R / r) ** 2))) continue;   // the Earth is in the way
+    const b = r * mu, len = -b + Math.sqrt(b * b - r * r + AT.top * AT.top), n = 48, ds = len / n; let tr = 0, tm = 0, to = 0;
+    for (let s = 0; s < n; s++) { const t = (s + 0.5) * ds, hh = Math.sqrt(r * r + t * t + 2 * r * t * mu) - AT.R; atDens(hh, d); tr += d[0] * ds; tm += d[1] * ds; to += d[2] * ds; }
+    for (let c = 0; c < 3; c++) L[k + c] = Math.exp(-(AT.bR[c] * tr + AT.eM * tm + AT.bO[c] * to));
   }
-  g.setAttribute('color', new THREE.BufferAttribute(col, 3));
-  const m = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1 }));
-  m.frustumCulled = false; scene.add(m); return m;
+  return L;
 })();
+function atSunT(hKm, mu, out) {   // CPU lookup of the same table (bilinear)
+  const fu = clamp((mu + 0.2) / 1.2, 0, 1) * (AT.NU - 1), fv = Math.sqrt(clamp(hKm / (AT.top - AT.R), 0, 1)) * (AT.NH - 1);
+  const i = Math.min(fu | 0, AT.NU - 2), j = Math.min(fv | 0, AT.NH - 2), a = fu - i, b = fv - j, L = AT_LUT;
+  for (let c = 0; c < 3; c++) { const k = (j * AT.NU + i) * 4 + c, n = AT.NU * 4; out[c] = (L[k] * (1 - a) + L[k + 4] * a) * (1 - b) + (L[k + n] * (1 - a) + L[k + n + 4] * a) * b; }
+  return out;
+}
+const AT_TEX = (() => {
+  const h = new Uint16Array(AT_LUT.length); for (let i = 0; i < h.length; i++) h[i] = THREE.DataUtils.toHalfFloat(AT_LUT[i]);
+  const t = new THREE.DataTexture(h, AT.NU, AT.NH, THREE.RGBAFormat, THREE.HalfFloatType); t.minFilter = t.magFilter = THREE.LinearFilter; t.needsUpdate = true; return t;
+})();
+const AT_GLSL = `
+  const float RP = ${AT.R.toFixed(1)}, RT = ${AT.top.toFixed(1)}, HR = ${AT.Hr.toFixed(1)}, HM = ${AT.Hm.toFixed(2)};
+  const vec3 BR = vec3(${AT.bR.join(', ')}), BO = vec3(${AT.bO.join(', ')}); const float BM = ${AT.bM}, EM = ${AT.eM}, MS = ${AT.ms};
+  uniform sampler2D uT;
+  vec3 sunT(float r, float mu) {   // transmittance to the sun from radius r (km), sun zenith cosine mu
+    vec2 uv = vec2(clamp((mu + 0.2) / 1.2, 0.0, 1.0), sqrt(clamp((r - RP) / (RT - RP), 0.0, 1.0)));
+    return texture2D(uT, uv * vec2(${(AT.NU - 1) / AT.NU}, ${(AT.NH - 1) / AT.NH}) + vec2(${0.5 / AT.NU}, ${0.5 / AT.NH})).rgb;
+  }
+  vec3 dens(float h) { return vec3(exp(-h / HR), exp(-h / HM), max(0.0, 1.0 - abs(h - 25.0) / 15.0)); }
+  vec2 rayAtm(vec3 o, vec3 d) {   // [t0, t1] of the ray inside the air, clipped at the ground; t1 < 0: misses
+    float b = dot(o, d), c = dot(o, o) - RT * RT, q = b * b - c; if (q < 0.0) return vec2(0.0, -1.0);
+    q = sqrt(q); vec2 t = vec2(max(0.0, -b - q), -b + q);
+    float qg = b * b - dot(o, o) + RP * RP; if (qg > 0.0) { float tg = -b - sqrt(qg); if (tg > 0.0) t.y = min(t.y, tg); }
+    return t;
+  }`;
+const AT_VERT = `
+  #include <common>
+  #include <logdepthbuf_pars_vertex>
+  varying vec3 vW;
+  void main() { vec4 w = modelMatrix * vec4(position, 1.0); vW = w.xyz; gl_Position = projectionMatrix * viewMatrix * w;
+    #include <logdepthbuf_vertex>
+  }`;
+const AT_U = { uT: { value: AT_TEX }, uO: { value: new THREE.Vector3() }, uSun: { value: SUN.clone() }, uE: { value: SUN_E } };   // uO: render origin in ECI (m)
+const atmoPass = (inscatter) => new THREE.ShaderMaterial({
+  uniforms: AT_U, vertexShader: AT_VERT, side: THREE.BackSide, depthTest: false, depthWrite: false, fog: false, toneMapped: inscatter,
+  blending: THREE.CustomBlending, blendEquation: THREE.AddEquation, blendSrc: inscatter ? THREE.OneFactor : THREE.ZeroFactor, blendDst: inscatter ? THREE.OneFactor : THREE.SrcColorFactor,
+  fragmentShader: `
+  #include <common>
+  #include <logdepthbuf_pars_fragment>
+  ${AT_GLSL}
+  uniform vec3 uO, uSun; uniform float uE; varying vec3 vW;
+  void main() {
+    #include <logdepthbuf_fragment>
+    vec3 d = normalize(vW - cameraPosition), o = (cameraPosition + uO) * 0.001;
+    vec2 t = rayAtm(o, d); if (t.y <= t.x) discard;
+    const int N = ${inscatter ? 16 : 12}; float ds = (t.y - t.x) / float(N); vec3 tau = vec3(0.0)${inscatter ? ', L = vec3(0.0)' : ''};
+    ${inscatter ? 'float nu = dot(d, uSun), pr = 3.0 / (16.0 * PI) * (1.0 + nu * nu), pm = 3.0 / (8.0 * PI) * (1.0 - 0.64) * (1.0 + nu * nu) / ((2.0 + 0.64) * pow(1.0 + 0.64 - 1.6 * nu, 1.5));' : ''}
+    for (int i = 0; i < N; i++) {
+      vec3 p = o + d * (t.x + (float(i) + 0.5) * ds); float r = length(p); vec3 q = dens(r - RP) * ds;
+      vec3 st = BR * q.x + EM * q.y + BO * q.z;
+      ${inscatter ? 'vec3 tv = exp(-(tau + 0.5 * st)); L += tv * sunT(r, dot(p, uSun) / r) * (BR * q.x * (pr + MS) + BM * q.y * (pm + MS));' : ''}
+      tau += st;
+    }
+    gl_FragColor = vec4(${inscatter ? 'L * uE' : 'exp(-tau / 2.2)'}, 1.0);   // the multiply acts on display-encoded colour: T^(1/2.2)
+    ${inscatter ? '#include <tonemapping_fragment>\n    #include <colorspace_fragment>' : ''}
+  }` });
+const atmo = [atmoPass(false), atmoPass(true)].map((m, i) => { const x = new THREE.Mesh(new THREE.SphereGeometry(AT.top * 1000, 96, 48), m); x.frustumCulled = false; x.renderOrder = -2 + i; scene.add(x); return x; });
+
+// ---- Earth surface: NASA Blue Marble (July) albedo and Black Marble 2016 night lights, sampled by direction (Earth-fixed);
+// water from the ETOPO grid (specular sun glint). Lit by the sun through the air (the same transmittance table) and a
+// sky-light term; Lambert + GGX on water. One material per patch (its own centre, float32-safe).
+const TEXL = new THREE.TextureLoader();
+const EARTH_DAY = TEXL.load('assets/earth_day.jpg'), EARTH_NIGHT = TEXL.load('assets/earth_night.jpg');
+EARTH_DAY.colorSpace = THREE.SRGBColorSpace;
+for (const t of [EARTH_DAY, EARTH_NIGHT]) { t.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy()); t.wrapS = THREE.RepeatWrapping; }
+const WATER = (() => {   // 1 = ocean (ETOPO <= 0), 0.1° cells
+  const G = DEM.g, d = new Uint8Array(G.nlat * G.nlon); for (let k = 0; k < d.length; k++) d[k] = G.h[k] <= -0.999 ? 255 : 0;
+  const t = new THREE.DataTexture(d, G.nlon, G.nlat, THREE.RedFormat); t.minFilter = THREE.LinearMipmapLinearFilter; t.magFilter = THREE.LinearFilter; t.generateMipmaps = true; t.needsUpdate = true;
+  t.userData.box = new THREE.Vector4(G.lat0, G.lon0, G.lat1, G.lon1); return t;
+})();
+const EARTH_U = { uDay: { value: EARTH_DAY }, uNight: { value: EARTH_NIGHT }, uWater: { value: WATER }, uWB: { value: WATER.userData.box }, uT: { value: AT_TEX },
+  uSunE: { value: new THREE.Vector3() }, uCamE: { value: new THREE.Vector3() }, uE: { value: SUN_E } };
+function earthMat() {
+  return new THREE.ShaderMaterial({ uniforms: { ...EARTH_U, uC: { value: new THREE.Vector3() } },
+    vertexShader: `
+    #include <common>
+    #include <logdepthbuf_pars_vertex>
+    uniform vec3 uC; varying vec3 vE, vN;
+    void main() { vE = uC + position; vN = normal; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+      #include <logdepthbuf_vertex>
+    }`,
+    fragmentShader: `
+    #include <common>
+    #include <logdepthbuf_pars_fragment>
+    ${AT_GLSL}
+    uniform sampler2D uDay, uNight, uWater; uniform vec4 uWB; uniform vec3 uSunE, uCamE; uniform float uE; varying vec3 vE, vN;
+    vec4 equi(sampler2D s, vec2 uv) {   // seam-safe mip selection across the date line
+      vec2 dx = dFdx(uv), dy = dFdy(uv); float u2 = fract(uv.x + 0.5), ax = dFdx(u2), ay = dFdy(u2);
+      if (abs(ax) + abs(ay) < abs(dx.x) + abs(dy.x)) { dx.x = ax; dy.x = ay; }
+      return textureGrad(s, uv, dx, dy);
+    }
+    void main() {
+      #include <logdepthbuf_fragment>
+      vec3 d = normalize(vE); float la = asin(clamp(d.y, -1.0, 1.0)), lo = atan(-d.z, d.x);
+      vec2 uv = vec2(lo / (2.0 * PI) + 0.5, la / PI + 0.5);
+      vec3 alb = equi(uDay, uv).rgb;
+      float w = texture2D(uWater, vec2((degrees(lo) - uWB.y) / (uWB.w - uWB.y), (degrees(la) - uWB.x) / (uWB.z - uWB.x))).r;
+      vec3 n = normalize(vN); float mu = dot(d, uSunE), nl = max(dot(n, uSunE), 0.0);
+      vec3 sun = uE * sunT(length(vE) * 0.001, mu);
+      vec3 sky = uE * vec3(0.09, 0.13, 0.21) * smoothstep(-0.12, 0.25, mu);   // sky light: diffuse ≈ 15 % of the direct sun on a clear day, blue
+      vec3 c = alb * (sun * nl + sky) * RECIPROCAL_PI;
+      if (w > 0.01) {   // water: GGX glint (roughness 0.25), Fresnel from 2 %
+        vec3 v = normalize(uCamE - vE), h = normalize(v + uSunE); float nh = max(dot(n, h), 0.0), a2 = 0.0039, dd = nh * nh * (a2 - 1.0) + 1.0;
+        float F = 0.02 + 0.98 * pow(1.0 - max(dot(v, h), 0.0), 5.0), D = a2 / (PI * dd * dd), Vs = 0.25 / max(dot(n, v), 0.05);
+        c += w * sun * nl * F * D * Vs;
+      }
+      float lights = equi(uNight, uv).r; c += vec3(1.0, 0.62, 0.32) * 0.35 * lights * lights * smoothstep(0.06, -0.10, mu);   // sodium-orange city light at night
+      gl_FragColor = vec4(c, 1.0);
+      #include <tonemapping_fragment>
+      #include <colorspace_fragment>
+    }` });
+}
+const farEarth = (() => {
+  const m = new THREE.Mesh(new THREE.SphereGeometry(RE - 600, 384, 192), earthMat());
+  m.frustumCulled = false; m.renderOrder = -3; scene.add(m); return m;
+})();
+// the sun's disc: 0.533° across, far beyond everything; the air's transmittance pass reddens and dims it near the horizon
+const sunDisc = new THREE.Mesh(new THREE.SphereGeometry(1, 24, 12), new THREE.MeshBasicMaterial({ color: new THREE.Color(40, 38, 34), fog: false, depthWrite: false }));
+sunDisc.frustumCulled = false; sunDisc.renderOrder = -4; scene.add(sunDisc);
 
 class Patch {   // grid on the tangent plane, projected onto the sphere, own origin (float32-safe)
   constructor(size, res, sink, maxAlt, inner) {
@@ -249,17 +376,16 @@ class Patch {   // grid on the tangent plane, projected onto the sphere, own ori
       C: new THREE.Vector3(), E: new THREE.Vector3(), N: new THREE.Vector3() });
     const n = res + 1;
     this.geo = new THREE.BufferGeometry();
-    this.pos = new Float32Array(n * n * 3); this.col = new Float32Array(n * n * 3);
+    this.pos = new Float32Array(n * n * 3);
     this.geo.setAttribute('position', new THREE.BufferAttribute(this.pos, 3));
-    this.geo.setAttribute('color', new THREE.BufferAttribute(this.col, 3));
     this.geo.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(n * n * 3), 3));
     this.full = new THREE.BufferAttribute(new Uint32Array(res * res * 6), 1);
     for (let j = 0, k = 0; j < res; j++) for (let i = 0; i < res; i++, k += 6) {
       const a = j * n + i, b = a + 1, c = a + n, d = c + 1; this.full.array.set([a, b, c, b, d, c], k);   // CCW seen from above
     }
     this.idx = new THREE.BufferAttribute(new Uint32Array(res * res * 6), 1);
-    this.mesh = new THREE.Mesh(this.geo, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1 }));
-    this.mesh.frustumCulled = false; scene.add(this.mesh);
+    this.mesh = new THREE.Mesh(this.geo, earthMat());
+    this.mesh.frustumCulled = false; this.mesh.renderOrder = -3; scene.add(this.mesh);
   }
   update(lat, lon, alt) {
     this.mesh.visible = alt < this.maxAlt;
@@ -275,16 +401,15 @@ class Patch {   // grid on the tangent plane, projected onto the sphere, own ori
     this.E.set(ex, 0, ez); this.N.set(nx, ny, nz);
     const hc = Math.max(terrainH(cx, cy, cz), 0) - this.sink;
     this.C.set(cx, cy, cz).multiplyScalar(RE + hc);
-    const n = this.res + 1, P = this.pos, Cc = this.col;
+    const n = this.res + 1, P = this.pos; this.mesh.material.uniforms.uC.value.copy(this.C);
     for (let j = 0, k = 0; j < n; j++) for (let i = 0; i < n; i++, k += 3) {
       const u = (i - this.res / 2) * this.step, v = (j - this.res / 2) * this.step;
       let x = cx * RE + ex * u + nx * v, y = cy * RE + ny * v, z = cz * RE + ez * u + nz * v;
       const l = Math.hypot(x, y, z); x /= l; y /= l; z /= l;
       const h = terrainH(x, y, z), r = RE + Math.max(h, 0) - this.sink;
       P[k] = x * r - this.C.x; P[k + 1] = y * r - this.C.y; P[k + 2] = z * r - this.C.z;
-      const c = h > 0 ? COL_GROUND : COL_OCEAN; Cc[k] = c.r; Cc[k + 1] = c.g; Cc[k + 2] = c.b;
     }
-    this.geo.attributes.position.needsUpdate = true; this.geo.attributes.color.needsUpdate = true;
+    this.geo.attributes.position.needsUpdate = true;
     this.geo.setIndex(this.full); this.geo.computeVertexNormals(); this.geo.setIndex(this.idx);
   }
   cutHole() {   // skip the cells the inner ring covers, wherever that ring is centred now (inner rings snap independently)
@@ -3326,15 +3451,46 @@ function place() {
   _a.copy(camECI).applyQuaternion(earthQi); const cr = _a.length(), cAlt = cr - RE;
   const lat = Math.asin(_a.y / cr), lon = Math.atan2(-_a.z, _a.x);
   for (const p of patches) { p.update(lat, lon, cAlt); p.place(); }
-  // sky, sun, stars
+  // sky, sun, stars: the shaders' uniforms, then the scene lights from the same air model at the camera
+  AT_U.uO.value.copy(origin); EARTH_U.uSunE.value.copy(SUN).applyQuaternion(earthQi); EARTH_U.uCamE.value.copy(camECI).applyQuaternion(earthQi);
+  sunDisc.position.copy(camera.position).addScaledVector(SUN, 1.5e9); sunDisc.scale.setScalar(1.5e9 * Math.tan(0.2665 * D2R));
   _b.copy(camECI).normalize();
-  const sunUp = SUN.dot(_b), atm = Math.exp(-Math.max(cAlt, 0) / 9000), day = clamp(sunUp * 4 + 0.35, 0, 1) * atm;
-  scene.background.setScalar(0.66 * day);
-  // aerial haze: ~40 km visibility at sea level, thinning with the air at the camera (gone in space)
-  scene.fog.color.copy(scene.background); scene.fog.density = 4.3e-5 * Math.exp(-Math.max(cAlt, 0) / HS) * (cAlt < ATM_TOP ? 1 : 0);
-  stars.visible = day < 0.25; stars.position.copy(camera.position);
+  const sunUp = SUN.dot(_b), hk = Math.max(cAlt, 0) / 1000, air = Math.exp(-Math.max(cAlt, 0) / 8000);
+  atSunT(hk, sunUp, SKY.t); sun.color.setRGB(SKY.t[0], SKY.t[1], SKY.t[2]); sun.intensity = SUN_E;   // reddened and dimmed through the air
   sun.position.copy(SUN).multiplyScalar(1000); sun.target.position.set(0, 0, 0);
-  hemi.position.copy(_b); hemi.intensity = 0.15 + 0.95 * day;
+  _c.copy(_b).cross(SUN); if (_c.lengthSq() < 1e-6) _c.set(1, 0, 0).cross(_b); _c.normalize();   // horizontal, 90° from the sun
+  skyL(camECI, _b, SKY.z); skyL(camECI, _c, SKY.h);
+  // sky light: irradiance ≈ π × mean sky radiance (zenith and horizon); in space the lit Earth below lights you instead
+  const eS = Math.max(0, sunUp * 0.9 + 0.3) * 0.3 * SUN_E * (RE / (RE + Math.max(cAlt, 0))) ** 2 * (1 - air);   // earthshine (albedo 0.3)
+  hemi.position.copy(_b); hemi.intensity = 1;
+  hemi.color.setRGB(Math.PI * (SKY.z[0] + SKY.h[0]) / 2, Math.PI * (SKY.z[1] + SKY.h[1]) / 2, Math.PI * (SKY.z[2] + SKY.h[2]) / 2, THREE.LinearSRGBColorSpace);
+  hemi.groundColor.setRGB(0.15 * SKY.t[0] * SUN_E * Math.max(sunUp, 0) * air + 0.8 * eS, 0.15 * SKY.t[1] * SUN_E * Math.max(sunUp, 0) * air + 0.9 * eS, 0.13 * SKY.t[2] * SUN_E * Math.max(sunUp, 0) * air + eS, THREE.LinearSRGBColorSpace);
+  // aerial haze for nearby things (the sky shader does the Earth): ~40 km visibility at sea level; fog mixes after tone
+  // mapping, so its colour is the horizon sky as it reaches the screen
+  scene.fog.density = 4.3e-5 * Math.exp(-Math.max(cAlt, 0) / HS) * (cAlt < ATM_TOP ? 1 : 0);
+  scene.fog.color.setRGB(toScreen(SKY.h[0]), toScreen(SKY.h[1]), toScreen(SKY.h[2]), THREE.LinearSRGBColorSpace);
+  stars.visible = SKY.z[2] < 0.004; stars.position.copy(camera.position);   // a sky brighter than deep twilight hides them
+}
+const SKY = { t: [0, 0, 0], z: [0, 0, 0], h: [0, 0, 0], d: [0, 0, 0], st: [0, 0, 0], tau: [0, 0, 0], ts: [0, 0, 0] };   // scratch, no per-frame allocation
+const toScreen = L => { const x = L * renderer.toneMappingExposure / 0.6, y = clamp(x * (2.51 * x + 0.03) / (x * (2.43 * x + 0.59) + 0.14), 0, 1); return y <= 0.0031308 ? 12.92 * y : 1.055 * y ** (1 / 2.4) - 0.055; };   // ACES fit + sRGB
+function skyL(p, d, out) {   // CPU twin of the sky shader (single scattering, 16 steps): radiance along d from ECI point p (m)
+  const ox = p.x / 1000, oy = p.y / 1000, oz = p.z / 1000, b = ox * d.x + oy * d.y + oz * d.z, oo = ox * ox + oy * oy + oz * oz;
+  out[0] = out[1] = out[2] = 0;
+  let q = b * b - oo + AT.top * AT.top; if (q < 0) return out;
+  q = Math.sqrt(q); const t0 = Math.max(0, -b - q); let t1 = -b + q;
+  const qg = b * b - oo + AT.R * AT.R; if (qg > 0 && -b - Math.sqrt(qg) > 0) t1 = Math.min(t1, -b - Math.sqrt(qg));
+  if (t1 <= t0) return out;
+  const nu = d.x * SUN.x + d.y * SUN.y + d.z * SUN.z, pr = 3 / (16 * Math.PI) * (1 + nu * nu), pm = 3 / (8 * Math.PI) * 0.36 * (1 + nu * nu) / (2.64 * (1.64 - 1.6 * nu) ** 1.5);
+  const ds = (t1 - t0) / 16, tau = SKY.tau, dn = SKY.d, st = SKY.st, ts = SKY.ts; tau[0] = tau[1] = tau[2] = 0;
+  for (let i = 0; i < 16; i++) {
+    const t = t0 + (i + 0.5) * ds, px = ox + d.x * t, py = oy + d.y * t, pz = oz + d.z * t, r = Math.hypot(px, py, pz);
+    atDens(r - AT.R, dn); atSunT(r - AT.R, (px * SUN.x + py * SUN.y + pz * SUN.z) / r, ts);
+    for (let c = 0; c < 3; c++) {
+      st[c] = (AT.bR[c] * dn[0] + AT.eM * dn[1] + AT.bO[c] * dn[2]) * ds;
+      out[c] += Math.exp(-(tau[c] + 0.5 * st[c])) * ts[c] * (AT.bR[c] * dn[0] * (pr + AT.ms) + AT.bM * dn[1] * (pm + AT.ms)) * ds * SUN_E; tau[c] += st[c];
+    }
+  }
+  return out;
 }
 
 // =============================================================== HUD (10 Hz)
@@ -3438,7 +3594,7 @@ renderer.setAnimationLoop(t => {
   renderer.render(scene, camera);
 });
 
-if (TEST) window.__sim = { VRC, VIG, vigTarget, vigTick, horizonQ, rig, CRE, warpJump, updateFoot, P, EVA, evaStart, evaEnd, evaTick, evaTurn, evaInput, hatchECI, CAB, cabEnter, cabToggle, cabBuckle, cabMove, CABIN, TGT, tgtAt, rdvWindow, rdvPark, IN, vessel, C, P, surfaceBelow, droneAhead, ORB, elements, CAR, craftCost, careerSave, FAIL, failLine, MIS, WX, IMP, contracts, missionAccept, windAt, predictImpact, boardToggle, contractWindow, missionCheck, raanOf, stage, board, keys, debris, get simT() { return simT; },
+if (TEST) window.__sim = { SKY, hemi, sun, renderer, VRC, VIG, vigTarget, vigTick, horizonQ, rig, CRE, warpJump, updateFoot, P, EVA, evaStart, evaEnd, evaTick, evaTurn, evaInput, hatchECI, CAB, cabEnter, cabToggle, cabBuckle, cabMove, CABIN, TGT, tgtAt, rdvWindow, rdvPark, IN, vessel, C, P, surfaceBelow, droneAhead, ORB, elements, CAR, craftCost, careerSave, FAIL, failLine, MIS, WX, IMP, contracts, missionAccept, windAt, predictImpact, boardToggle, contractWindow, missionCheck, raanOf, stage, board, keys, debris, get simT() { return simT; },
   assist() { vessel.assist = null; toggleAssist(); },
   run(sec) { const n = Math.round(sec / DT); for (let i = 0; i < n; i++) { simT += DT; updateEarth(); step(DT); dronesTick(DT); if (EVA.on) evaTick(DT); assistT += DT; if (assistT >= 0.1) { assistT = 0; assistUpdate(); } } }, DRONES, WATCH, toggleAssist,
   coast(sec) { keplerStep(vessel.r, vessel.v, sec); simT += sec; updateEarth(); },

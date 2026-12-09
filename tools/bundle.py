@@ -9,7 +9,7 @@ import base64, pathlib, re
 
 root = pathlib.Path(__file__).resolve().parent.parent
 src = (root / 'dev.html').read_text(encoding='utf-8')
-MIME = {'.gz': 'application/gzip', '.glb': 'model/gltf-binary', '.json': 'application/json'}
+MIME = {'.gz': 'application/gzip', '.glb': 'model/gltf-binary', '.json': 'application/json', '.jpg': 'image/jpeg'}
 
 def embed(m):
     f = root / 'assets' / m.group(1)
