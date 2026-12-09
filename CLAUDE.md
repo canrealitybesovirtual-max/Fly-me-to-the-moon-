@@ -108,7 +108,7 @@ Fixed in pass 2:
 - Staging confusion → auto staging by stack depth (engines deepest first, decoupler fires with the next ignition, separators / fairings after, chutes last); drag chips for manual; HUD lists what the next stage does; Δv / TWR / burn time per burn from a staged burn-out simulation.
 
 Planned (each later pass must add its part):
-- Pass 4 done. Art pass (approved): 1 Earth + atmosphere (done), 2 launch complex + part materials (done), 3 engine plumes / re-entry plasma / smoke, 4 clouds.
+- Pass 4 done. Art pass (approved): 1 Earth + atmosphere (done), 2 launch complex + part materials (done), 3 engine plumes / re-entry plasma / smoke (done), 4 clouds.
 
 ## Pass log
 ### Pass 1 (done; in-game check needed)
@@ -239,4 +239,12 @@ Planned (each later pass must add its part):
 - Complex: concrete (ambientCG Concrete048, CC0, `assets/concrete.jpg` 512 px) mapped triplanar in the complex's own frame at 2 m and 13.7 m scales (no tile repeat, no swim with the floating origin); painted steel structure.
 - Tested headless (art2.cjs): pad from the ground and the tower, rocket in orbit; regressions pass.
 - Fix: splashdown judged by sink rate (< 12 m/s) and drift (< 20 m/s), not total speed; t11 lost a capsule sinking at 7 m/s in a 12 m/s wind.
+
+### Art step 3: plumes, smoke, re-entry plasma (done; in-game check needed)
+- Plumes (`PLUME`, `plumeMat`, `flameSet`): one additive shader cone per engine (per cluster part), shaped by exit / ambient pressure (sea-level bells 70 kPa, vacuum 4 kPa, solids 60 kPa): width √(pe/pa) (0.85-25), length grows as W^0.6, necks at sea level. Hot core (exit-plane gas, fixed length in metres) plus a body that spreads and cools (radiance / W^2.5); Mach diamonds on the axis near pe ≈ pa (spacing 2 De √(pe/pa)). Kerolox: orange soot ~2000 K (peak 14, sun disc ~4.7e4 in the same units); hydrolox: faint blue with strong diamonds; solid: white, 40.
+- `PLUME_LIGHT`: one point light (always in the scene, so no shader recompiles) at the plumes' radiance-weighted centre, intensity = radiance × projected area, fuel colour: lights the rocket, pad and smoke at night.
+- Smoke (`SMK`, `smokeTick`): 4096 camera-facing puffs in ECI doubles, drifting to the air's velocity (Earth's rotation + wind, τ 1.5 s), growing with √age, lit by sun through the air + sky + the plume; pulled toward the eye by their radius (no hard ground cut). Exhaust trail from each plume's tail below 40 km (≤ 20 puffs/s per plume; SRB dense white 150 s, kerolox thin grey, hydrolox faint vapour); pad steam (rolling white cloud) where a plume reaches the ground near the site. Time jumps clear it.
+- Re-entry (`GLOW`, `glowPlace`): a glowing shock-layer shell and wake turned into the air-relative flow, sized to the frontal extent; brightness from Sutton-Graves stagnation flux (0.3 per MW/m², from 2.5 km/s), orange, pinker above 6 km/s.
+- Sky light refreshes at once when the sun's elevation jumps (time jumps), else every 30 frames.
+- Tested headless (art3.cjs): liftoff (pad steam, plume core), 30 / 80 km (expanded plume), night liftoff, Atlas SRB steam, capsule at 68 km 7 km/s (orange sheath and wake).
 

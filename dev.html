@@ -219,7 +219,7 @@ const ENV = (() => {
         gl_FragColor = vec4(mix(uG, sky, smoothstep(uDip - 0.02, uDip + 0.02, h)), 1.0); }` }));
   const sc = new THREE.Scene(); sc.add(dome);
   const cube = new THREE.WebGLCubeRenderTarget(64, { type: THREE.HalfFloatType }), cam = new THREE.CubeCamera(0.1, 100, cube);
-  return { u, sc, cam, cube, pm: null, rt: null, n: 30 };
+  return { u, sc, cam, cube, pm: null, rt: null, n: 30, su: 2 };
 })();
 function envUpdate(up, sunUp, air, cAlt) {   // sky radiance from SKY; below the horizon: the ground (albedo 0.15) or, from space, the Earth's disc (0.3)
   const u = ENV.u, k = Math.max(sunUp, 0) * SUN_E / Math.PI, e = Math.max(0, sunUp * 0.9 + 0.3) * 0.3 * SUN_E / Math.PI * (1 - air);
@@ -907,14 +907,51 @@ vessel.root.add(vessel.inner); scene.add(vessel.root);
 // EVA body: astronaut + suit + MMU-class backpack (15 N per axis, cold nitrogen Isp 65 s, 11.8 kg: ~25 m/s), on its own conic
 const EVA = { on: false, r: new Float64Array(3), v: new Float64Array(3), q: new THREE.Quaternion(), gas: 0, jet: new THREE.Vector3(), third: false, mesh: null };
 const EVA_DRY = 298.2, EVA_GAS = 11.8, EVA_F = 15, EVA_ISP = 65;
-const FLAME_GEO = new THREE.ConeGeometry(1, 1, 16, 1, true).translate(0, -0.5, 0);
-const FLAME_MAT = new THREE.MeshBasicMaterial({ color: 0xe6e6e6, transparent: true, opacity: 0.55, depthWrite: false });
 const CANOPY_GEO = new THREE.SphereGeometry(1, 16, 8, 0, Math.PI * 2, 0, Math.PI / 2);
-function flameAt(owner, i) { while (owner.flames.length <= i) { const f = new THREE.Mesh(FLAME_GEO, FLAME_MAT); owner.inner.add(f); owner.flames.push(f); } return owner.flames[i]; }
-function flameSet(f, e, thr, alt) {   // plume per engine: bell-sized, longer and wider as the air thins
-  const t = e.tp, sp = 1 + 2.5 * (1 - Math.exp(-alt / 15000)), r = (t.kind === 'eng2' || t.kind === 'eng9' ? t.d * 0.42 : t.bell) * sp;
-  f.visible = true; f.position.set(e.x, e.y, e.z); f.scale.set(r, 4 * (t.eng.thrVac / 1e5) ** 0.4 * (0.5 + 0.5 * thr), r);
+// ---- exhaust plumes: emissive, additive, shaped by the nozzle's pressure ratio. Colour and sea-level peak radiance by
+// propellant: kerosene soot glows orange-yellow (~2000 K), hydrogen burns to water (faint blue, Mach diamonds stand out),
+// aluminised solid propellant is blinding white (Al2O3). Exit pressure by class: sea-level bells ~70 kPa, vacuum ~4 kPa.
+const PLUME = { kerolox: { c: [1.0, 0.5, 0.17], L: 14, core: 0.08, dia: 0.5, smoke: [0.45, 0.10, 40] },
+  hydrolox: { c: [0.32, 0.45, 1.0], L: 0.5, core: 0.02, dia: 3.0, smoke: [0.95, 0.05, 30] },
+  solid: { c: [1.0, 0.88, 0.66], L: 40, core: 0.15, dia: 0.3, smoke: [0.85, 0.55, 150] } };   // smoke: albedo, opacity, life (s)
+const PLUME_GEO = new THREE.CylinderGeometry(1, 1, 1, 24, 24, true).translate(0, -0.5, 0);   // unit; the vertex shader shapes it
+const LOGV = '#include <common>\n#include <logdepthbuf_pars_vertex>\n', LOGF = '#include <common>\n#include <logdepthbuf_pars_fragment>\n';
+const plumeMat = () => new THREE.ShaderMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+  uniforms: { uR: { value: 1 }, uL: { value: 1 }, uW: { value: 1 }, uTp: { value: 0 }, uI: { value: 0 }, uB: { value: 0 }, uC: { value: new THREE.Vector3() }, uK: { value: 0.1 }, uD: { value: 0 }, uS: { value: 1 }, uT: { value: 0 } },
+  vertexShader: LOGV + `uniform float uR, uL, uW, uTp; varying float vX; varying vec3 vN, vV;
+    void main() {
+      float x = -position.y, e = 1.0 - min(x * 2.5, 1.0), r = uR * (1.0 + (uW - 1.0) * (1.0 - e * e)) * (1.0 - uTp * x * x);   // flares as the air thins; necks at sea level
+      vec4 mv = modelViewMatrix * vec4(position.x * r, -x * uL, position.z * r, 1.0);
+      vN = normalize(normalMatrix * vec3(normal.x, 0.0, normal.z)); vV = -mv.xyz; vX = x;
+      gl_Position = projectionMatrix * mv;
+      #include <logdepthbuf_vertex>
+    }`,
+  fragmentShader: LOGF + `uniform float uI, uB, uK, uD, uS, uL, uT; uniform vec3 uC; varying float vX; varying vec3 vN, vV;
+    void main() {
+      #include <logdepthbuf_fragment>
+      float f = abs(dot(normalize(vN), normalize(vV))), d = vX * uL;       // f: 1 through the axis, 0 at the edge
+      float core = uI * exp(-vX / uK) * pow(f, 6.0);                       // hot inviscid core: exit-plane gas, the bell's width
+      float body = uB * (1.0 - vX) * (1.0 - vX) * pow(f, 1.5);             // mixing layer: spreads and cools as the plume expands
+      float dia = uI * uD * exp(-d / (4.0 * uS)) * pow(0.5 + 0.5 * cos(6.2832 * d / uS), 8.0) * f * f;   // shock diamonds on the axis
+      float fl = 1.0 + 0.12 * sin(d * 0.9 - uT * 37.0 + 3.0 * sin(uT * 13.0 + d * 0.2));
+      vec3 c = fl * (uC * (core + body) + mix(uC, vec3(1.0, 0.8, 0.6), 0.7) * dia);
+      gl_FragColor = vec4(c, 1.0);
+      #include <tonemapping_fragment>
+      #include <colorspace_fragment>
+    }` });
+function flameAt(owner, i) { while (owner.flames.length <= i) { const f = new THREE.Mesh(PLUME_GEO, plumeMat()); f.frustumCulled = false; owner.inner.add(f); owner.flames.push(f); } return owner.flames[i]; }
+function flameSet(f, e, thr, alt) {   // plume per engine (one per cluster part); returns its radiant intensity (W/sr scale) for the pad light
+  const t = e.tp, g = t.eng, P = PLUME[g.fuel], u = f.material.uniforms;
+  const pa = alt < ATM_TOP ? P0 * Math.exp(-Math.max(alt, 0) / HS) : 0, pr = (g.solid ? 6e4 : t.kind === 'vac' ? 4e3 : 7e4) / Math.max(pa, 1);   // exit / ambient pressure
+  const W = clamp(Math.sqrt(pr), 0.85, 25), r = t.kind === 'eng2' || t.kind === 'eng9' ? t.d * 0.42 : t.bell, L = 4 * (g.thrVac / 1e5) ** 0.4 * (0.5 + 0.5 * thr) * W ** 0.6;
+  f.visible = true; f.position.set(e.x, e.y, e.z);
+  u.uR.value = r; u.uL.value = L; u.uW.value = W; u.uTp.value = 0.6 * Math.min(1, 1 / pr);
+  const I0 = P.L * (0.6 + 0.4 * thr);
+  u.uI.value = I0; u.uB.value = 0.35 * I0 / W ** 2.5; u.uC.value.fromArray(P.c); u.uK.value = P.core / W ** 0.6;   // body: spread over W² and cooled by expansion; core keeps its length in metres
+  u.uD.value = P.dia * clamp(1.5 - Math.abs(Math.log(pr)), 0, 1); u.uS.value = 4 * r * Math.sqrt(Math.max(pr, 0.3)); u.uT.value = simT % 100;
+  return 2 * r * L * (I0 * u.uK.value + u.uB.value * W / 3);   // radiance × projected area: the core, plus the body (mean (1-x)² = 1/3)
 }
+const PLUME_LIGHT = new THREE.PointLight(0xffffff, 0); scene.add(PLUME_LIGHT);   // always in the scene (adding one recompiles every lit material)
 let LAUNCH_CRAFT = null;   // the craft rolled out to your pad (from the hangar)
 
 function resetVessel() {
@@ -3439,6 +3476,145 @@ function simulate(fdt) {
 // =============================================================== render placement (floating origin)
 let complexRoot;
 const camECI = new THREE.Vector3(), _eul = new THREE.Euler();
+// =============================================================== smoke, pad steam, re-entry plasma
+// Smoke: camera-facing puffs in ECI (doubles), drifting with the air (Earth's rotation + wind), lit by the sun, the sky and
+// the plume. Emitted at each lit plume's tail below 40 km, spaced along the path; steam where a plume reaches the pad.
+const SMK = { N: 4096, r: new Float64Array(4096 * 3), v: new Float32Array(4096 * 3), age: new Float32Array(4096), life: new Float32Array(4096),
+  s0: new Float32Array(4096), s1: new Float32Array(4096), a: new Float32Array(4096), head: 0, steam: 0 };
+SMK.geo = new THREE.InstancedBufferGeometry(); { const q = new THREE.PlaneGeometry(1, 1); SMK.geo.setIndex(q.index); SMK.geo.setAttribute('position', q.attributes.position); }
+SMK.iP = new THREE.InstancedBufferAttribute(new Float32Array(SMK.N * 4), 4); SMK.iA = new THREE.InstancedBufferAttribute(new Float32Array(SMK.N * 4), 4);
+SMK.iP.setUsage(THREE.DynamicDrawUsage); SMK.iA.setUsage(THREE.DynamicDrawUsage);
+SMK.geo.setAttribute('iP', SMK.iP); SMK.geo.setAttribute('iA', SMK.iA); SMK.geo.instanceCount = SMK.N;
+SMK.u = { uLight: { value: new THREE.Vector3() }, uSrc: { value: new THREE.Vector3() }, uSrcC: { value: new THREE.Vector3() }, uSrcR: { value: 10 } };
+SMK.mesh = new THREE.Mesh(SMK.geo, new THREE.ShaderMaterial({ uniforms: SMK.u, transparent: true, depthWrite: false,
+  vertexShader: LOGV + `attribute vec4 iP, iA; uniform vec3 uLight, uSrc, uSrcC; uniform float uSrcR; varying vec2 vUv; varying vec4 vA; varying vec3 vL;
+    void main() {
+      vec4 mv = modelViewMatrix * vec4(iP.xyz, 1.0); float dz = length(mv.xyz), o = min(0.5 * iP.w, 0.45 * dz);
+      mv.xyz *= (dz - o) / dz;   // pulled toward the eye by its radius (no hard cut where it meets the ground), shrunk to keep its size
+      mv.xy += position.xy * iP.w * (dz - o) / dz; vUv = position.xy + 0.5; vA = iA;
+      vec3 dd = iP.xyz - uSrc; vL = uLight + uSrcC / (1.0 + dot(dd, dd) / (uSrcR * uSrcR));   // sun + sky, plus the plume's glow nearby
+      gl_Position = iA.x > 0.0 ? projectionMatrix * mv : vec4(0.0, 0.0, -2.0, 1.0);
+      #include <logdepthbuf_vertex>
+    }`,
+  fragmentShader: LOGF + `varying vec2 vUv; varying vec4 vA; varying vec3 vL;
+    float h(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+    float n(vec2 p) { vec2 i = floor(p), f = fract(p); f *= f * (3.0 - 2.0 * f); return mix(mix(h(i), h(i + vec2(1, 0)), f.x), mix(h(i + vec2(0, 1)), h(i + 1.0), f.x), f.y); }
+    void main() {
+      #include <logdepthbuf_fragment>
+      vec2 q = vUv - 0.5; float r = length(q) * 2.0, k = n(q * 5.0 + vA.z * 37.0) * 0.6 + n(q * 11.0 + vA.z * 91.0) * 0.4;
+      float a = vA.x * (1.0 - smoothstep(0.35, 1.0, r + 0.45 * (k - 0.5)));
+      if (a < 0.004) discard;
+      gl_FragColor = vec4(vL * vA.y * (0.8 + 0.4 * k), a);
+      #include <tonemapping_fragment>
+      #include <colorspace_fragment>
+    }` }));
+SMK.mesh.frustumCulled = false; scene.add(SMK.mesh);
+const _s1 = new THREE.Vector3(), _s2 = new THREE.Vector3(), _s3 = new THREE.Vector3(), _sw = new THREE.Vector3(), _sR = new Float64Array(3);
+function smokeEmit(x, y, z, vx, vy, vz, s0, s1, a, alb, life) {   // ring buffer: the oldest puff makes room
+  const i = SMK.head; SMK.head = (i + 1) % SMK.N;
+  SMK.r[3 * i] = x; SMK.r[3 * i + 1] = y; SMK.r[3 * i + 2] = z; SMK.v[3 * i] = vx; SMK.v[3 * i + 1] = vy; SMK.v[3 * i + 2] = vz;
+  SMK.age[i] = 0; SMK.life[i] = life * (0.8 + 0.4 * Math.random()); SMK.s0[i] = s0; SMK.s1[i] = s1; SMK.a[i] = a; SMK.iA.array[4 * i + 1] = alb; SMK.iA.array[4 * i + 2] = Math.random();
+}
+function smokeTick(sdt) {
+  if (!(sdt >= 0) || sdt > 60) { SMK.life.fill(0); sdt = 0; }   // time jumped (load, warp jump): drop the old smoke
+  const V = vessel, vr = V.r, rm = Math.hypot(vr[0], vr[1], vr[2]), alt = rm - RE;
+  // emit: plume tails (exhaust trail) and pad steam
+  if (sdt > 0 && sdt < 1 && V.status !== 'destroyed' && V.thrust > 0 && alt < 40e3) {
+    _s3.set(0, -1, 0).applyQuaternion(V.q);   // exhaust direction (ECI)
+    const air = Math.exp(-Math.max(alt, 0) / HS), vax = OMEGA * vr[2], vaz = -OMEGA * vr[0];
+    const vrel = Math.hypot(V.v[0] - vax, V.v[1], V.v[2] - vaz);
+    let f0 = null, i = 0;
+    for (const e of V.parts) {   // the flames follow the lit engines in order (place)
+      if (!e.on) continue; const f = V.flames[i++]; if (!f?.visible) break;
+      const u = f.material.uniforms, sm = PLUME[e.eng.fuel].smoke; f0 ??= f;
+      const sp = Math.max(0.7, vrel / 20), s0 = Math.max(2 * u.uR.value * u.uW.value * (1 - u.uTp.value), 2.2 * sp);   // ≤ 20 puffs/s per plume, each wide enough to close the gaps
+      _s1.set(e.x - V.com.x, e.y - V.com.y - u.uL.value, e.z - V.com.z).applyQuaternion(V.q);   // plume tail, ECI offset
+      f.userData.acc = (f.userData.acc || 0) + (vrel + 30) * sdt;   // gas leaves the tail at ~30 m/s even when standing still
+      for (let k = 0; f.userData.acc > sp && k < 12; k++) {
+        f.userData.acc -= sp; const b = f.userData.acc / Math.max(vrel, 1);   // the earlier puffs sit further back along the path
+        smokeEmit(vr[0] + _s1.x - (V.v[0] - vax) * b, vr[1] + _s1.y - V.v[1] * b, vr[2] + _s1.z - (V.v[2] - vaz) * b,
+          V.v[0] + _s3.x * 40, V.v[1] + _s3.y * 40, V.v[2] + _s3.z * 40, s0, (20 + 30 * Math.random()) / Math.sqrt(Math.max(air, 0.05)), sm[1], sm[0], sm[2]);
+      }
+      f.userData.acc = Math.min(f.userData.acc, sp);
+    }
+    // steam: the plume reaches the ground near the site (water deluge turns to a rolling white cloud)
+    if (f0) {
+      _s1.set(vr[0], vr[1], vr[2]).applyQuaternion(earthQi); ecefToLocal(_s1, _s2);
+      if (_s2.x * _s2.x + _s2.z * _s2.z < 2500 * 2500) {
+        const g = surfaceBelow(_s2.x, _s2.z, _s2.y), hE = _s2.y - g - (V.com.y - V.ymin), L = f0.material.uniforms.uL.value;
+        if (hE < L + 5) {
+          SMK.steam += sdt * 25 * Math.sqrt(V.thrust / 1e6) * (1 - Math.max(hE, 0) / (L + 5));
+          for (let k = 0; SMK.steam > 1 && k < 20; k++) {
+            SMK.steam -= 1; const a = Math.random() * 2 * Math.PI, sp2 = 12 + 25 * Math.random();
+            _s1.set(_s2.x + Math.cos(a) * 6, g + 1, _s2.z + Math.sin(a) * 6); localToEcef(_s1, _sw).applyQuaternion(earthQ);
+            _s1.set(Math.cos(a) * sp2, 2 + 3 * Math.random(), Math.sin(a) * sp2).applyQuaternion(siteQ).applyQuaternion(earthQ);
+            smokeEmit(_sw.x, _sw.y, _sw.z, OMEGA * _sw.z + _s1.x, _s1.y, -OMEGA * _sw.x + _s1.z, 8, 50 + 40 * Math.random(), 0.35, 0.95, 70);
+          }
+          SMK.steam = Math.min(SMK.steam, 1);
+        }
+      }
+    }
+  }
+  // move: relax to the air's velocity (Earth's rotation + wind), age, upload offsets from the floating origin
+  const P = SMK.iP.array, A = SMK.iA.array, R = SMK.r, Vv = SMK.v;
+  for (let i = 0; i < SMK.N; i++) {
+    if (SMK.life[i] <= 0) { A[4 * i] = 0; continue; }
+    SMK.age[i] += sdt; const t = SMK.age[i] / SMK.life[i];
+    if (t >= 1) { SMK.life[i] = 0; A[4 * i] = 0; continue; }
+    const j = 3 * i; _sR[0] = R[j]; _sR[1] = R[j + 1]; _sR[2] = R[j + 2];
+    if (sdt > 0) {
+      windECI(_sR, simT, _sw); const k = 1 - Math.exp(-sdt / 1.5);
+      Vv[j] += (OMEGA * R[j + 2] + _sw.x - Vv[j]) * k; Vv[j + 1] += (_sw.y - Vv[j + 1]) * k; Vv[j + 2] += (-OMEGA * R[j] + _sw.z - Vv[j + 2]) * k;
+      R[j] += Vv[j] * sdt; R[j + 1] += Vv[j + 1] * sdt; R[j + 2] += Vv[j + 2] * sdt;
+    }
+    P[4 * i] = R[j] - origin.x; P[4 * i + 1] = R[j + 1] - origin.y; P[4 * i + 2] = R[j + 2] - origin.z;
+    P[4 * i + 3] = SMK.s0[i] + (SMK.s1[i] - SMK.s0[i]) * Math.sqrt(t);
+    A[4 * i] = SMK.a[i] * Math.min(1, t * 40) * (1 - t) * (1 - t);
+  }
+  SMK.iP.needsUpdate = SMK.iA.needsUpdate = true;
+  // light: sun through the air, sky, and the plume (as a point source at its centre)
+  SMK.u.uLight.value.set((SKY.t[0] * SUN_E + Math.PI * (SKY.z[0] + SKY.h[0]) / 2) / Math.PI, (SKY.t[1] * SUN_E + Math.PI * (SKY.z[1] + SKY.h[1]) / 2) / Math.PI, (SKY.t[2] * SUN_E + Math.PI * (SKY.z[2] + SKY.h[2]) / 2) / Math.PI);
+  SMK.u.uSrc.value.copy(PLUME_LIGHT.position); { const c = PLUME_LIGHT.color, k = PLUME_LIGHT.intensity / (Math.PI * 400); SMK.u.uSrcC.value.set(c.r * k, c.g * k, c.b * k); }   // radiance of a white puff 20 m from the plume
+  SMK.u.uSrcR.value = 20;
+}
+// Re-entry: a glowing shock layer over the front and a fading wake, sized to the vessel's frontal extent and turned into
+// the airflow. Brightness from the Sutton-Graves stagnation heat flux (q = 1.74e-4 √(ρ/Rn) v³), from ~3 km/s up.
+const GLOW = new THREE.Mesh(new THREE.LatheGeometry([[0, 0], [0.6, 0.05], [0.95, 0.2], [1.2, 0.5], [1.3, 1.0], [1.25, 2], [1.0, 4], [0.6, 7], [0.1, 10]].map(([a, b]) => new THREE.Vector2(a, b)), 32),
+  new THREE.ShaderMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
+    uniforms: { uI: { value: 0 }, uC: { value: new THREE.Vector3() }, uT: { value: 0 } },
+    vertexShader: LOGV + `varying float vY; varying vec3 vN, vV;
+      void main() { vec4 mv = modelViewMatrix * vec4(position, 1.0); vN = normalMatrix * normal; vV = -mv.xyz; vY = position.y / 10.0;
+        gl_Position = projectionMatrix * mv;
+        #include <logdepthbuf_vertex>
+      }`,
+    fragmentShader: LOGF + `uniform float uI, uT; uniform vec3 uC; varying float vY; varying vec3 vN, vV;
+      void main() {
+        #include <logdepthbuf_fragment>
+        float f = abs(dot(normalize(vN), normalize(vV))), path = min(1.0 / (f + 0.15), 5.0);   // a thin glowing shell: brightest at its limb
+        float t = 1.0 + 0.15 * sin(vY * 13.0 - uT * 23.0 + 2.0 * sin(uT * 7.0 + vY * 5.0));   // turbulent wake
+        vec3 c = uI * 0.5 * path * (exp(-vY * 9.0) * 2.0 + 0.4 * exp(-vY * 2.5) * t) * uC;
+        gl_FragColor = vec4(c, 1.0);
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
+      }` }));
+GLOW.frustumCulled = false; GLOW.visible = false; scene.add(GLOW);
+function glowPlace(live) {
+  const V = vessel, r = V.r, rm = Math.hypot(r[0], r[1], r[2]), alt = rm - RE;
+  GLOW.visible = false; if (!live || V.status !== 'flight' || alt > ATM_TOP || EVA.on) return;
+  windECI(r, simT, _s1); _s1.x += OMEGA * r[2]; _s1.z -= OMEGA * r[0];
+  _s2.set(V.v[0] - _s1.x, V.v[1] - _s1.y, V.v[2] - _s1.z); const v = _s2.length();   // air-relative velocity
+  if (v < 2500) return;
+  const Rn = Math.max(V.R, 0.5), q = 1.7415e-4 * Math.sqrt(atmosphere(alt) / Rn) * v ** 3, I = 0.3 * clamp((v - 2500) / 3000, 0, 1) * q / 1e6;   // ~0.3 at 1 MW/m²
+  if (I < 0.002) return;
+  _s2.divideScalar(v); _s3.set(0, 1, 0).applyQuaternion(V.q);   // flow comes from +_s2; vessel axis
+  const c = _s3.dot(_s2), hl = (V.ymax - V.ymin) / 2, sn = Math.sqrt(Math.max(0, 1 - c * c));
+  const Rp = Math.max(V.R, hl * sn) * 1.15, front = hl * Math.abs(c) + V.R * sn + 0.3 * V.R, mid = (V.ymax + V.ymin) / 2 - V.com.y;
+  GLOW.visible = true; GLOW.quaternion.setFromUnitVectors(_a.set(0, 1, 0), _s1.copy(_s2).negate());   // lathe +Y downstream
+  GLOW.position.copy(_s3).multiplyScalar(mid).addScaledVector(_s2, front).add(V.root.position);
+  GLOW.scale.set(Rp, Math.max(Rp, 2 * hl * Math.abs(c) / 3), Rp);
+  const u = GLOW.material.uniforms, w = clamp((v - 6000) / 3000, 0, 1);
+  u.uI.value = I; u.uT.value = simT % 100; u.uC.value.set(1.0, 0.38 + 0.17 * w, 0.15 + 0.6 * w);   // orange shock layer; pinker (N2+, O) at higher speed
+}
 function place() {
   const complexQ = _q2.copy(earthQ).multiply(siteQ);
   complexRoot.position.copy(SITE_O).applyQuaternion(earthQ).sub(origin); complexRoot.quaternion.copy(complexQ);
@@ -3480,9 +3656,15 @@ function place() {
   vessel.root.position.set(vessel.r[0] - origin.x, vessel.r[1] - origin.y, vessel.r[2] - origin.z); vessel.root.quaternion.copy(vessel.q);
   vessel.inner.position.copy(vessel.com).negate();
   const vAlt = Math.hypot(vessel.r[0], vessel.r[1], vessel.r[2]) - RE, live = vessel.status !== 'destroyed';
-  let nf = 0;
-  if (live && vessel.thrust > 0) for (const e of vessel.parts) if (e.on) flameSet(flameAt(vessel, nf++), e, e.eng.solid ? 1 : Math.max(vessel.throttle, e.eng.minThr), vAlt);
+  let nf = 0, li = 0, fu = null; PLUME_LIGHT.position.set(0, 0, 0);
+  if (live && vessel.thrust > 0) for (const e of vessel.parts) if (e.on) {
+    const f = flameAt(vessel, nf++), I = flameSet(f, e, e.eng.solid ? 1 : Math.max(vessel.throttle, e.eng.minThr), vAlt);
+    li += I; fu ??= e.eng.fuel; PLUME_LIGHT.position.addScaledVector(_a.set(e.x, e.y - 0.4 * f.material.uniforms.uL.value, e.z), I);   // the plumes' light centre
+  }
   for (let i = nf; i < vessel.flames.length; i++) vessel.flames[i].visible = false;
+  if (li > 0) { PLUME_LIGHT.position.divideScalar(li).sub(vessel.com).applyQuaternion(vessel.q).add(vessel.root.position); PLUME_LIGHT.color.fromArray(PLUME[fu].c); }
+  PLUME_LIGHT.intensity = li;
+  glowPlace(live);
   for (const ch of vessel.chutes) {   // canopy over the chute on its riser, sized by the filled area (Cd 0.8)
     const open = live && ch.state === 'open'; if (!open && !ch.canopy) continue;
     if (!ch.canopy) { ch.canopy = new THREE.Mesh(CANOPY_GEO, MAT.inter); vessel.inner.add(ch.canopy); vessel.canopies.push(ch.canopy); }
@@ -3509,7 +3691,7 @@ function place() {
   _c.copy(_b).cross(SUN); if (_c.lengthSq() < 1e-6) _c.set(1, 0, 0).cross(_b); _c.normalize();   // horizontal, 90° from the sun
   skyL(camECI, _b, SKY.z); skyL(camECI, _c, SKY.h);
   // sky light and earthshine: the environment cube, refreshed every 30 frames (the sky changes slowly)
-  if (++ENV.n >= 30) { ENV.n = 0; envUpdate(_b, sunUp, air, cAlt); }
+  if (++ENV.n >= 30 || Math.abs(sunUp - ENV.su) > 0.02) { ENV.n = 0; ENV.su = sunUp; envUpdate(_b, sunUp, air, cAlt); }   // and at once after a jump in time
   // aerial haze for nearby things (the sky shader does the Earth): ~40 km visibility at sea level; fog mixes after tone
   // mapping, so its colour is the horizon sky as it reaches the screen
   scene.fog.density = 4.3e-5 * Math.exp(-Math.max(cAlt, 0) / HS) * (cAlt < ATM_TOP ? 1 : 0);
@@ -3633,13 +3815,13 @@ renderer.setAnimationLoop(t => {
   const warp = simulate(fdt);
   if (vessel.status === 'pad' || vessel.status === 'landed' || vessel.status === 'splashed') attachToEarth();
   place(); vigTick(fdt, VRC.vig && mode === 'flight' && renderer.xr.isPresenting); if (mode === 'build') { rig.updateMatrixWorld(true); complexRoot.updateMatrixWorld(true); edPointer(); }   // the site moves ~8 m a frame in ECI: pick with this frame's matrices
-  netTick(fdt); remoteVessel(fdt); remoteAvatar(); touchUpdate();
+  smokeTick(fdt * warp); netTick(fdt); remoteVessel(fdt); remoteAvatar(); touchUpdate();
   if (t > hudT) { hudT = t + 100; updateHud(warp); }
   if (msgT && t > msgT) { msgEl.style.display = 'none'; msgT = 0; }
   renderer.render(scene, camera);
 });
 
-if (TEST) window.__sim = { SKY, ENV, envUpdate, MAT, sun, renderer, VRC, VIG, vigTarget, vigTick, horizonQ, rig, CRE, warpJump, updateFoot, P, EVA, evaStart, evaEnd, evaTick, evaTurn, evaInput, hatchECI, CAB, cabEnter, cabToggle, cabBuckle, cabMove, CABIN, TGT, tgtAt, rdvWindow, rdvPark, IN, vessel, C, P, surfaceBelow, droneAhead, ORB, elements, CAR, craftCost, careerSave, FAIL, failLine, MIS, WX, IMP, contracts, missionAccept, windAt, predictImpact, boardToggle, contractWindow, missionCheck, raanOf, stage, board, keys, debris, get simT() { return simT; },
+if (TEST) window.__sim = { SKY, ENV, envUpdate, MAT, sun, SMK, smokeTick, GLOW, PLUME_LIGHT, renderer, VRC, VIG, vigTarget, vigTick, horizonQ, rig, CRE, warpJump, updateFoot, P, EVA, evaStart, evaEnd, evaTick, evaTurn, evaInput, hatchECI, CAB, cabEnter, cabToggle, cabBuckle, cabMove, CABIN, TGT, tgtAt, rdvWindow, rdvPark, IN, vessel, C, P, surfaceBelow, droneAhead, ORB, elements, CAR, craftCost, careerSave, FAIL, failLine, MIS, WX, IMP, contracts, missionAccept, windAt, predictImpact, boardToggle, contractWindow, missionCheck, raanOf, stage, board, keys, debris, get simT() { return simT; },
   assist() { vessel.assist = null; toggleAssist(); },
   run(sec) { const n = Math.round(sec / DT); for (let i = 0; i < n; i++) { simT += DT; updateEarth(); step(DT); dronesTick(DT); if (EVA.on) evaTick(DT); assistT += DT; if (assistT >= 0.1) { assistT = 0; assistUpdate(); } } }, DRONES, WATCH, toggleAssist,
   coast(sec) { keplerStep(vessel.r, vessel.v, sec); simT += sec; updateEarth(); },
