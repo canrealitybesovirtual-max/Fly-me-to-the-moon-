@@ -81,6 +81,7 @@ VR (Quest controllers)
   on foot: left stick walk (left grip run), right stick snap turn, right trigger board, A/B elevator, X board now, Y fast travel
   flight: left stick pitch/yaw, right stick roll + throttle, right grip + stick orbit camera, left grip + stick zoom
           A stage, B SAS, X assist (ascent / landing), Y leave vessel; stick clicks: left warp up, right warp down; both grips map
+          comfort: left grip + X vignette (motion / G), left grip + Y fixed horizon in the cabin (also on the mission board)
   hangar: panel on the left hand, right trigger = click / drag, left stick fly, right stick turn + up/down,
           A remove part, B symmetry, X size, Y exit
 H close</div></div>
@@ -2334,6 +2335,12 @@ function boardDraw() {
       CRE[k] = !CRE[k]; try { localStorage.setItem('fmttm.creative.v1', JSON.stringify(CRE)); } catch { } if (MOBILE) touchButtons(); boardDraw(); };
     box.append(t);
   }
+  box.append(document.createElement('br'), document.createTextNode('VR COMFORT: '));
+  for (const [k, name] of [['vig', 'Vignette in motion / G'], ['horizon', 'Fixed horizon in the cabin']]) {
+    const t = document.createElement('button'); t.textContent = `${name}: ${VRC[k] ? 'ON' : 'OFF'}`; t.style.marginRight = '6px';
+    t.onclick = () => { VRC[k] = !VRC[k]; try { localStorage.setItem('fmttm.vr.v1', JSON.stringify(VRC)); } catch { } boardDraw(); };
+    box.append(t);
+  }
   if (CAR.on) { const rb = document.createElement('button'); rb.textContent = 'Restart career'; rb.style.marginLeft = '8px';
     rb.onclick = () => { if (!confirm('Restart the career with ' + fmtM(CAR_START) + '?')) return; Object.assign(CAR, { funds: CAR_START, n: 0, done: [], rec: [] }); vessel.flight = 0; careerSave(); boardDraw(); }; box.append(rb); }
   box.append(document.createElement('br'));
@@ -2734,6 +2741,34 @@ function remoteAvatar() {
 
 avatarLoad().catch(e => console.warn('avatar not loaded:', e.message));   // the game runs without it; the other player is then unseen
 
+// =============================================================== VR comfort (mission board toggles, per device)
+// Vignette: the view's edges close in while the world turns around you through no head movement of yours (the rig: cabin
+// pitch-over, camera orbit) or under heavy G; fast in, slow out. Fixed horizon: in the cabin the view keeps the local
+// vertical as up and turns only with the cabin's heading (the cabin tilts around you instead of the horizon).
+const VRC = (() => { let c = null; try { c = JSON.parse(localStorage.getItem('fmttm.vr.v1')); } catch { } return Object.assign({ vig: true, horizon: false }, c); })();
+const VIG = { k: 0, q: new THREE.Quaternion(), mesh: null };
+const vigTarget = (w, g) => w > 20 ? 0 : Math.min(1, clamp((w - 0.15) / 0.8, 0, 1) * 0.85 + clamp((g - 1.5) / 3, 0, 1) * 0.5);   // w > 20 rad/s: a cut, not motion
+function vigMesh() {   // 0.8 m square 0.15 m ahead of the eyes (±69°): black outside a cone (tan units: 58° open, 24° at k = 1), 0.5 feather
+  const m = new THREE.Mesh(new THREE.PlaneGeometry(0.8, 0.8), new THREE.ShaderMaterial({ transparent: true, depthTest: false, depthWrite: false, uniforms: { k: { value: 0 } },
+    vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+    fragmentShader: 'uniform float k; varying vec2 vUv; void main() { float t = length(vUv - 0.5) * 5.333, r = mix(1.6, 0.45, k); gl_FragColor = vec4(0.0, 0.0, 0.0, smoothstep(r, r + 0.5, t) * min(1.0, k * 3.0)); }' }));
+  m.position.z = -0.15; m.renderOrder = 998; m.frustumCulled = false; camera.add(m); return m;
+}
+function vigTick(dt, on) {
+  const w = 2 * Math.acos(Math.min(1, Math.abs(VIG.q.dot(rig.quaternion)))) / Math.max(dt, 1e-3); VIG.q.copy(rig.quaternion);
+  const t = on ? vigTarget(w, mode === 'flight' && !EVA.on ? vessel.gNow : 1) : 0;
+  VIG.k += (t - VIG.k) * Math.min(1, dt * (t > VIG.k ? 8 : 1.5));
+  if (VIG.k > 0.01) VIG.mesh ??= vigMesh();
+  if (VIG.mesh) { VIG.mesh.visible = VIG.k > 0.01; VIG.mesh.material.uniforms.k.value = VIG.k; }
+}
+const _hf = new THREE.Vector3(), _hx = new THREE.Vector3(), _hz = new THREE.Vector3(), _hm = new THREE.Matrix4();
+function horizonQ(q, up, out) {   // q's heading on the plane normal to up, with up as up (looking straight up / down: the head's way)
+  _hf.set(0, 0, -1).applyQuaternion(q).addScaledVector(up, -_hf.dot(up));
+  if (_hf.lengthSq() < 0.09) _hf.set(0, 1, 0).applyQuaternion(q).addScaledVector(up, -_hf.dot(up));
+  _hz.copy(_hf).normalize().negate(); _hx.crossVectors(up, _hz);
+  return out.setFromRotationMatrix(_hm.makeBasis(_hx, up, _hz));
+}
+
 // =============================================================== VR input (Quest-style controllers)
 const XR = { src: [null, null], prev: {}, hud: null, ctx: null, tex: null, rays: [], rightRay: null, leftGrip: null };
 renderer.xr.addEventListener('sessionend', () => { XR.prev = {}; rig.position.set(0, 0, 0); rig.quaternion.identity(); WALK.x = WALK.z = 0; });
@@ -2795,8 +2830,9 @@ function xrInput(dt) {
   else { IN.roll = IN.roll || -rx; vessel.throttle = clamp(vessel.throttle - ry * 0.5 * dt, 0, 1); }
   if (xedge('A', bt(Rg, 4))) stage();
   if (xedge('B', bt(Rg, 5))) { vessel.sasOn = !vessel.sasOn; note('SAS ' + (vessel.sasOn ? 'on' : 'off')); }
-  if (xedge('X', bt(L, 4))) toggleAssist();
-  if (xedge('Y', bt(L, 5))) leave();
+  const vrc = k => { VRC[k] = !VRC[k]; try { localStorage.setItem('fmttm.vr.v1', JSON.stringify(VRC)); } catch { } note(`${k === 'vig' ? 'Vignette' : 'Fixed horizon'} ${VRC[k] ? 'on' : 'off'}`); };
+  if (xedge('X', bt(L, 4))) { if (zoom) vrc('vig'); else toggleAssist(); }   // left grip + X / Y: comfort toggles
+  if (xedge('Y', bt(L, 5))) { if (zoom) vrc('horizon'); else leave(); }
 }
 function xrHud(text) {   // head-locked readout panel (the DOM HUD is not visible in the headset)
   if (!XR.hud) {
@@ -3245,7 +3281,8 @@ function place() {
     if (xr) { camECI.addScaledVector(_a.set(0, 1.6, 0).applyQuaternion(EVA.q), -1); rig.quaternion.copy(EVA.q); } else camera.quaternion.copy(EVA.q);
   } else if (inCab) {   // cabin: the eye in the cabin frame; XR: the rig on the floor under it, facing the seat's way
     const q = cabEye(camECI);
-    if (xr) { camECI.addScaledVector(_a.set(0, CAB.seated ? 1.2 : 1.62, 0).applyQuaternion(q), -1); (rig).quaternion.copy(q).multiply(_q.setFromAxisAngle(Y_AXIS, CABIN[CAB.part.tp.kind].seats[CAB.seat][3])); }
+    if (xr) { rig.quaternion.copy(q).multiply(_q.setFromAxisAngle(Y_AXIS, CABIN[CAB.part.tp.kind].seats[CAB.seat][3])); if (VRC.horizon) horizonQ(rig.quaternion, _b.copy(camECI).normalize(), rig.quaternion);
+      camECI.addScaledVector(_a.set(0, CAB.seated ? 1.2 : 1.62, 0).applyQuaternion(rig.quaternion), -1); }
     else camera.quaternion.copy(q).multiply(_q.setFromEuler(_eul.set(CAB.pitch, CAB.yaw, 0, 'YXZ')));
   } else if (MAP.on) {   // map: orbit the Earth's centre, north up
     camECI.set(Math.cos(MAP.pitch) * Math.sin(MAP.yaw), Math.sin(MAP.pitch), Math.cos(MAP.pitch) * Math.cos(MAP.yaw)).multiplyScalar(MAP.dist);
@@ -3394,14 +3431,14 @@ renderer.setAnimationLoop(t => {
   else if (vessel.assist && (IN.pitch || IN.yaw)) { vessel.assist = null; note('Manual input — assist off'); }
   const warp = simulate(fdt);
   if (vessel.status === 'pad' || vessel.status === 'landed' || vessel.status === 'splashed') attachToEarth();
-  place(); if (mode === 'build') { rig.updateMatrixWorld(true); complexRoot.updateMatrixWorld(true); edPointer(); }   // the site moves ~8 m a frame in ECI: pick with this frame's matrices
+  place(); vigTick(fdt, VRC.vig && mode === 'flight' && renderer.xr.isPresenting); if (mode === 'build') { rig.updateMatrixWorld(true); complexRoot.updateMatrixWorld(true); edPointer(); }   // the site moves ~8 m a frame in ECI: pick with this frame's matrices
   netTick(fdt); remoteVessel(fdt); remoteAvatar(); touchUpdate();
   if (t > hudT) { hudT = t + 100; updateHud(warp); }
   if (msgT && t > msgT) { msgEl.style.display = 'none'; msgT = 0; }
   renderer.render(scene, camera);
 });
 
-if (TEST) window.__sim = { CRE, warpJump, updateFoot, P, EVA, evaStart, evaEnd, evaTick, evaTurn, evaInput, hatchECI, CAB, cabEnter, cabToggle, cabBuckle, cabMove, CABIN, TGT, tgtAt, rdvWindow, rdvPark, IN, vessel, C, P, surfaceBelow, droneAhead, ORB, elements, CAR, craftCost, careerSave, FAIL, failLine, MIS, WX, IMP, contracts, missionAccept, windAt, predictImpact, boardToggle, contractWindow, missionCheck, raanOf, stage, board, keys, debris, get simT() { return simT; },
+if (TEST) window.__sim = { VRC, VIG, vigTarget, vigTick, horizonQ, rig, CRE, warpJump, updateFoot, P, EVA, evaStart, evaEnd, evaTick, evaTurn, evaInput, hatchECI, CAB, cabEnter, cabToggle, cabBuckle, cabMove, CABIN, TGT, tgtAt, rdvWindow, rdvPark, IN, vessel, C, P, surfaceBelow, droneAhead, ORB, elements, CAR, craftCost, careerSave, FAIL, failLine, MIS, WX, IMP, contracts, missionAccept, windAt, predictImpact, boardToggle, contractWindow, missionCheck, raanOf, stage, board, keys, debris, get simT() { return simT; },
   assist() { vessel.assist = null; toggleAssist(); },
   run(sec) { const n = Math.round(sec / DT); for (let i = 0; i < n; i++) { simT += DT; updateEarth(); step(DT); dronesTick(DT); if (EVA.on) evaTick(DT); assistT += DT; if (assistT >= 0.1) { assistT = 0; assistUpdate(); } } }, DRONES, WATCH, toggleAssist,
   coast(sec) { keplerStep(vessel.r, vessel.v, sec); simT += sec; updateEarth(); },

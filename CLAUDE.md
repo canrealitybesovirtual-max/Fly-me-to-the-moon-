@@ -108,7 +108,7 @@ Fixed in pass 2:
 - Staging confusion → auto staging by stack depth (engines deepest first, decoupler fires with the next ignition, separators / fairings after, chutes last); drag chips for manual; HUD lists what the next stage does; Δv / TWR / burn time per burn from a staged burn-out simulation.
 
 Planned (each later pass must add its part):
-- Pass 4 left: VR comfort (fixed horizon option, vignette) for long seated ascents.
+- Pass 4 done. Next pass: ask the user (art pass only after approval).
 
 ## Pass log
 ### Pass 1 (done; in-game check needed)
@@ -220,4 +220,9 @@ Planned (each later pass must add its part):
 - `CRE` (localStorage `fmttm.creative.v1`, buttons on the mission board, live): Infinite fuel (no propellant, monoprop or EVA gas drawn), Indestructible (no G / aero break-up / burn-through / engine-burst loss; parts cap at their temperature limit; any impact sets you down landed or splashed), Zero-G (your vessel and EVA only: no gravity, warp capped to physics, EVA drifts straight), Hangar jetpack (on foot: Space up, C down, neither hovers; thrust 0-1.6 g, 4 m/s climb / sink, ceiling 250 m), Instant orbit warp (9: one rails coast to 60 s before the next Ap / Pe / node stop, clipped at the air; single player).
 - Fuel / indestructible / zero-G mark `vessel.creative` (in quicksave): contracts then report "not scored"; career refuses them (and career cannot start with them on). Jetpack and warp change no physics. No protocol change (own vessel only).
 - Tested headless (cre.cjs): jetpack 3 s climb 11.5 -> 22.2 m, hover holds, C lands and the pack idles, off = no lift; fuel pool unchanged after 25 s at full thrust; indestructible falls from ~900 m and lands at 146 m/s; zero-G 10 s in orbit Δv 0; jump lands 59.6 s before apoapsis; board on PC and phone.
+
+### Pass 4, step 4: VR comfort (done; in-headset check needed)
+- `VRC` (localStorage `fmttm.vr.v1`; mission board buttons; in VR left grip + X / Y). Vignette (default on): a black cone mask 0.15 m ahead of the eyes (camera child, depth test off) closes from 58° to 24° with the rig's rotation rate (artificial turning only: cabin pitch-over, camera orbit; > 20 rad/s = a cut, ignored) and G above 1.5; in fast (8/s), out slow (1.5/s); flight only.
+- Fixed horizon (default off): in the cabin the rig keeps the local vertical as up and turns only with the cabin's heading (`horizonQ`; facing straight up uses the head's direction).
+- Tested headless (vrc.cjs): horizonQ up·vertical 1.0000 and heading 1.0000 at 0-85° pitch-over; vignette targets 0 / 0.37 / 0.85 at 0 / 0.5 / 1 rad/s, 0.5 at 4.5 G; 0.5 s of 1.2 rad/s turn → k 0.84, decays out of VR; shader compiles, darkened corners on screen.
 
