@@ -1843,7 +1843,7 @@ function keyAction(e) {   // a key press: from the keyboard, or { code, key } fr
   }
   if (e.code === 'Tab') cabToggle();
   if (e.code === 'KeyB' && CAB.on) cabBuckle();
-  if (e.code === 'KeyF' && CAB.on && !CAB.seated && vessel.status === 'flight') return evaStart();
+  if (e.code === 'KeyF' && CAB.on && !CAB.seated && vessel.status === 'flight' && Math.hypot(vessel.r[0], vessel.r[1], vessel.r[2]) - RE > ATM_TOP) return evaStart();   // below the air F leaves as before
   if (CAB.on && !CAB.seated && !['KeyM', 'KeyV', 'KeyF', 'KeyP', 'KeyN', 'F5', 'Backspace'].includes(e.code)) return;   // away from the seat: no flight controls
   if (e.code === 'Space') stage();
   if (e.code === 'KeyZ') vessel.throttle = 1;
