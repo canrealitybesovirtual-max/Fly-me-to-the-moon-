@@ -30,7 +30,7 @@ h1{font-size:18px;margin:0 0 10px}
 PC and VR play together: host on one, join with the 4-digit code on the other, then press ENTER VR in the headset.
 H shows all controls. N opens multiplayer in game.
 Phone / tablet: hold it sideways. Left thumb stick (push to the rim to run), right thumb drag to look (pinch zoom in flight), buttons on the right.
-Crew figure: "Cooper" by Julien Hondaa, CC BY-SA 4.0 (adapted: rigged, grey). Motion: Mixamo locomotion. Earth imagery: NASA Earth Observatory (Blue Marble NG, Black Marble 2016). Terrain: NOAA ETOPO1. Concrete: ambientCG (CC0).
+Crew figure: "Cooper" by Julien Hondaa, CC BY-SA 4.0 (adapted: rigged, grey). Motion: Mixamo locomotion. Earth imagery: NASA Earth Observatory (Blue Marble NG, Black Marble 2016). Terrain: NOAA ETOPO1. Clouds: NASA EOSDIS GIBS (NOAA GOES-East / West, JMA Himawari, NASA Aqua MODIS infrared, 1 Dec 2026 12:00 UTC). Concrete: ambientCG (CC0).
 
 On foot: WASD walk, Shift run, mouse look, E/Q elevator up/down (or call),
 F interact (hangar console: design + launch · crew-arm hatch: board · bunker: mission board), 1-7 fast travel, B board now, P missions.
@@ -221,10 +221,11 @@ const ENV = (() => {
   const cube = new THREE.WebGLCubeRenderTarget(64, { type: THREE.HalfFloatType }), cam = new THREE.CubeCamera(0.1, 100, cube);
   return { u, sc, cam, cube, pm: null, rt: null, n: 30, su: 2 };
 })();
-function envUpdate(up, sunUp, air, cAlt) {   // sky radiance from SKY; below the horizon: the ground (albedo 0.15) or, from space, the Earth's disc (0.3)
+function envUpdate(up, sunUp, air, cAlt) {   // sky radiance from SKY / the clouds (CL); below the horizon: the ground (albedo 0.15) or, from space, the Earth's disc (0.3)
   const u = ENV.u, k = Math.max(sunUp, 0) * SUN_E / Math.PI, e = Math.max(0, sunUp * 0.9 + 0.3) * 0.3 * SUN_E / Math.PI * (1 - air);
-  u.uUp.value.copy(up); u.uZ.value.fromArray(SKY.z); u.uH.value.fromArray(SKY.h);
-  u.uG.value.set(0.15 * SKY.t[0] * k * air + 0.8 * e, 0.15 * SKY.t[1] * k * air + 0.9 * e, 0.13 * SKY.t[2] * k * air + e);
+  u.uUp.value.copy(up); u.uZ.value.fromArray(CL.z); u.uH.value.fromArray(CL.hz);   // sky, or the cloud above
+  const a = 0.15 + (0.7 - 0.15) * CL.cov * CL.up * (cAlt < 30e3 ? 1 : 0);   // below: ground (0.15) or, from just above, cloud tops (~0.7)
+  u.uG.value.set(a * SKY.t[0] * k * air + 0.8 * e, a * SKY.t[1] * k * air + 0.9 * e, 0.87 * a * SKY.t[2] * k * air + e);
   u.uDip.value = -Math.sqrt(Math.max(0, 1 - (RE / (RE + Math.max(cAlt, 0))) ** 2));   // the Earth's limb sits below the horizontal by this cosine
   ENV.cam.update(renderer, ENV.sc);
   ENV.pm ??= new THREE.PMREMGenerator(renderer);
@@ -368,8 +369,71 @@ const WATER = (() => {   // 1 = ocean (ETOPO <= 0), 0.1° cells
   const t = new THREE.DataTexture(d, G.nlon, G.nlat, THREE.RedFormat); t.minFilter = THREE.LinearMipmapLinearFilter; t.magFilter = THREE.LinearFilter; t.generateMipmaps = true; t.needsUpdate = true;
   t.userData.box = new THREE.Vector4(G.lat0, G.lon0, G.lat1, G.lon1); return t;
 })();
+// ---- Clouds: one real moment (NASA GIBS infrared: GOES-East / West, Himawari, Aqua MODIS; tools/make_cloud_tex.py) as a
+// 20 km map of mean optical depth, top height and cover. Below the map's scale, cumulus-scale detail (value noise, 4 to
+// 0.5 km cells, integer hash: the CPU twin computes the same numbers) breaks the cover into clouds and gaps, keeping the
+// mean optical depth; it drifts with the wind at 2 km. Shared by the cloud layer, the ground's cloud shadows and the light.
+const CL = { tex: TEXL.load('assets/clouds.jpg', t => {   // CPU copy of the map for the scene light under the clouds
+    const cv = document.createElement('canvas'); cv.width = t.image.width; cv.height = t.image.height;
+    const cx = cv.getContext('2d', { willReadFrequently: true }); cx.drawImage(t.image, 0, 0); CL.w = cv.width; CL.h = cv.height; CL.px = cx.getImageData(0, 0, cv.width, cv.height).data; }),
+  px: null, w: 0, h: 0, drift: new THREE.Vector3(), m: [0, 0, 0] };
+CL.tex.wrapS = THREE.RepeatWrapping; CL.tex.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
+const CLOUD_GLSL = `
+  uniform sampler2D uCl; uniform vec3 uDrift;
+  float clHash(ivec3 c) { uvec3 u = uvec3(c + 65536); uint v = u.x * 73856093u ^ u.y * 19349663u ^ u.z * 83492791u;   // PCG (Jarzynski & Olano 2020)
+    v = v * 747796405u + 2891336453u; v = ((v >> ((v >> 28u) + 4u)) ^ v) * 277803737u; return float((v >> 22u) ^ v) / 4294967295.0; }
+  float clNoise(vec3 p) { vec3 i = floor(p), f = p - i; f = f * f * (3.0 - 2.0 * f); ivec3 c = ivec3(i);
+    return mix(mix(mix(clHash(c), clHash(c + ivec3(1, 0, 0)), f.x), mix(clHash(c + ivec3(0, 1, 0)), clHash(c + ivec3(1, 1, 0)), f.x), f.y),
+               mix(mix(clHash(c + ivec3(0, 0, 1)), clHash(c + ivec3(1, 0, 1)), f.x), mix(clHash(c + ivec3(0, 1, 1)), clHash(c + ivec3(1, 1, 1)), f.x), f.y), f.z); }
+  vec3 clMap(vec2 uv, vec2 dx, vec2 dy) { vec3 m = textureGrad(uCl, uv, dx, dy).rgb; return vec3(80.0 * m.r * m.r, 16000.0 * m.g, m.b); }   // mean tau, top (m), cover
+  vec2 clUv(vec3 d) { return vec2(atan(-d.z, d.x) / (2.0 * PI) + 0.5, asin(clamp(d.y, -1.0, 1.0)) / PI + 0.5); }
+  float clBase(vec3 m) { return min(m.y - 300.0, max(600.0, m.y - 1000.0 - 125.0 * m.x)); }   // base (m): deeper clouds reach lower
+  float clTau(vec3 p, vec3 m, float fw) {   // optical depth over Earth-fixed p (m; detail on the sea-level sphere); fw: pixel footprint (km), finer detail fades to its mean
+    if (m.z < 0.004) return 0.0;
+    vec3 k = (normalize(p) * 6371000.0 - uDrift) * 0.001; float n = 0.0, a = 0.5, c = 4.0, fade = smoothstep(1.0, 8.0, fw);
+    for (int i = 0; i < 4; i++) { n += a * mix(clNoise(k / c), 0.5, smoothstep(0.25 * c, c, fw)); a *= 0.5; c *= 0.5; }
+    n /= 0.9375;   // ~normal, mean 0.5, sd 0.114: cloud where n is above its (1 - cover) quantile (logistic fit), so the cloudy fraction is the cover
+    float cf = clamp(m.z, 0.02, 0.98), q = 0.5 + 0.0668 * log((1.0 - cf) / cf);
+    return m.x / max(m.z, 0.05) * mix(smoothstep(q - 0.025, q + 0.025, n), m.z, fade) * (0.5 + n);
+  }
+  float clT(float tau) { return 1.0 / (1.0 + 0.1125 * tau); }   // two-stream diffuse transmittance, g = 0.85: 1 / (1 + 3/4 (1 - g) tau)`;
+const CLOUD_GLSL_F = CLOUD_GLSL + `
+  vec3 clMapD(vec2 uv) {   // fragment lookup, seam-safe mip selection across the date line
+    vec2 dx = dFdx(uv), dy = dFdy(uv); float u2 = fract(uv.x + 0.5), ax = dFdx(u2), ay = dFdy(u2);
+    if (abs(ax) + abs(ay) < abs(dx.x) + abs(dy.x)) { dx.x = ax; dy.x = ay; }
+    return clMap(uv, dx, dy);
+  }`;
+const clHash = (x, y, z) => {
+  let v = (Math.imul(x + 65536, 73856093) ^ Math.imul(y + 65536, 19349663) ^ Math.imul(z + 65536, 83492791)) >>> 0;
+  v = (Math.imul(v, 747796405) + 2891336453) >>> 0; v = Math.imul(((v >>> ((v >>> 28) + 4)) ^ v) >>> 0, 277803737) >>> 0; return (((v >>> 22) ^ v) >>> 0) / 4294967295;
+};
+function clNoise(x, y, z) {
+  const ix = Math.floor(x), iy = Math.floor(y), iz = Math.floor(z), s = t => t * t * (3 - 2 * t), fx = s(x - ix), fy = s(y - iy), fz = s(z - iz), L = (a, b, t) => a + (b - a) * t;
+  return L(L(L(clHash(ix, iy, iz), clHash(ix + 1, iy, iz), fx), L(clHash(ix, iy + 1, iz), clHash(ix + 1, iy + 1, iz), fx), fy),
+           L(L(clHash(ix, iy, iz + 1), clHash(ix + 1, iy, iz + 1), fx), L(clHash(ix, iy + 1, iz + 1), clHash(ix + 1, iy + 1, iz + 1), fx), fy), fz);
+}
+function clMapAt(x, y, z, out) {   // the map at Earth-fixed direction (x, y, z) (bilinear): out = [mean tau, top (m), cover]; zeros until loaded
+  out[0] = out[1] = out[2] = 0; if (!CL.px) return out;
+  const r = Math.hypot(x, y, z), u = (Math.atan2(-z / r, x / r) / (2 * Math.PI) + 0.5) * CL.w - 0.5, v = (0.5 - Math.asin(clamp(y / r, -1, 1)) / Math.PI) * CL.h - 0.5;
+  const i = Math.floor(u), j = clamp(Math.floor(v), 0, CL.h - 2), a = u - i, b = clamp(v - j, 0, 1), P = CL.px;
+  for (let c = 0; c < 3; c++) {
+    const g = (jj, ii) => P[(jj * CL.w + ((ii % CL.w) + CL.w) % CL.w) * 4 + c] / 255;
+    const s = (g(j, i) * (1 - a) + g(j, i + 1) * a) * (1 - b) + (g(j + 1, i) * (1 - a) + g(j + 1, i + 1) * a) * b;
+    out[c] = c === 0 ? 80 * s * s : c === 1 ? 16000 * s : s;
+  }
+  return out;
+}
+function clTau(x, y, z, m) {   // CPU twin of clTau (footprint 0) at Earth-fixed (x, y, z) m
+  if (m[2] < 0.004) return 0;
+  const r = RE / Math.hypot(x, y, z), dx = (x * r - CL.drift.x) * 0.001, dy = (y * r - CL.drift.y) * 0.001, dz = (z * r - CL.drift.z) * 0.001; let n = 0;
+  for (let i = 0, a = 0.5, c = 4; i < 4; i++, a *= 0.5, c *= 0.5) n += a * clNoise(dx / c, dy / c, dz / c);
+  n /= 0.9375; const cf = clamp(m[2], 0.02, 0.98), t = clamp((n - (0.475 + 0.0668 * Math.log((1 - cf) / cf))) / 0.05, 0, 1);
+  return m[0] / Math.max(m[2], 0.05) * t * t * (3 - 2 * t) * (0.5 + n);
+}
+const clBase = m => Math.min(m[1] - 300, Math.max(600, m[1] - 1000 - 125 * m[0]));
+const clT = tau => 1 / (1 + 0.1125 * tau);
 const EARTH_U = { uDay: { value: EARTH_DAY }, uNight: { value: EARTH_NIGHT }, uWater: { value: WATER }, uWB: { value: WATER.userData.box }, uT: { value: AT_TEX },
-  uSunE: { value: new THREE.Vector3() }, uCamE: { value: new THREE.Vector3() }, uE: { value: SUN_E } };
+  uSunE: { value: new THREE.Vector3() }, uCamE: { value: new THREE.Vector3() }, uE: { value: SUN_E }, uCl: { value: CL.tex }, uDrift: { value: CL.drift } };
 function earthMat() {
   return new THREE.ShaderMaterial({ uniforms: { ...EARTH_U, uC: { value: new THREE.Vector3() } },
     vertexShader: `
@@ -383,6 +447,7 @@ function earthMat() {
     #include <common>
     #include <logdepthbuf_pars_fragment>
     ${AT_GLSL}
+    ${CLOUD_GLSL_F}
     uniform sampler2D uDay, uNight, uWater; uniform vec4 uWB; uniform vec3 uSunE, uCamE; uniform float uE; varying vec3 vE, vN;
     vec4 equi(sampler2D s, vec2 uv) {   // seam-safe mip selection across the date line
       vec2 dx = dFdx(uv), dy = dFdy(uv); float u2 = fract(uv.x + 0.5), ax = dFdx(u2), ay = dFdy(u2);
@@ -398,7 +463,10 @@ function earthMat() {
       vec3 n = normalize(vN); float mu = dot(d, uSunE), nl = max(dot(n, uSunE), 0.0);
       vec3 sun = uE * sunT(length(vE) * 0.001, mu);
       vec3 sky = uE * vec3(0.09, 0.13, 0.21) * smoothstep(-0.12, 0.25, mu);   // sky light: diffuse ≈ 15 % of the direct sun on a clear day, blue
-      vec3 c = alb * (sun * nl + sky) * RECIPROCAL_PI;
+      // cloud shadow: the clouds where the sun ray crosses their mid height; under them the two-stream transmittance (direct + diffuse)
+      vec3 cm = clMapD(uv); float cT = 1.0;
+      if (cm.z > 0.004 && mu > 0.0) { vec3 q = vE + uSunE * (0.5 * (cm.y + clBase(cm)) / max(mu, 0.1)); cT = clT(clTau(q, clMap(clUv(normalize(q)), vec2(0.0), vec2(0.0)), length(fwidth(vE)) * 0.001)); }
+      vec3 c = alb * (sun * nl + sky) * cT * RECIPROCAL_PI;
       if (w > 0.01) {   // water: GGX glint (roughness 0.25), Fresnel from 2 %
         vec3 v = normalize(uCamE - vE), h = normalize(v + uSunE); float nh = max(dot(n, h), 0.0), a2 = 0.0039, dd = nh * nh * (a2 - 1.0) + 1.0;
         float F = 0.02 + 0.98 * pow(1.0 - max(dot(v, h), 0.0), 5.0), D = a2 / (PI * dd * dd), Vs = 0.25 / max(dot(n, v), 0.05);
@@ -417,6 +485,102 @@ const farEarth = (() => {
 // the sun's disc: 0.533° across, far beyond everything; the air's transmittance pass reddens and dims it near the horizon
 const sunDisc = new THREE.Mesh(new THREE.SphereGeometry(1, 24, 12), new THREE.MeshBasicMaterial({ color: new THREE.Color(40, 38, 34), fog: false, depthWrite: false }));
 sunDisc.frustumCulled = false; sunDisc.renderOrder = -4; scene.add(sunDisc);
+// Cloud layer: a polar grid round the camera's nadir (rings geometric out to the clouds' horizon), drawn at the nearest
+// cloud surface: the top when the camera is above it, the base when below (inside: the camera's height, edge-on, and fog). Opacity 1 - exp(-tau / mu_view); light by two-stream: reflected from above, diffuse
+// transmitted from below (the direct sun and the sky behind come through the blend). Above 16 km it is drawn before the
+// air passes (which haze it); below, after everything opaque, with the scene's aerial haze.
+const CLOUD = (() => {
+  const NR = 72, NS = 128, pos = new Float32Array(NR * (NS + 1) * 3), idx = [];
+  for (let k = 0; k < NR; k++) for (let j = 0; j <= NS; j++) { const i = (k * (NS + 1) + j) * 3; pos[i] = k ? (k - 1) / (NR - 2) : -1; pos[i + 1] = j / NS * 2 * Math.PI; }
+  for (let k = 0; k < NR - 1; k++) for (let j = 0; j < NS; j++) { const a = k * (NS + 1) + j, b = a + NS + 1; idx.push(a, b, a + 1, a + 1, b, b + 1); }
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setIndex(idx);
+  const u = { uT: EARTH_U.uT, uE: EARTH_U.uE, uSunE: EARTH_U.uSunE, uCamE: EARTH_U.uCamE, uCl: EARTH_U.uCl, uDrift: EARTH_U.uDrift,
+    uN: { value: new THREE.Vector3(0, 1, 0) }, uE1: { value: new THREE.Vector3(1, 0, 0) }, uE2: { value: new THREE.Vector3(0, 0, 1) },
+    uTh0: { value: 1e-5 }, uTh1: { value: 0.1 }, uCamH: { value: 0 }, uFogD: { value: 0 }, uFogC: { value: new THREE.Color() } };
+  const mat = new THREE.ShaderMaterial({ uniforms: u, depthWrite: false, fog: false, side: THREE.DoubleSide,
+    blending: THREE.CustomBlending, blendSrc: THREE.SrcAlphaFactor, blendDst: THREE.OneMinusSrcAlphaFactor,
+    vertexShader: `
+    #include <common>
+    #include <logdepthbuf_pars_vertex>
+    ${CLOUD_GLSL}
+    uniform vec3 uN, uE1, uE2; uniform float uTh0, uTh1, uCamH; varying vec3 vP;
+    void main() {
+      float th = position.x < 0.0 ? 0.0 : uTh0 * pow(uTh1 / uTh0, position.x);
+      vec3 h = cos(position.y) * uE1 + sin(position.y) * uE2, d = uN * cos(th) + h * sin(th);
+      float lod = log2(max(th * log(uTh1 / uTh0) / ${NR - 2}.0, ${(2 * Math.PI / NS).toFixed(6)} * sin(th)) * ${(2048 / (2 * Math.PI)).toFixed(2)});   // the map's mip at this grid spacing
+      vec3 t = textureLod(uCl, clUv(d), max(lod, 0.0)).rgb, m = vec3(80.0 * t.r * t.r, 16000.0 * t.g, t.b);
+      float z = clamp(uCamH, clBase(m), m.y), s = sin(0.5 * th);
+      vP = uN * (z * cos(th) - 12742000.0 * s * s) + h * (6371000.0 + z) * sin(th);   // relative to the sea-level point under the camera (float32-safe)
+      gl_Position = projectionMatrix * modelViewMatrix * vec4(vP, 1.0);
+      #include <logdepthbuf_vertex>
+    }`,
+    fragmentShader: `
+    #include <common>
+    #include <logdepthbuf_pars_fragment>
+    ${AT_GLSL}
+    ${CLOUD_GLSL_F}
+    uniform vec3 uN, uSunE, uCamE, uFogC; uniform float uCamH, uE, uFogD; varying vec3 vP;
+    void main() {
+      #include <logdepthbuf_fragment>
+      vec3 p = uN * 6371000.0 + vP, d = normalize(p), m = clMapD(clUv(d));
+      float tau = clTau(p, m, length(fwidth(vP)) * 0.001), mv = abs(dot(normalize(p - uCamE), d)), a = 1.0 - exp(-tau * min(1.0 / max(mv, 1e-3), 8.0));
+      if (a < 0.004) discard;
+      float mu = dot(d, uSunE), T = clT(tau), up = clamp((uCamH - clBase(m)) / max(m.y - clBase(m), 1.0), 0.0, 1.0);   // 1: seen from above, 0: from below
+      vec3 Es = uE * sunT(length(p) * 0.001, mu) * max(mu, 0.0), Ek = uE * vec3(0.09, 0.13, 0.21) * smoothstep(-0.12, 0.25, mu);   // sun and sky irradiance (as on the ground)
+      vec3 L = mix(max(T - exp(-tau / max(mu, 0.01)), 0.0) * Es + max(T - exp(-2.0 * tau), 0.0) * Ek, (1.0 - T) * (Es + Ek), up) * RECIPROCAL_PI;
+      gl_FragColor = vec4(L / a, a);
+      #include <tonemapping_fragment>
+      #include <colorspace_fragment>
+      gl_FragColor.rgb = mix(gl_FragColor.rgb, uFogC, 1.0 - exp(-pow(uFogD * length(p - uCamE), 2.0)));   // aerial haze (FogExp2, as the scene)
+    }` });
+  const mesh = new THREE.Mesh(g, mat); mesh.frustumCulled = false; scene.add(mesh);
+  // inside a cloud: the scene's fog takes the cloud's extinction for what is near; this camera-centred shell at ~3 visibility
+  // lengths hides what lies beyond (the sky and Earth shaders take no fog)
+  const fog = new THREE.Mesh(new THREE.SphereGeometry(1, 16, 8), new THREE.MeshBasicMaterial({ transparent: true, side: THREE.BackSide, depthWrite: false, fog: false }));
+  fog.renderOrder = 997; fog.frustumCulled = false; fog.visible = false; camera.add(fog);
+  return { u, mat, mesh, fog };
+})();
+CL.sun = 1; CL.zen = 0; CL.cov = 0; CL.up = 0; CL.fogK = 0; CL.beta = 0.01; CL.z = [0, 0, 0]; CL.hz = [0, 0, 0]; CL.ms = [0, 0, 0]; CL.K = [0.09, 0.13, 0.21];   // CL.K: sky irradiance per unit sun, as the ground shader
+CL.e = new THREE.Vector3(0, 1, 0).cross(SITE_O).normalize(); CL.n = SITE_O.clone().cross(CL.e).normalize();   // the site's east and north (Earth-fixed)
+const _cf = new THREE.Color();
+function cloudTick(sdt) {   // the detail drifts with the weather model's wind at 2 km (time jumps included)
+  if (!(sdt > 0)) return; windAt(2000, simT, _wn); CL.drift.addScaledVector(CL.e, _wn.x * sdt).addScaledVector(CL.n, _wn.y * sdt);
+}
+function cloudLight(cE, cAlt, mu) {   // CPU twin at the camera (Earth-fixed cE, sun cosine mu): direct sun through the cloud on the sun
+  // ray, the overcast overhead and round the horizon (sky radiance for the environment and haze), cover seen from above
+  const m = clMapAt(cE.x, cE.y, cE.z, CL.m), cr = cE.length(), base = clBase(m), mid = 0.5 * (m[1] + base), E = SUN_E / Math.PI, q = clamp((mu + 0.12) / 0.37, 0, 1), sk = q * q * (3 - 2 * q);
+  CL.sun = 1; CL.zen = 0; CL.cov = m[2]; CL.up = cAlt > mid ? 1 : 0; CL.fogK = 0;
+  for (let c = 0; c < 3; c++) { CL.z[c] = SKY.z[c]; CL.hz[c] = SKY.h[c]; }
+  if (m[2] < 0.004) return;
+  const sE = EARTH_U.uSunE.value, k = (RE + mid) / cr, tz = clTau(cE.x * k, cE.y * k, cE.z * k, m), T = clT(tz);
+  if (cAlt < mid && mu > 0.02) { const t = (mid - cAlt) / mu, x = cE.x + sE.x * t, y = cE.y + sE.y * t, z = cE.z + sE.z * t; CL.sun = Math.exp(-clTau(x, y, z, clMapAt(x, y, z, CL.ms)) / mu); }
+  if (cAlt < m[1] && cAlt > base) {   // in the cloud: extinction tau / thickness, full within ~150 m of its edge
+    const t = clTau(cE.x, cE.y, cE.z, m); CL.fogK = clamp(Math.min(cAlt - base, m[1] - cAlt) / 150, 0, 1) * (1 - Math.exp(-2 * t)); CL.beta = t / (m[1] - base);
+  }
+  if (CL.up) return;
+  CL.zen = 1 - Math.exp(-tz); const Tm = clT(m[0] / Math.max(m[2], 0.05)), ds = Math.max(T - Math.exp(-tz / Math.max(mu, 0.01)), 0), dk = Math.max(T - Math.exp(-2 * tz), 0);
+  const K = CL.K;
+  for (let c = 0; c < 3; c++) {
+    const es = E * SKY.t[c] * Math.max(mu, 0), ek = E * K[c] * sk;
+    CL.z[c] += (ds * es + dk * ek - CL.z[c]) * CL.zen;                       // the cloud base overhead
+    CL.hz[c] += (Tm * (es + ek) - CL.hz[c]) * Math.min(1, m[2] * 1.2);        // cloud sides and bases toward the horizon
+  }
+  const L = CLOUD.fog.material.color, g = 0.5 * E;   // in-cloud light: about half the irradiance above, scattered every way
+  L.setRGB(g * (SKY.t[0] * Math.max(mu, 0) + K[0] * sk), g * (SKY.t[1] * Math.max(mu, 0) + K[1] * sk), g * (SKY.t[2] * Math.max(mu, 0) + K[2] * sk), THREE.LinearSRGBColorSpace);
+}
+function cloudPlace(cE, cAlt) {   // the layer round the camera's nadir; above 16 km before the air passes, else after the opaque scene with haze
+  const u = CLOUD.u, cr = cE.length(), N = u.uN.value.copy(cE).divideScalar(cr);
+  u.uE1.value.set(0, 1, 0).cross(N); if (u.uE1.value.lengthSq() < 1e-10) u.uE1.value.set(1, 0, 0); u.uE1.value.normalize(); u.uE2.value.crossVectors(N, u.uE1.value);
+  u.uTh0.value = Math.max(100, 0.02 * Math.max(cAlt, 0)) / RE; u.uTh1.value = Math.min(1.9, Math.acos(RE / (RE + 16000)) + Math.acos(RE / Math.max(cr, RE + 1)));
+  u.uCamH.value = cAlt;
+  CLOUD.mesh.position.copy(N).multiplyScalar(RE).applyQuaternion(earthQ).sub(origin); CLOUD.mesh.quaternion.copy(earthQ);
+  const above = cAlt > 16000; CLOUD.mat.transparent = !above; CLOUD.mesh.renderOrder = above ? -2.5 : 0;
+  CLOUD.fog.visible = CL.fogK > 0.003; CLOUD.fog.material.opacity = CL.fogK;
+  if (CLOUD.fog.visible) { const L = CLOUD.fog.material.color;
+    CLOUD.fog.scale.setScalar(clamp(3 / CL.beta, 30, 5000)); scene.fog.density += CL.fogK * CL.beta;
+    scene.fog.color.lerp(_cf.setRGB(toScreen(L.r), toScreen(L.g), toScreen(L.b), THREE.LinearSRGBColorSpace), CL.fogK); }
+  u.uFogD.value = above ? 0 : scene.fog.density; u.uFogC.value.copy(scene.fog.color);
+}
 
 class Patch {   // grid on the tangent plane, projected onto the sphere, own origin (float32-safe)
   constructor(size, res, sink, maxAlt, inner) {
@@ -3686,17 +3850,19 @@ function place() {
   sunDisc.position.copy(camera.position).addScaledVector(SUN, 1.5e9); sunDisc.scale.setScalar(1.5e9 * Math.tan(0.2665 * D2R));
   _b.copy(camECI).normalize();
   const sunUp = SUN.dot(_b), hk = Math.max(cAlt, 0) / 1000, air = Math.exp(-Math.max(cAlt, 0) / 8000);
-  atSunT(hk, sunUp, SKY.t); sun.color.setRGB(SKY.t[0], SKY.t[1], SKY.t[2]); sun.intensity = SUN_E;   // reddened and dimmed through the air
+  atSunT(hk, sunUp, SKY.t); sun.color.setRGB(SKY.t[0], SKY.t[1], SKY.t[2]);   // reddened and dimmed through the air
   sun.position.copy(SUN).multiplyScalar(1000); sun.target.position.set(0, 0, 0);
   _c.copy(_b).cross(SUN); if (_c.lengthSq() < 1e-6) _c.set(1, 0, 0).cross(_b); _c.normalize();   // horizontal, 90° from the sun
   skyL(camECI, _b, SKY.z); skyL(camECI, _c, SKY.h);
+  cloudLight(EARTH_U.uCamE.value, cAlt, sunUp); sun.intensity = SUN_E * CL.sun;   // and through the clouds
   // sky light and earthshine: the environment cube, refreshed every 30 frames (the sky changes slowly)
   if (++ENV.n >= 30 || Math.abs(sunUp - ENV.su) > 0.02) { ENV.n = 0; ENV.su = sunUp; envUpdate(_b, sunUp, air, cAlt); }   // and at once after a jump in time
   // aerial haze for nearby things (the sky shader does the Earth): ~40 km visibility at sea level; fog mixes after tone
   // mapping, so its colour is the horizon sky as it reaches the screen
   scene.fog.density = 4.3e-5 * Math.exp(-Math.max(cAlt, 0) / HS) * (cAlt < ATM_TOP ? 1 : 0);
-  scene.fog.color.setRGB(toScreen(SKY.h[0]), toScreen(SKY.h[1]), toScreen(SKY.h[2]), THREE.LinearSRGBColorSpace);
-  stars.visible = SKY.z[2] < 0.004; stars.position.copy(camera.position);   // a sky brighter than deep twilight hides them
+  scene.fog.color.setRGB(toScreen(CL.hz[0]), toScreen(CL.hz[1]), toScreen(CL.hz[2]), THREE.LinearSRGBColorSpace);
+  cloudPlace(EARTH_U.uCamE.value, cAlt);
+  stars.visible = CL.z[2] < 0.004; stars.position.copy(camera.position);   // a sky brighter than deep twilight hides them
 }
 const SKY = { t: [0, 0, 0], z: [0, 0, 0], h: [0, 0, 0], d: [0, 0, 0], st: [0, 0, 0], tau: [0, 0, 0], ts: [0, 0, 0] };   // scratch, no per-frame allocation
 const toScreen = L => { const x = L * renderer.toneMappingExposure / 0.6, y = clamp(x * (2.51 * x + 0.03) / (x * (2.43 * x + 0.59) + 0.14), 0, 1); return y <= 0.0031308 ? 12.92 * y : 1.055 * y ** (1 / 2.4) - 0.055; };   // ACES fit + sRGB
@@ -3815,13 +3981,13 @@ renderer.setAnimationLoop(t => {
   const warp = simulate(fdt);
   if (vessel.status === 'pad' || vessel.status === 'landed' || vessel.status === 'splashed') attachToEarth();
   place(); vigTick(fdt, VRC.vig && mode === 'flight' && renderer.xr.isPresenting); if (mode === 'build') { rig.updateMatrixWorld(true); complexRoot.updateMatrixWorld(true); edPointer(); }   // the site moves ~8 m a frame in ECI: pick with this frame's matrices
-  smokeTick(fdt * warp); netTick(fdt); remoteVessel(fdt); remoteAvatar(); touchUpdate();
+  smokeTick(fdt * warp); cloudTick(fdt * warp); netTick(fdt); remoteVessel(fdt); remoteAvatar(); touchUpdate();
   if (t > hudT) { hudT = t + 100; updateHud(warp); }
   if (msgT && t > msgT) { msgEl.style.display = 'none'; msgT = 0; }
   renderer.render(scene, camera);
 });
 
-if (TEST) window.__sim = { SKY, ENV, envUpdate, MAT, sun, SMK, smokeTick, GLOW, PLUME_LIGHT, renderer, VRC, VIG, vigTarget, vigTick, horizonQ, rig, CRE, warpJump, updateFoot, P, EVA, evaStart, evaEnd, evaTick, evaTurn, evaInput, hatchECI, CAB, cabEnter, cabToggle, cabBuckle, cabMove, CABIN, TGT, tgtAt, rdvWindow, rdvPark, IN, vessel, C, P, surfaceBelow, droneAhead, ORB, elements, CAR, craftCost, careerSave, FAIL, failLine, MIS, WX, IMP, contracts, missionAccept, windAt, predictImpact, boardToggle, contractWindow, missionCheck, raanOf, stage, board, keys, debris, get simT() { return simT; },
+if (TEST) window.__sim = { SKY, ENV, envUpdate, CL, CLOUD, clTau, clMapAt, cloudLight, clHashT: clHash, MAT, sun, SMK, smokeTick, GLOW, PLUME_LIGHT, renderer, VRC, VIG, vigTarget, vigTick, horizonQ, rig, CRE, warpJump, updateFoot, P, EVA, evaStart, evaEnd, evaTick, evaTurn, evaInput, hatchECI, CAB, cabEnter, cabToggle, cabBuckle, cabMove, CABIN, TGT, tgtAt, rdvWindow, rdvPark, IN, vessel, C, P, surfaceBelow, droneAhead, ORB, elements, CAR, craftCost, careerSave, FAIL, failLine, MIS, WX, IMP, contracts, missionAccept, windAt, predictImpact, boardToggle, contractWindow, missionCheck, raanOf, stage, board, keys, debris, get simT() { return simT; },
   assist() { vessel.assist = null; toggleAssist(); },
   run(sec) { const n = Math.round(sec / DT); for (let i = 0; i < n; i++) { simT += DT; updateEarth(); step(DT); dronesTick(DT); if (EVA.on) evaTick(DT); assistT += DT; if (assistT >= 0.1) { assistT = 0; assistUpdate(); } } }, DRONES, WATCH, toggleAssist,
   coast(sec) { keplerStep(vessel.r, vessel.v, sec); simT += sec; updateEarth(); },

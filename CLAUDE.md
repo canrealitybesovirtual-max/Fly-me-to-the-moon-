@@ -108,7 +108,7 @@ Fixed in pass 2:
 - Staging confusion → auto staging by stack depth (engines deepest first, decoupler fires with the next ignition, separators / fairings after, chutes last); drag chips for manual; HUD lists what the next stage does; Δv / TWR / burn time per burn from a staged burn-out simulation.
 
 Planned (each later pass must add its part):
-- Pass 4 done. Art pass (approved): 1 Earth + atmosphere (done), 2 launch complex + part materials (done), 3 engine plumes / re-entry plasma / smoke (done), 4 clouds.
+- Pass 4 done. Art pass (approved): 1 Earth + atmosphere (done), 2 launch complex + part materials (done), 3 engine plumes / re-entry plasma / smoke (done), 4 clouds (done).
 
 ## Pass log
 ### Pass 1 (done; in-game check needed)
@@ -248,3 +248,10 @@ Planned (each later pass must add its part):
 - Sky light refreshes at once when the sun's elevation jumps (time jumps), else every 30 frames.
 - Tested headless (art3.cjs): liftoff (pad steam, plume core), 30 / 80 km (expanded plume), night liftoff, Atlas SRB steam, capsule at 68 km 7 km/s (orange sheath and wake).
 
+
+### Art step 4: clouds (done; in-game check needed)
+- `assets/clouds.jpg` (2048 x 1024, 1.1 MB) by `tools/make_cloud_tex.py` from NASA GIBS infrared at 2026-12-01 12:00 UTC (public domain): GOES-East / West and Himawari 10.3 µm, each pixel from the satellite that sees it most directly (≤ 62° off nadir: the disc edge reads cold), gaps from Aqua MODIS band 31 (day pass in daylight). Clear-sky temperature per 2.8° block (92nd percentile, raised to the 11° 97th − 6 K under overcast); deficit ΔT → cover (3-13 K), mean optical depth (4 + 1.2 ΔT, ≤ 80), top height ΔT / 6.5 K/km (smoothed, carried into gaps). No cloud read over surfaces below ~250 K (no infrared contrast). Channels: R √(τ/80), G top / 16 km, B cover.
+- Detail (`CLOUD_GLSL`, CPU twin `clTau`): 3-D value noise (4 / 2 / 1 / 0.5 km cells, PCG integer hash: GPU and CPU agree exactly) on the sea-level sphere, cut at its (1 − cover) quantile so the cloudy fraction is the data's cover, mean τ kept; fades to the mean where a pixel is wider than the cells; drifts with the weather model's 2 km wind.
+- Layer (`CLOUD`): polar grid round the camera's nadir (72 geometric rings out to the clouds' horizon, map height by vertex fetch), drawn at the nearest cloud surface (top from above, base below: base = top − 1 km − τ/8 km, ≥ 600 m). Opacity 1 − e^(−τ/μv); two-stream light (g 0.85): reflected 1 − T from above, diffuse transmitted from below (direct sun and the sky behind show through the blend). Above 16 km it draws before the air passes (hazed by them), below after the opaque scene with the scene haze.
+- Shadows: the ground (`earthMat`) takes the two-stream transmittance of the cloud where the sun ray crosses its mid height. CPU twin (`cloudLight`): sun light × e^(−τ/μs) on the sun ray, sky light and haze colour → the cloud base overhead / cloud sides toward the horizon, cloud tops below raise the ground light; inside a cloud: scene fog = the cloud's extinction plus a shell at 3 visibility lengths.
+- Tested headless (cl.cjs, cl2.cjs): pad (clear, as the data), 9 / 25 / 90 km, orbit, map (real cloud systems); forced 50 % cover τ 10 at 3 km: broken cloud from below and above, sun shadowed; real overcast (Dec 5 data) and in-cloud fog with the rocket visible at 80 m; GPU = CPU hash.
