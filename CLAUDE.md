@@ -108,7 +108,7 @@ Fixed in pass 2:
 - Staging confusion → auto staging by stack depth (engines deepest first, decoupler fires with the next ignition, separators / fairings after, chutes last); drag chips for manual; HUD lists what the next stage does; Δv / TWR / burn time per burn from a staged burn-out simulation.
 
 Planned (each later pass must add its part):
-- Pass 4 done. Art pass (approved): 1 Earth + atmosphere (done), 2 launch complex + part materials, 3 engine plumes / re-entry plasma / smoke, 4 clouds.
+- Pass 4 done. Art pass (approved): 1 Earth + atmosphere (done), 2 launch complex + part materials (done), 3 engine plumes / re-entry plasma / smoke, 4 clouds.
 
 ## Pass log
 ### Pass 1 (done; in-game check needed)
@@ -232,4 +232,11 @@ Planned (each later pass must add its part):
 - CPU twin (`skyL`, `atSunT`): sun light colour, hemisphere sky light (π × mean of zenith and horizon radiance) and earthshine in orbit, fog colour (horizon sky as displayed; fog mixes after tone mapping), stars only when the zenith is darker than deep twilight.
 - Assets: `earth_day.jpg` (858 KB), `earth_night.jpg` (408 KB), 4096 x 2048, made by `tools/make_earth_tex.py` (sources and credit in it: NASA Earth Observatory).
 - Tested headless: pad at noon (blue sky, white horizon, green rainforest), 2° below horizon (red band, stars), orbit 200 km (blue limb with an orange band, haze over the ocean), map (continents, glint).
+
+### Art step 2: launch complex + part materials (done; in-game check needed)
+- Sky light is now `scene.environment` (`ENV`, `envUpdate`): a 64 px half-float cube of a sky dome (zenith / horizon radiance from `skyL`, below the horizon the lit ground at albedo 0.15, from space the Earth's disc at 0.3 below the limb dip), prefiltered by PMREM into one reused target every 30 frames. Replaces the hemisphere light; metals reflect the sky.
+- Part looks (`tplGeo` keys; `tp.mat` stays the thermal class): white paint (kerolox tanks, fairings, nosecones, fins, SRB cases, chute cans), aged orange foam (hydrolox tanks), carbon (decouplers, interstages, guidance rings, legs, struts, SRB nozzles), steel thrust structures, heat-darkened bells, coated niobium vacuum bells, PICA (heat shields, capsule and pod bases), titanium (grid fins, pressurant spheres, monoprop tanks), aluminium (docking rings, separators, batteries, foot pads, array booms), blue cells, dark René 41 shingles (Mercury-class pod), white MLI (hab, cupola).
+- Complex: concrete (ambientCG Concrete048, CC0, `assets/concrete.jpg` 512 px) mapped triplanar in the complex's own frame at 2 m and 13.7 m scales (no tile repeat, no swim with the floating origin); painted steel structure.
+- Tested headless (art2.cjs): pad from the ground and the tower, rocket in orbit; regressions pass.
+- Fix: splashdown judged by sink rate (< 12 m/s) and drift (< 20 m/s), not total speed; t11 lost a capsule sinking at 7 m/s in a 12 m/s wind.
 

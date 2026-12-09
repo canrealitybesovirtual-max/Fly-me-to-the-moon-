@@ -30,7 +30,7 @@ h1{font-size:18px;margin:0 0 10px}
 PC and VR play together: host on one, join with the 4-digit code on the other, then press ENTER VR in the headset.
 H shows all controls. N opens multiplayer in game.
 Phone / tablet: hold it sideways. Left thumb stick (push to the rim to run), right thumb drag to look (pinch zoom in flight), buttons on the right.
-Crew figure: "Cooper" by Julien Hondaa, CC BY-SA 4.0 (adapted: rigged, grey). Motion: Mixamo locomotion. Earth imagery: NASA Earth Observatory (Blue Marble NG, Black Marble 2016). Terrain: NOAA ETOPO1.
+Crew figure: "Cooper" by Julien Hondaa, CC BY-SA 4.0 (adapted: rigged, grey). Motion: Mixamo locomotion. Earth imagery: NASA Earth Observatory (Blue Marble NG, Black Marble 2016). Terrain: NOAA ETOPO1. Concrete: ambientCG (CC0).
 
 On foot: WASD walk, Shift run, mouse look, E/Q elevator up/down (or call),
 F interact (hangar console: design + launch · crew-arm hatch: board · bunker: mission board), 1-7 fast travel, B board now, P missions.
@@ -207,10 +207,45 @@ addEventListener('resize', () => { camera.aspect = innerWidth / innerHeight; cam
 
 const SUN = new THREE.Vector3(0.82, 0.25, 0.52).normalize(); // fixed in ECI: launch at mid-morning
 const sun = new THREE.DirectionalLight(0xffffff, 2.6); scene.add(sun, sun.target);
-const hemi = new THREE.HemisphereLight(0x000000, 0x000000, 1); scene.add(hemi);   // sky light and earthshine, set each frame
+// sky light: scene.environment is a prefiltered cube of the sky around the camera (zenith / horizon radiance from the air
+// model, the lit ground or Earth below the horizon), so paint gets sky fill and metals reflect the sky. Rebuilt every 30 frames.
+const ENV = (() => {
+  const u = { uUp: { value: new THREE.Vector3(0, 1, 0) }, uZ: { value: new THREE.Vector3() }, uH: { value: new THREE.Vector3() }, uG: { value: new THREE.Vector3() }, uDip: { value: 0 } };
+  const dome = new THREE.Mesh(new THREE.SphereGeometry(10, 32, 16), new THREE.ShaderMaterial({ uniforms: u, side: THREE.BackSide, depthWrite: false,
+    vertexShader: 'varying vec3 vD; void main() { vD = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+    fragmentShader: `uniform vec3 uUp, uZ, uH, uG; uniform float uDip; varying vec3 vD;
+      void main() { float h = dot(normalize(vD), uUp);
+        vec3 sky = mix(uH, uZ, sqrt(clamp(h, 0.0, 1.0)));
+        gl_FragColor = vec4(mix(uG, sky, smoothstep(uDip - 0.02, uDip + 0.02, h)), 1.0); }` }));
+  const sc = new THREE.Scene(); sc.add(dome);
+  const cube = new THREE.WebGLCubeRenderTarget(64, { type: THREE.HalfFloatType }), cam = new THREE.CubeCamera(0.1, 100, cube);
+  return { u, sc, cam, cube, pm: null, rt: null, n: 30 };
+})();
+function envUpdate(up, sunUp, air, cAlt) {   // sky radiance from SKY; below the horizon: the ground (albedo 0.15) or, from space, the Earth's disc (0.3)
+  const u = ENV.u, k = Math.max(sunUp, 0) * SUN_E / Math.PI, e = Math.max(0, sunUp * 0.9 + 0.3) * 0.3 * SUN_E / Math.PI * (1 - air);
+  u.uUp.value.copy(up); u.uZ.value.fromArray(SKY.z); u.uH.value.fromArray(SKY.h);
+  u.uG.value.set(0.15 * SKY.t[0] * k * air + 0.8 * e, 0.15 * SKY.t[1] * k * air + 0.9 * e, 0.13 * SKY.t[2] * k * air + e);
+  u.uDip.value = -Math.sqrt(Math.max(0, 1 - (RE / (RE + Math.max(cAlt, 0))) ** 2));   // the Earth's limb sits below the horizontal by this cosine
+  ENV.cam.update(renderer, ENV.sc);
+  ENV.pm ??= new THREE.PMREMGenerator(renderer);
+  ENV.rt = ENV.pm.fromCubemap(ENV.cube.texture, ENV.rt); scene.environment = ENV.rt.texture;
+}
 
-const std = c => new THREE.MeshStandardMaterial({ color: c, roughness: 0.92, metalness: 0 });
-const MAT = { struct: std(0x808080), tank: std(0x9a9a9a), engine: std(0x555555), crew: std(0xb5b5b5), inter: std(0xd0d0d0), ground: std(0x6a6a6a) };
+const std = (c, r = 0.92, m = 0) => new THREE.MeshStandardMaterial({ color: c, roughness: r, metalness: m });
+const MAT = { struct: std(0x8a8d90, 0.6), tank: std(0x9a9a9a), engine: std(0x555555), crew: std(0xe6e6e2, 0.8), inter: std(0xd0d0d0), ground: std(0xb4b4b0, 0.9),
+  // part looks: base colour (sRGB) from measured albedo / metal F0, roughness by finish
+  paint: std(0xe8e8e4, 0.5),            // white paint: kerolox tanks, fairings, nosecones, chute cans
+  foam: std(0xc0702e, 0.9),             // spray-on foam insulation, aged orange: hydrolox tanks
+  carbon: std(0x1d1e20, 0.4),           // carbon composite: interstages, decouplers, legs, struts
+  steel: std(0xa8aaad, 0.45, 1),        // thrust structure, engine plumbing
+  nozzle: std(0x3a3430, 0.55, 0.8),     // heat-darkened regeneratively cooled bell
+  niobium: std(0x77716c, 0.4, 1),       // vacuum nozzle extension (coated niobium)
+  pica: std(0x3a2a20, 0.95),            // PICA ablator
+  titanium: std(0xc1bab2, 0.4, 1),      // grid fins, pressurant spheres
+  alu: std(0xd9dadb, 0.35, 1),          // bare aluminium: docking rings, battery boxes, separators
+  cell: std(0x14203f, 0.2, 0.2),        // solar cells under cover glass
+  shingle: std(0x2e2e32, 0.6, 0.6),     // oxidised René 41 shingles (Mercury-class pod)
+  mli: std(0xe9e6dc, 0.85) };           // beta-cloth MLI blankets: habs, cupola
 MAT.cabin = std(0xb5b5b5); MAT.cabin.side = THREE.BackSide;   // cabin lining: drawn from inside only, invisible from outside
 const SCREEN = document.createElement('canvas'); SCREEN.width = 1024; SCREEN.height = 512;
 MAT.screen = new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(SCREEN) });   // cockpit display: the flight numbers
@@ -313,6 +348,19 @@ const atmo = [atmoPass(false), atmoPass(true)].map((m, i) => { const x = new THR
 // sky-light term; Lambert + GGX on water. One material per patch (its own centre, float32-safe).
 const TEXL = new THREE.TextureLoader();
 const EARTH_DAY = TEXL.load('assets/earth_day.jpg'), EARTH_NIGHT = TEXL.load('assets/earth_night.jpg');
+{ const tx = TEXL.load('assets/concrete.jpg'); tx.colorSpace = THREE.SRGBColorSpace; tx.wrapS = tx.wrapT = THREE.RepeatWrapping; tx.anisotropy = 8;
+  MAT.ground.map = tx;   // ambientCG Concrete048 (CC0), 2 m tile, mapped triplanar in the complex's own frame (no UVs on the boxes)
+  MAT.ground.onBeforeCompile = sh => {
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vOP, vON;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvOP = position; vON = normal;');
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vOP, vON;').replace('#include <map_fragment>', `
+      vec3 bw = pow(abs(normalize(vON)), vec3(4.0)); bw /= bw.x + bw.y + bw.z;
+      vec3 tp = vOP * 0.5, tq = vOP * 0.073;   // two scales hide the tile repeat
+      vec3 c = (texture2D(map, tp.zy).rgb * bw.x + texture2D(map, tp.xz).rgb * bw.y + texture2D(map, tp.xy).rgb * bw.z)
+             * (0.75 + 0.5 * (texture2D(map, tq.zy).rgb * bw.x + texture2D(map, tq.xz).rgb * bw.y + texture2D(map, tq.xy).rgb * bw.z));
+      diffuseColor.rgb *= mix(vec3(dot(c, vec3(0.333))), c, 0.6) * 1.6;`);
+  };
+  MAT.ground.customProgramCacheKey = () => 'triplanar';
+}
 EARTH_DAY.colorSpace = THREE.SRGBColorSpace;
 for (const t of [EARTH_DAY, EARTH_NIGHT]) { t.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy()); t.wrapS = THREE.RepeatWrapping; }
 const WATER = (() => {   // 1 = ocean (ETOPO <= 0), 0.1° cells
@@ -723,32 +771,32 @@ function tplGeo(t) {
   const cyl = (m, ra, rb, hh, y, x = 0, z = 0, seg = 32, open = false) => { const g = new THREE.CylinderGeometry(ra, rb, hh, seg, 1, open); g.translate(x, y + hh / 2, z); add(m, g); };
   const box = (m, sx, sy, sz, x, y, z) => { const g = new THREE.BoxGeometry(sx, sy, sz); g.translate(x, y, z); add(m, g); };
   switch (t.kind) {
-    case 'cyl': cyl(t.mat, r, r, h, 0); break;
-    case 'eng1': cyl('struct', r * 0.75, r * 0.75, 0.5, h - 0.5); cyl('engine', 0.22, t.bell, h - 0.5, 0, 0, 0, 16, true); break;
-    case 'eng2': cyl('struct', r, r, 0.7, h - 0.7); for (const x of [-0.72, 0.72]) cyl('engine', 0.3, t.bell, h - 0.7, 0, x, 0, 16, true); break;
-    case 'eng9': cyl('struct', r, r, 0.6, h - 0.6);
-      for (let i = -1; i < 8; i++) { const a = i * Math.PI / 4, rr = i < 0 ? 0 : 1.3; cyl('engine', 0.22, t.bell, h - 0.6, 0, Math.cos(a) * rr, Math.sin(a) * rr, 12, true); } break;
-    case 'vac': cyl('engine', 0.35, 0.35, 0.5, h - 0.5, 0, 0, 12); cyl('engine', 0.3 * t.bell / 1.6 + 0.1, t.bell, h - 0.5, 0, 0, 0, 24, true); break;
-    case 'srb': cyl('tank', r, r, h - 2.2, 0.7); add('struct', LATHE([[0, h], [r * 0.3, h - 0.3], [r * 0.8, h - 1.0], [r, h - 1.5], [0, h - 1.5]])); cyl('engine', 0.25, t.bell, 0.7, 0, 0, 0, 16, true); break;
-    case 'nose': add('struct', LATHE([[r, 0], [r * 0.93, h * 0.3], [r * 0.72, h * 0.6], [r * 0.38, h * 0.85], [0.03, h], [0, h], [0, 0]])); break;
-    case 'pod1': add('crew', LATHE([[0, 0], [r, 0], [r * 0.95, 0.1], [r * 0.5, h * 0.75], [r * 0.3, h * 0.78], [r * 0.3, h], [0, h]])); cabinGeo(t.kind, add); break;
-    case 'cap3': add('crew', LATHE([[0, 0], [1.85, 0], [1.85, 0.25], [1.25, 3.0], [0.9, 3.4], [0.55, h], [0, h]])); cabinGeo(t.kind, add); break;
-    case 'hab': cyl('crew', r, r, h, 0); box('inter', 1.4, 2.4, 1.4, r + 0.5, 1.6, 0); cabinGeo(t.kind, add); break;
-    case 'cupola': add('crew', LATHE([[0, 0], [r, 0], [r * 0.6, h * 0.8], [r * 0.4, h], [0, h]], 7)); break;
-    case 'dock': cyl('inter', r * 0.7, r, h * 0.6, 0); cyl('inter', r * 0.7, r * 0.7, h * 0.4, h * 0.6, 0, 0, 24, true); break;
-    case 'shield': add('engine', LATHE([[0, 0.05], [r * 0.6, 0.02], [r, 0], [r, h * 0.5], [r * 0.95, h], [0, h]])); break;
-    case 'sep': box('struct', 0.35, 0.6, 0.35, 0.175, 0, 0); break;
+    case 'cyl': cyl(t.ptype === 'hydrolox' ? 'foam' : t.act === 'decouple' || t.control ? 'carbon' : t.mono ? 'titanium' : 'paint', r, r, h, 0); break;
+    case 'eng1': cyl('steel', r * 0.75, r * 0.75, 0.5, h - 0.5); cyl('nozzle', 0.22, t.bell, h - 0.5, 0, 0, 0, 16, true); break;
+    case 'eng2': cyl('steel', r, r, 0.7, h - 0.7); for (const x of [-0.72, 0.72]) cyl('nozzle', 0.3, t.bell, h - 0.7, 0, x, 0, 16, true); break;
+    case 'eng9': cyl('steel', r, r, 0.6, h - 0.6);
+      for (let i = -1; i < 8; i++) { const a = i * Math.PI / 4, rr = i < 0 ? 0 : 1.3; cyl('nozzle', 0.22, t.bell, h - 0.6, 0, Math.cos(a) * rr, Math.sin(a) * rr, 12, true); } break;
+    case 'vac': cyl('steel', 0.35, 0.35, 0.5, h - 0.5, 0, 0, 12); cyl('niobium', 0.3 * t.bell / 1.6 + 0.1, t.bell, h - 0.5, 0, 0, 0, 24, true); break;
+    case 'srb': cyl('paint', r, r, h - 2.2, 0.7); add('paint', LATHE([[0, h], [r * 0.3, h - 0.3], [r * 0.8, h - 1.0], [r, h - 1.5], [0, h - 1.5]])); cyl('carbon', 0.25, t.bell, 0.7, 0, 0, 0, 16, true); break;
+    case 'nose': add('paint', LATHE([[r, 0], [r * 0.93, h * 0.3], [r * 0.72, h * 0.6], [r * 0.38, h * 0.85], [0.03, h], [0, h], [0, 0]])); break;
+    case 'pod1': add('shingle', LATHE([[r, 0], [r * 0.95, 0.1], [r * 0.5, h * 0.75], [r * 0.3, h * 0.78], [r * 0.3, h], [0, h]])); add('pica', new THREE.CircleGeometry(r, 32).rotateX(Math.PI / 2)); cabinGeo(t.kind, add); break;
+    case 'cap3': add('paint', LATHE([[1.85, 0.25], [1.25, 3.0], [0.9, 3.4], [0.55, h], [0, h]])); add('pica', LATHE([[0, 0], [1.85, 0], [1.85, 0.25]])); cabinGeo(t.kind, add); break;
+    case 'hab': cyl('mli', r, r, h, 0); box('mli', 1.4, 2.4, 1.4, r + 0.5, 1.6, 0); cabinGeo(t.kind, add); break;
+    case 'cupola': add('mli', LATHE([[0, 0], [r, 0], [r * 0.6, h * 0.8], [r * 0.4, h], [0, h]], 7)); break;
+    case 'dock': cyl('alu', r * 0.7, r, h * 0.6, 0); cyl('alu', r * 0.7, r * 0.7, h * 0.4, h * 0.6, 0, 0, 24, true); break;
+    case 'shield': add('pica', LATHE([[0, 0.05], [r * 0.6, 0.02], [r, 0], [r, h * 0.5], [r * 0.95, h], [0, h]])); break;
+    case 'sep': box('alu', 0.35, 0.6, 0.35, 0.175, 0, 0); break;
     case 'fin': { const g = new THREE.BoxGeometry(t.span, t.root, 0.06), p = g.attributes.position;
       for (let i = 0; i < p.count; i++) if (p.getX(i) > 0) p.setY(i, -t.root / 2 + (p.getY(i) + t.root / 2) * 0.25);   // swept delta planform
-      g.translate(t.span / 2, 0, 0); add('struct', g); break; }
-    case 'grid': box('engine', 0.15, 0.3, 0.3, 0.075, 0, 0); box('engine', 1.2, 1.6, 0.08, 0.75, 0, 0); box('engine', 1.2, 0.06, 0.1, 0.75, 0, 0); box('engine', 0.06, 1.6, 0.1, 0.75, 0, 0); break;
-    case 'rcs': box('struct', 0.2, 0.3, 0.3, 0.1, 0, 0); for (const [y, z] of [[0.2, 0], [-0.2, 0], [0, 0.2], [0, -0.2]]) box('engine', 0.08, 0.08, 0.08, 0.2, y, z); break;
-    case 'sphere': { const g = new THREE.SphereGeometry(0.4, 16, 12); g.translate(0.42, 0, 0); add('tank', g); break; }
-    case 'strut': box('struct', 0.12, 2.0, 0.12, 0.08, 0, 0); break;
-    case 'leg': { const g = new THREE.BoxGeometry(0.18, h, 0.18); g.translate(0, -h / 2, 0); g.rotateZ(0.32); g.translate(0.1, 0.2, 0); add('struct', g);
-      const f = new THREE.CylinderGeometry(0.35, 0.35, 0.1, 12); f.translate(0.1 + Math.sin(0.32) * h, 0.2 - Math.cos(0.32) * h, 0); add('struct', f); break; }
-    case 'solar': box('struct', 0.4, 0.1, 0.1, 0.2, 0, 0); box('inter', 4.0, 1.2, 0.04, 2.4, 0, 0); break;
-    case 'batt': box('struct', 0.25, 0.5, 0.4, 0.125, 0, 0); break;
+      g.translate(t.span / 2, 0, 0); add('paint', g); break; }
+    case 'grid': box('titanium', 0.15, 0.3, 0.3, 0.075, 0, 0); box('titanium', 1.2, 1.6, 0.08, 0.75, 0, 0); box('titanium', 1.2, 0.06, 0.1, 0.75, 0, 0); box('titanium', 0.06, 1.6, 0.1, 0.75, 0, 0); break;
+    case 'rcs': box('paint', 0.2, 0.3, 0.3, 0.1, 0, 0); for (const [y, z] of [[0.2, 0], [-0.2, 0], [0, 0.2], [0, -0.2]]) box('nozzle', 0.08, 0.08, 0.08, 0.2, y, z); break;
+    case 'sphere': { const g = new THREE.SphereGeometry(0.4, 16, 12); g.translate(0.42, 0, 0); add('titanium', g); break; }
+    case 'strut': box('carbon', 0.12, 2.0, 0.12, 0.08, 0, 0); break;
+    case 'leg': { const g = new THREE.BoxGeometry(0.18, h, 0.18); g.translate(0, -h / 2, 0); g.rotateZ(0.32); g.translate(0.1, 0.2, 0); add('carbon', g);
+      const f = new THREE.CylinderGeometry(0.35, 0.35, 0.1, 12); f.translate(0.1 + Math.sin(0.32) * h, 0.2 - Math.cos(0.32) * h, 0); add('alu', f); break; }
+    case 'solar': box('alu', 0.4, 0.1, 0.1, 0.2, 0, 0); box('cell', 4.0, 1.2, 0.04, 2.4, 0, 0); break;
+    case 'batt': box('alu', 0.25, 0.5, 0.4, 0.125, 0, 0); break;
   }
   return out;
 }
@@ -901,7 +949,7 @@ function chunkMesh(parts, g) {
 }
 function shellGeo(p, side = 0) {   // fairing shell: cylinder + ogive over the payload; side ±1 = one clamshell half (+X / -X)
   const R = p.d / 2, cylH = Math.max(0.5, p.h - 1.2 * p.d), pts = [[R, 0], [R, cylH], [R * 0.8, cylH + 0.5 * p.d], [R * 0.4, cylH + 1.0 * p.d], [0.03, p.h], [0, p.h], [0, 0]];
-  return { struct: [(side ? LATHE(pts, 16, side > 0 ? 0 : Math.PI, Math.PI) : LATHE(pts)).translate(0, p.y, 0)] };
+  return { paint: [(side ? LATHE(pts, 16, side > 0 ? 0 : Math.PI, Math.PI) : LATHE(pts)).translate(0, p.y, 0)] };
 }
 function attachToEarth() {   // landed / clamped: state follows the rotating Earth
   _a.copy(vessel.ecef).applyQuaternion(earthQ); vessel.r[0] = _a.x; vessel.r[1] = _a.y; vessel.r[2] = _a.z;
@@ -1634,10 +1682,10 @@ function groundContact(u, ux, uy, uz) {
     else over = al - RE - Math.max(h, 0);
     if (over > 0) continue;
     const tilt = Math.acos(clamp(PH.axis.dot(_d.set(r[0], r[1], r[2]).divideScalar(rn)), -1, 1)), legs = vessel.leg > 0;
-    if (water && u < 12) { land('splashed', -over); note('Splashdown'); }
+    if (water && -vUp < 12 && u * u - vUp * vUp < 400) { land('splashed', -over); note('Splashdown'); }   // water: slamming load goes with the sink rate; drift under 20 m/s only tips the capsule
     else if (!water && u < (legs ? 6 : 4) && tilt < (legs ? 0.45 : 0.26) && end === vessel.ymin) { land('landed', -over); note('Touchdown'); }
     else if (CRE.tough) { land(water ? 'splashed' : 'landed', -over); note(`Impact at ${u.toFixed(0)} m/s — indestructible`); }
-    else destroy(`Impact at ${u.toFixed(0)} m/s${water ? '' : ` on land (needs < ${legs ? 6 : 4} m/s${legs ? '' : ', legs, or water'})`}`);
+    else destroy(`Impact at ${u.toFixed(0)} m/s${water ? ` (sink ${(-vUp).toFixed(0)} m/s; needs < 12, drift < 20)` : ` on land (needs < ${legs ? 6 : 4} m/s${legs ? '' : ', legs, or water'})`}`);
     return;
   }
 }
@@ -3460,11 +3508,8 @@ function place() {
   sun.position.copy(SUN).multiplyScalar(1000); sun.target.position.set(0, 0, 0);
   _c.copy(_b).cross(SUN); if (_c.lengthSq() < 1e-6) _c.set(1, 0, 0).cross(_b); _c.normalize();   // horizontal, 90° from the sun
   skyL(camECI, _b, SKY.z); skyL(camECI, _c, SKY.h);
-  // sky light: irradiance ≈ π × mean sky radiance (zenith and horizon); in space the lit Earth below lights you instead
-  const eS = Math.max(0, sunUp * 0.9 + 0.3) * 0.3 * SUN_E * (RE / (RE + Math.max(cAlt, 0))) ** 2 * (1 - air);   // earthshine (albedo 0.3)
-  hemi.position.copy(_b); hemi.intensity = 1;
-  hemi.color.setRGB(Math.PI * (SKY.z[0] + SKY.h[0]) / 2, Math.PI * (SKY.z[1] + SKY.h[1]) / 2, Math.PI * (SKY.z[2] + SKY.h[2]) / 2, THREE.LinearSRGBColorSpace);
-  hemi.groundColor.setRGB(0.15 * SKY.t[0] * SUN_E * Math.max(sunUp, 0) * air + 0.8 * eS, 0.15 * SKY.t[1] * SUN_E * Math.max(sunUp, 0) * air + 0.9 * eS, 0.13 * SKY.t[2] * SUN_E * Math.max(sunUp, 0) * air + eS, THREE.LinearSRGBColorSpace);
+  // sky light and earthshine: the environment cube, refreshed every 30 frames (the sky changes slowly)
+  if (++ENV.n >= 30) { ENV.n = 0; envUpdate(_b, sunUp, air, cAlt); }
   // aerial haze for nearby things (the sky shader does the Earth): ~40 km visibility at sea level; fog mixes after tone
   // mapping, so its colour is the horizon sky as it reaches the screen
   scene.fog.density = 4.3e-5 * Math.exp(-Math.max(cAlt, 0) / HS) * (cAlt < ATM_TOP ? 1 : 0);
@@ -3594,7 +3639,7 @@ renderer.setAnimationLoop(t => {
   renderer.render(scene, camera);
 });
 
-if (TEST) window.__sim = { SKY, hemi, sun, renderer, VRC, VIG, vigTarget, vigTick, horizonQ, rig, CRE, warpJump, updateFoot, P, EVA, evaStart, evaEnd, evaTick, evaTurn, evaInput, hatchECI, CAB, cabEnter, cabToggle, cabBuckle, cabMove, CABIN, TGT, tgtAt, rdvWindow, rdvPark, IN, vessel, C, P, surfaceBelow, droneAhead, ORB, elements, CAR, craftCost, careerSave, FAIL, failLine, MIS, WX, IMP, contracts, missionAccept, windAt, predictImpact, boardToggle, contractWindow, missionCheck, raanOf, stage, board, keys, debris, get simT() { return simT; },
+if (TEST) window.__sim = { SKY, ENV, envUpdate, MAT, sun, renderer, VRC, VIG, vigTarget, vigTick, horizonQ, rig, CRE, warpJump, updateFoot, P, EVA, evaStart, evaEnd, evaTick, evaTurn, evaInput, hatchECI, CAB, cabEnter, cabToggle, cabBuckle, cabMove, CABIN, TGT, tgtAt, rdvWindow, rdvPark, IN, vessel, C, P, surfaceBelow, droneAhead, ORB, elements, CAR, craftCost, careerSave, FAIL, failLine, MIS, WX, IMP, contracts, missionAccept, windAt, predictImpact, boardToggle, contractWindow, missionCheck, raanOf, stage, board, keys, debris, get simT() { return simT; },
   assist() { vessel.assist = null; toggleAssist(); },
   run(sec) { const n = Math.round(sec / DT); for (let i = 0; i < n; i++) { simT += DT; updateEarth(); step(DT); dronesTick(DT); if (EVA.on) evaTick(DT); assistT += DT; if (assistT >= 0.1) { assistT = 0; assistUpdate(); } } }, DRONES, WATCH, toggleAssist,
   coast(sec) { keplerStep(vessel.r, vessel.v, sec); simT += sec; updateEarth(); },
