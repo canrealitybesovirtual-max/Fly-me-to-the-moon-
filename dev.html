@@ -163,7 +163,7 @@ const SITE_O = SU.clone().multiplyScalar(RE + SITE_ELEV);
 const origin = new THREE.Vector3();   // floating origin (ECI, Float64)
 
 // scratch (no per-frame allocation)
-const _a = new THREE.Vector3(), _b = new THREE.Vector3(), _c = new THREE.Vector3(), _d = new THREE.Vector3();
+const _a = new THREE.Vector3(), _b = new THREE.Vector3(), _c = new THREE.Vector3(), _d = new THREE.Vector3(), _e = new THREE.Vector3();
 const _q = new THREE.Quaternion(), _q2 = new THREE.Quaternion(), _m4 = new THREE.Matrix4();
 function localToEcef(l, out) { return out.copy(l).applyQuaternion(siteQ).add(SITE_O); }
 function ecefToLocal(p, out) { return out.copy(p).sub(SITE_O).applyQuaternion(siteQi); }
@@ -245,7 +245,7 @@ class Patch {   // grid on the tangent plane, projected onto the sphere, own ori
     this.cutHole();
   }
   build(lat, lon) {
-    this.lat = lat; this.lon = lon; this.hole = '';
+    this.lat = lat; this.lon = lon; this.hOn = null;
     const cl = Math.cos(lat), sl = Math.sin(lat), co = Math.cos(lon), so = Math.sin(lon);
     const cx = cl * co, cy = sl, cz = -cl * so, ex = -so, ez = -co, nx = -sl * co, ny = cl, nz = sl * so;
     this.E.set(ex, 0, ez); this.N.set(nx, ny, nz);
@@ -264,8 +264,9 @@ class Patch {   // grid on the tangent plane, projected onto the sphere, own ori
     this.geo.setIndex(this.full); this.geo.computeVertexNormals(); this.geo.setIndex(this.idx);
   }
   cutHole() {   // skip the cells the inner ring covers, wherever that ring is centred now (inner rings snap independently)
-    const I = this.inner, on = I && I.mesh.visible, key = on ? I.lat + ',' + I.lon : 'none';
-    if (key === this.hole) return; this.hole = key;
+    const I = this.inner, on = !!I && I.mesh.visible;
+    if (on === this.hOn && (!on || (I.lat === this.hLat && I.lon === this.hLon))) return;
+    this.hOn = on; if (on) { this.hLat = I.lat; this.hLon = I.lon; }
     let iu = 0, iv = 0, ih = -1;
     if (on) { _a.copy(I.C).sub(this.C); iu = _a.dot(this.E); iv = _a.dot(this.N); ih = I.size / 2 - this.step; }
     const F = this.full.array, D = this.idx.array, res = this.res; let k = 0;
@@ -337,7 +338,7 @@ function stairs(x0, x1, z0, z1, yA, yB) {
 
 class Elevator {   // car in a shaft hole [x0,x1]x[z0,z1]; door on the z1 side; levels = floor tops
   constructor(x0, x1, z0, z1, levels, railX) {
-    Object.assign(this, { x0, x1, z0, z1, levels, y: levels[0], target: levels[0], v: 0 });
+    Object.assign(this, { x0, x1, z0, z1, levels, y: levels[0], target: levels[0] });
     const W = 2.4;
     this.parts = [ // [x0,z0,x1,z1,yLo,yHi] relative to car floor
       [x0, z0, x1, z1, -0.2, 0], [x0, z0, x0 + 0.08, z1, 0, W], [x1 - 0.08, z0, x1, z1, 0, W], [x0, z0, x1, z0 + 0.08, 0, W],
@@ -368,7 +369,7 @@ class Elevator {   // car in a shaft hole [x0,x1]x[z0,z1]; door on the z1 side; 
   }
   inside(x, z, feet) { return x > this.x0 && x < this.x1 && z > this.z0 && z < this.z1 && Math.abs(feet - this.y) < 0.35; }
   update(dt) {
-    const d = this.target - this.y; if (Math.abs(d) < 0.001) { this.v = 0; return 0; }
+    const d = this.target - this.y; if (Math.abs(d) < 0.001) return 0;
     const dy = Math.sign(d) * Math.min(Math.abs(d), 3 * dt); this.y += dy; this.sync(); return dy;
   }
 }
@@ -497,7 +498,7 @@ const SIZES = [1.25, 2.5, 3.75];
 const RHO_PROP = { kerolox: 1030, hydrolox: 344 };   // bulk kg/m3: RP-1/LOX at O/F 2.56, LH2/LOX at O/F 5.5
 const TABS = ['Command', 'Propulsion', 'Staging & aero', 'Re-entry & landing'];
 const T = {};
-function def(id, o) { T[id] = Object.assign({ id, nodes: '', dry: 0, h: 0.5, d: 1.25 }, o); }
+function def(id, o) { T[id] = Object.assign({ id, nodes: '', dry: 0, h: 0.5, d: 1.25 }, o); T[id].short = T[id].name.split(' (')[0].split(',')[0]; }
 for (const d of SIZES) {
   const r = d / 2, k = SIZES.indexOf(d);
   for (const [sz, f] of [['S', 2.75], ['M', 5.5], ['J', 11]]) {
@@ -543,7 +544,7 @@ def('solar', { name: 'Solar array (1.6 kW)', tab: 3, mat: 'inter', kind: 'solar'
 def('batt', { name: 'Battery (10 kWh)', tab: 3, mat: 'struct', kind: 'batt', radial: 1, ec: 10, dry: 70 });
 
 // ---- grey-box geometry per template, in the template's own frame; returns { material: [geometry] }
-const LATHE = (pts, seg = 32) => new THREE.LatheGeometry(pts.map(([a, b]) => new THREE.Vector2(a, b)), seg);
+const LATHE = (pts, seg = 32, p0 = 0, pl = 2 * Math.PI) => new THREE.LatheGeometry(pts.map(([a, b]) => new THREE.Vector2(a, b)), seg, p0, pl);
 function tplGeo(t) {
   const out = {}, add = (m, g) => (out[m] ??= []).push(g), r = t.d / 2, h = t.h;
   const cyl = (m, ra, rb, hh, y, x = 0, z = 0, seg = 32, open = false) => { const g = new THREE.CylinderGeometry(ra, rb, hh, seg, 1, open); g.translate(x, y + hh / 2, z); add(m, g); };
@@ -676,13 +677,16 @@ function resetVessel() {
   const pad = C.pads[myPad]; _a.set(vessel.com.x, pad.baseY + vessel.com.y, pad.oz + vessel.com.z); localToEcef(_a, vessel.ecef);
   vessel.w.set(0, 0, 0); vessel.root.visible = true; attachToEarth();
   setArm(pad, vessel.parts);
+  NODE.on = false; NODE.at = ''; NODE.held = 0; NODE.dv.set(0, 0, 0); NODE.dvE.set(0, 0, 0); MAP.on = false;   // a new flight starts without the old plan
+  for (const d of debris) { scene.remove(d.root); d.root.traverse(o => o.geometry?.dispose()); } debris.length = 0;
+  vessel.dropOk = false; vessel.hot = null;
 }
 function chunkMesh(parts, g) {
   return mergeByMat(parts.filter(p => p.g === g).map(p => p.i >= 0 ? partGeo(p) : shellGeo(p)));
 }
-function shellGeo(p) {   // fairing shell: cylinder + ogive over the payload
-  const R = p.d / 2, cylH = Math.max(0.5, p.h - 1.2 * p.d);
-  return { struct: [LATHE([[R, 0], [R, cylH], [R * 0.8, cylH + 0.5 * p.d], [R * 0.4, cylH + 1.0 * p.d], [0.03, p.h], [0, p.h], [0, 0]]).translate(0, p.y, 0)] };
+function shellGeo(p, side = 0) {   // fairing shell: cylinder + ogive over the payload; side ±1 = one clamshell half (+X / -X)
+  const R = p.d / 2, cylH = Math.max(0.5, p.h - 1.2 * p.d), pts = [[R, 0], [R, cylH], [R * 0.8, cylH + 0.5 * p.d], [R * 0.4, cylH + 1.0 * p.d], [0.03, p.h], [0, p.h], [0, 0]];
+  return { struct: [(side ? LATHE(pts, 16, side > 0 ? 0 : Math.PI, Math.PI) : LATHE(pts)).translate(0, p.y, 0)] };
 }
 function attachToEarth() {   // landed / clamped: state follows the rotating Earth
   _a.copy(vessel.ecef).applyQuaternion(earthQ); vessel.r[0] = _a.x; vessel.r[1] = _a.y; vessel.r[2] = _a.z;
@@ -695,13 +699,18 @@ function partMass(p) {
   if (p.mono0) m += p.mono0 * vessel.mono[p.g] / vessel.monoT[p.g];
   return m;
 }
-function massProps() {   // mass, CoM and inertia tensor (principal-axis approximation) from parts; every tick and on staging
+function massProps(keep) {   // mass, CoM and inertia tensor (principal-axis approximation) from parts; every tick and on staging
   let m = 0, mx = 0, my = 0, mz = 0;
   for (const p of vessel.parts) { p.m = partMass(p); m += p.m; mx += p.m * p.cx; my += p.m * p.cy; mz += p.m * p.cz; }
   const cx = mx / m, cy = my / m, cz = mz / m; let Ix = 0, Iy = 0, Iz = 0;
   for (const p of vessel.parts) {
     const r = p.d / 2, own = p.m * (3 * r * r + p.h * p.h) / 12, dx = p.cx - cx, dy = p.cy - cy, dz = p.cz - cz;
     Ix += own + p.m * (dy * dy + dz * dz); Iy += 0.5 * p.m * r * r + p.m * (dx * dx + dz * dz); Iz += own + p.m * (dy * dy + dx * dx);
+  }
+  if (keep && vessel.m > 0) {   // body stays put: shift the CoM state by the CoM move (free flight: ECI r; attached: Earth-fixed ecef)
+    _e.set(cx - vessel.com.x, cy - vessel.com.y, cz - vessel.com.z);
+    if (vessel.status === 'flight') { _e.applyQuaternion(vessel.q); vessel.r[0] += _e.x; vessel.r[1] += _e.y; vessel.r[2] += _e.z; }
+    else vessel.ecef.add(_e.applyQuaternion(vessel.qE));
   }
   vessel.m = m; vessel.com.set(cx, cy, cz); vessel.Ix = Ix; vessel.Iy = Iy; vessel.Iz = Iz;
 }
@@ -762,19 +771,28 @@ function separate(set) {   // drop chunks and every chunk below them
   const all = new Set(set); let grew = true;
   while (grew) { grew = false; vessel.chunks.forEach((c, i) => { if (!all.has(i) && all.has(c.parent)) { all.add(i); grew = true; } }); }
   const gone = vessel.parts.filter(p => all.has(p.g)); if (!gone.length) return;
-  let m = 0; const dc = new THREE.Vector3();
-  for (const p of gone) { m += p.m; dc.x += p.m * p.cx; dc.y += p.m * p.cy; dc.z += p.m * p.cz; }
-  dc.divideScalar(m);
   for (const p of gone) if (p.canopy) p.canopy.visible = false;
   vessel.parts = vessel.parts.filter(p => !all.has(p.g));
+  const sh = gone.length === 1 && gone[0].t === 'shell' ? gone[0] : null;
+  if (sh) {   // fairing: two clamshell halves spring apart sideways, clear of the payload
+    const grp = vessel.groups[sh.g]; vessel.inner.remove(grp); grp.traverse(o => o.geometry?.dispose()); delete vessel.groups[sh.g];
+    for (const side of [1, -1]) spawnDebris([mergeByMat([shellGeo(sh, side)])], new THREE.Vector3(side * sh.d / Math.PI, sh.cy, 0), sh.m / 2, _c.set(side, 0, 0).applyQuaternion(vessel.q));
+  } else {
+    let m = 0; const dc = new THREE.Vector3();
+    for (const p of gone) { m += p.m; dc.x += p.m * p.cx; dc.y += p.m * p.cy; dc.z += p.m * p.cz; }
+    const groups = []; for (const g of all) if (vessel.groups[g]) { vessel.inner.remove(vessel.groups[g]); groups.push(vessel.groups[g]); delete vessel.groups[g]; }
+    spawnDebris(groups, dc.divideScalar(m), m, null);
+  }
+  massProps(true);   // the remaining body stays where it is; its CoM (vessel.r) moves
+}
+function spawnDebris(groups, dc, m, dir) {   // dc: the piece's CoM in body axes; dir: spring direction (ECI), default CoM to CoM
   const d = { root: new THREE.Group(), inner: new THREE.Group(), r: new Float64Array(3), v: new Float64Array(3), q: vessel.q.clone() };
-  for (const g of all) if (vessel.groups[g]) { vessel.inner.remove(vessel.groups[g]); d.inner.add(vessel.groups[g]); delete vessel.groups[g]; }
+  for (const g of groups) d.inner.add(g);
   d.root.add(d.inner); d.inner.position.copy(dc).negate();
-  const off = _b.copy(dc).sub(vessel.com).applyQuaternion(vessel.q), dir = _c.copy(off).normalize();   // separation springs push the pieces apart
-  const mRest = vessel.m - m, J = 1.2 * m * mRest / vessel.m;
+  const off = _b.copy(dc).sub(vessel.com).applyQuaternion(vessel.q); dir = dir || _c.copy(off).normalize();
+  const mRest = vessel.m - m, J = 1.2 * m * mRest / vessel.m;   // separation springs: ~1.2 m/s apart
   for (let i = 0; i < 3; i++) { d.r[i] = vessel.r[i] + off.getComponent(i); d.v[i] = vessel.v[i] + dir.getComponent(i) * J / m; vessel.v[i] -= dir.getComponent(i) * J / mRest; }
   scene.add(d.root); debris.push(d);
-  massProps();
 }
 
 // ---- crew access arm: swings to the gantry level just below the hatch of the craft on that pad
@@ -822,11 +840,17 @@ function elements(r, v) {
   const e = Math.hypot(ex, ey, ez), en = (vx * vx + vy * vy + vz * vz) / 2 - MU / rm, a = -MU / (2 * en);
   ORB.e = e; ORB.a = a; ORB.inc = Math.acos(clamp(hy / h, -1, 1)) / D2R;
   ORB.pe = h * h / MU / (1 + e) - RE; ORB.ap = e < 1 ? a * (1 + e) - RE : Infinity;
-  if (e < 1 && e > 1e-7) {
-    let nu = Math.acos(clamp((ex * rx + ey * ry + ez * rz) / (e * rm), -1, 1)); if (rx * vx + ry * vy + rz * vz < 0) nu = 2 * Math.PI - nu;
-    const E = 2 * Math.atan(Math.sqrt((1 - e) / (1 + e)) * Math.tan(nu / 2)), M = E - e * Math.sin(E), n = Math.sqrt(MU / (a * a * a));
-    ORB.period = 2 * Math.PI / n; ORB.tAp = (((Math.PI - M) % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI) / n; ORB.tPe = (2 * Math.PI - M) / n;
-  } else { ORB.period = e < 1 ? 2 * Math.PI * Math.sqrt(a * a * a / MU) : Infinity; ORB.tAp = ORB.tPe = Infinity; }
+  ORB.tAp = ORB.tPe = Infinity; ORB.period = e < 1 ? 2 * Math.PI * Math.sqrt(a * a * a / MU) : Infinity;
+  if (e > 1e-7) {   // signed true anomaly (-π, π]: negative while falling toward periapsis
+    let nu = Math.acos(clamp((ex * rx + ey * ry + ez * rz) / (e * rm), -1, 1)); if (rx * vx + ry * vy + rz * vz < 0) nu = -nu;
+    if (e < 1) {
+      const E = 2 * Math.atan(Math.sqrt((1 - e) / (1 + e)) * Math.tan(nu / 2)), M = E - e * Math.sin(E), n = 2 * Math.PI / ORB.period, T2 = 2 * Math.PI;
+      ORB.tAp = (((Math.PI - M) % T2) + T2) % T2 / n; ORB.tPe = (((-M) % T2) + T2) % T2 / n;
+    } else if (e > 1 && nu < 0) {   // hyperbola: periapsis only if still ahead
+      const H = 2 * Math.atanh(Math.sqrt((e - 1) / (e + 1)) * Math.tan(nu / 2)), M = e * Math.sinh(H) - H;
+      ORB.tPe = -M / Math.sqrt(MU / (-a * a * a));
+    }
+  }
   return ORB;
 }
 
@@ -951,10 +975,12 @@ function engines(p) {   // thrust (N) and mass flow at ambient pressure p; off-a
   }
   vessel.tqGimbal = tq; vessel.tqRollG = troll; return F;
 }
+function push(px, py, pz, fx, fy, fz) {   // add the torque of a body-frame force at a body point about the CoM
+  const c = vessel.com, T = vessel.tqExt, rx = px - c.x, ry = py - c.y, rz = pz - c.z; T.x += ry * fz - rz * fy; T.y += rz * fx - rx * fz; T.z += rx * fy - ry * fx;
+}
 function aeroTorque(rho, ux, uy, uz, u) {   // body frame: slender-body nose force, crossflow at the CoP, fin lift, chute pull
   if (rho <= 0 || u < 1) return;
-  const Q = 0.5 * rho * u * u, ub = _c.set(ux, uy, uz).applyQuaternion(_q.copy(vessel.q).invert()), lat = Math.hypot(ub.x, ub.z), c = vessel.com, T = vessel.tqExt;
-  const push = (px, py, pz, fx, fy, fz) => { const rx = px - c.x, ry = py - c.y, rz = pz - c.z; T.x += ry * fz - rz * fy; T.y += rz * fx - rx * fz; T.z += rx * fy - ry * fx; };
+  const Q = 0.5 * rho * u * u, ub = _c.set(ux, uy, uz).applyQuaternion(_q.copy(vessel.q).invert()), lat = Math.hypot(ub.x, ub.z);
   if (lat > 1e-6) {
     const sa = lat / u, lx = -ub.x / lat, lz = -ub.z / lat;
     const fn = Q * 2 * vessel.noseA * sa; push(0, vessel.noseY, 0, lx * fn, 0, lz * fn);
@@ -966,7 +992,7 @@ function aeroTorque(rho, ux, uy, uz, u) {   // body frame: slender-body nose for
 function chutesUpdate(qd, alt, dt) {   // armed chutes open at a safe dynamic pressure and altitude, fill over seconds (reefing); above the limit they tear
   let cda = 0, changed = false;
   for (const ch of vessel.chutes) {
-    const cs = ch.tp.chute, nm = ch.tp.name.split(' (')[0].split(',')[0];
+    const cs = ch.tp.chute, nm = ch.tp.short;
     if (ch.state === 'armed' && qd < cs.qOpen && alt < cs.alt) { ch.state = 'open'; ch.fill = 0; changed = true; note(nm + ' open'); }
     if (ch.state === 'open' && qd > cs.qTear) { ch.state = 'torn'; changed = true; note(nm + ' torn'); }
     if (ch.state === 'open') { ch.fill = Math.min(1, ch.fill + dt / cs.fill); ch.ccda = cs.cda * ch.fill * ch.fill; cda += ch.ccda; }
@@ -977,13 +1003,13 @@ function power(dt) {   // electric charge: batteries, solar arrays (sunlit, outs
   const r = vessel.r, rs = r[0] * SUN.x + r[1] * SUN.y + r[2] * SUN.z;
   const lit = rs > 0 || Math.hypot(r[0] - rs * SUN.x, r[1] - rs * SUN.y, r[2] - rs * SUN.z) > RE;
   let gen = 0;
-  if (lit) for (const s of vessel.solar) gen += s.tp.solar * Math.max(0, _a.set(Math.cos(s.ry), 0, -Math.sin(s.ry)).applyQuaternion(vessel.q).dot(SUN));
+  if (lit) for (const s of vessel.solar) gen += s.tp.solar * Math.max(0, _a.set(Math.sin(s.ry), 0, Math.cos(s.ry)).applyQuaternion(vessel.q).dot(SUN));   // cell face = local +Z (one-sided)
   vessel.gen = gen; vessel.ec = clamp(vessel.ec + (gen - vessel.draw - (vessel.sasOn ? 50 : 0)) * dt, 0, vessel.ecMax);
 }
 
 function step(dt) {
+  massProps(true);
   const r = vessel.r, rm = Math.hypot(r[0], r[1], r[2]), alt = rm - RE, rho = atmosphere(alt), p = P0 * rho / RHO0;
-  massProps();
   const F = engines(p);
   for (const e of vessel.parts) if (e.on) vessel.pool[e.key] = Math.max(0, vessel.pool[e.key] - e.mdot * dt);   // Isp-based mass flow
   power(dt);
@@ -1035,14 +1061,15 @@ function step(dt) {
   if (qd > 15e3 && aLoad > 15 * D2R) return destroy(`Aerodynamic break-up (q ${(qd / 1000).toFixed(0)} kPa, ${(aLoad / D2R).toFixed(0)}° off the airflow)`);
   heating(rho, ux, uy, uz, u, rn - RE, dt); if (vessel.status !== 'flight') return;
   if (F > 0) { vessel.dvAcc.addScaledVector(PH.axis, F / vessel.m * dt); nodeTick(); }   // thrust Δv so far (manoeuvre node bookkeeping)
-  if (rn - RE < 4000) groundContact(u, ux, uy, uz);
+  if (rn - RE < 9000) groundContact(u, ux, uy, uz);   // ETOPO peaks reach 8.8 km
 }
 
 function groundContact(u, ux, uy, uz) {
   const r = vessel.r, rn = Math.hypot(r[0], r[1], r[2]), c = vessel.com;
   const vUp = (ux * r[0] + uy * r[1] + uz * r[2]) / rn;
   if (vUp > -0.05) return;
-  for (const end of [vessel.ymin, vessel.ymax]) {
+  for (let k = 0; k < 2; k++) {
+    const end = k ? vessel.ymax : vessel.ymin;
     _a.set(-c.x, end - c.y, -c.z).applyQuaternion(vessel.q).add(_b.set(r[0], r[1], r[2])).applyQuaternion(earthQi);   // ECEF
     const al = _a.length(), h = terrainH(_a.x / al, _a.y / al, _a.z / al), water = h <= 0;
     ecefToLocal(_a, _c);
@@ -1159,10 +1186,8 @@ function updateFoot(dt) {
   if (l) {
     const k = Math.min(l, 1) / l, c = Math.cos(yaw), s = Math.sin(yaw), mx = (fx * c + fz * s) * k * sp * dt, mz = (-fx * s + fz * c) * k * sp * dt;
     // step-up: rise onto a floor within 0.45 m, then test walls
-    for (const [dx, dz] of [[mx, 0], [0, mz]]) {
-      const nx = P.x + dx, nz = P.z + dz;
-      if (!blocked(nx, nz, P.feet)) { P.x = nx; P.z = nz; }
-    }
+    if (!blocked(P.x + mx, P.z, P.feet)) P.x += mx;
+    if (!blocked(P.x, P.z + mz, P.feet)) P.z += mz;
   }
   P.vy -= 9.81 * dt; P.feet += P.vy * dt;
   const fl = surfaceBelow(P.x, P.z, P.feet + 0.45);
@@ -1203,17 +1228,21 @@ addEventListener('mousemove', e => {
 addEventListener('wheel', e => { if (mode !== 'flight') return; if (MAP.on) MAP.dist = clamp(MAP.dist * Math.exp(e.deltaY * 0.001), 1.6 * RE, 80 * RE); else camDist = clamp(camDist * Math.exp(e.deltaY * 0.001), 15, 4e7); });
 function board() { mode = 'flight'; camYaw = 0.6; camPitch = 0.2; camDist = clamp(1.6 * (vessel.ymax - vessel.ymin), 30, 400); note('Flight — Space to ignite, G for ascent assist'); }
 function leave() {
+  if (vessel.status === 'destroyed' || vessel.status === 'splashed') { resetVessel(); mode = 'foot'; travel(1); return note('Recovered — back at the pad'); }
   if (vessel.status !== 'pad' && vessel.status !== 'landed') return note('Leaving the vessel needs EVA (pass 4)');
   ecefToLocal(_a.copy(vessel.ecef), _b);
   if (_b.x * _b.x + _b.z * _b.z > 2500 * 2500) return note('Too far from the site to walk (EVA in pass 4)');
-  mode = 'foot';
+  mode = 'foot'; MAP.on = false;
   const pd = C.pads[myPad];
   if (vessel.status === 'pad' && pd.arm.on) { P.x = pd.hatch.x; P.z = pd.hatch.z - 1.5; P.feet = pd.hatchY; P.yaw = 0; }
   else if (vessel.status === 'pad') travel(1);
   else { P.x = _b.x + 4; P.z = _b.z; P.feet = surfaceBelow(P.x, P.z, 500); }
   P.vy = 0;
 }
+addEventListener('blur', () => keys.clear());   // keys released while the window had no focus would stay held
+document.addEventListener('visibilitychange', () => { if (document.hidden) keys.clear(); });
 addEventListener('keydown', e => {
+  if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;   // typing a join code
   if (e.code === 'Tab' || e.code === 'Backspace' || e.code === 'Space' || e.code === 'F5' || e.code === 'F9') e.preventDefault();
   if (e.repeat) return;
   keys.add(e.code); keyAction(e);
@@ -1302,6 +1331,7 @@ function touchShow() {
   touchButtons();
 }
 function touchButtons() {   // rebuilt when the mode changes
+  for (const [, code, hold] of TOUCH_BTN[TOUCH.mode] || []) if (hold) keys.delete(code);   // a held button being removed never gets its pointerup
   const set = touchSet(); TOUCH.mode = set; TOUCH.pad.textContent = '';
   TOUCH.el.classList.toggle('b', mode === 'build');   // hangar: the stick moves right, off the parts panel
   for (const [label, code, hold] of TOUCH_BTN[set] || []) {
@@ -1406,7 +1436,7 @@ function nodeState() {   // current orbit carried to the node time -> _rn, _vn
 function nodeBasis(rr, vv, dv, out) {   // prograde / normal / radial-out at (rr, vv) -> ECI vector
   const pro = _c.set(vv[0], vv[1], vv[2]).normalize(), nrm = _d.set(rr[1] * vv[2] - rr[2] * vv[1], rr[2] * vv[0] - rr[0] * vv[2], rr[0] * vv[1] - rr[1] * vv[0]).normalize();
   out.copy(pro).multiplyScalar(dv.x).addScaledVector(nrm, dv.y);
-  return out.addScaledVector(_c.cross(nrm), -dv.z);   // pro x nrm = radial in, so minus = radial out
+  return out.addScaledVector(_c.cross(nrm), dv.z);   // pro x nrm = v x (r x v) / |..| = radial out
 }
 function nodeLeft(out) { return out.copy(NODE.dvE).sub(_b.copy(vessel.dvAcc).sub(NODE.acc0)); }   // Δv still to burn (ECI)
 function nodeSet() {   // (re)fix the node's Δv in space from its components on the orbit at the node
@@ -1414,29 +1444,35 @@ function nodeSet() {   // (re)fix the node's Δv in space from its components on
 }
 function nodeCycle() {
   if (vessel.status !== 'flight') return note('Manoeuvre nodes need a flight (off the pad)');
-  const o = elements(vessel.r, vessel.v), next = { '': 'ap', ap: 'pe', pe: '' }[NODE.at];
+  const o = elements(vessel.r, vessel.v); let next = { '': 'ap', ap: 'pe', pe: '' }[NODE.at];
+  if (next === 'ap' && !isFinite(o.tAp)) next = 'pe';   // escape path or circular: no apoapsis to put it on
   NODE.at = next; NODE.on = !!next;
   if (!next) { if (vessel.sas === 'node') vessel.sas = 'hold'; return note('Node removed'); }
   const dt = next === 'ap' ? o.tAp : o.tPe;
   if (!isFinite(dt)) { NODE.on = false; NODE.at = ''; return note('No ' + (next === 'ap' ? 'apoapsis' : 'periapsis') + ' ahead on this path'); }
   NODE.t = simT + dt; NODE.dv.set(0, 0, 0); nodeSet(); note('Node at ' + (next === 'ap' ? 'apoapsis' : 'periapsis') + ' — U/J prograde, I/K normal, O/L radial, 4 points SAS at it');
 }
+const _dvd = new THREE.Vector3(), _dvw = new THREE.Vector3();
 function nodeInput(dt) {   // held keys / touch buttons change the node's Δv; rate grows the longer you hold
   if (!NODE.on) return;
   const ax = (keys.has('KeyU') ? 1 : 0) - (keys.has('KeyJ') ? 1 : 0), ay = (keys.has('KeyI') ? 1 : 0) - (keys.has('KeyK') ? 1 : 0), az = (keys.has('KeyO') ? 1 : 0) - (keys.has('KeyL') ? 1 : 0);
   if (!ax && !ay && !az) { NODE.held = 0; return; }
   NODE.held += dt; const k = Math.min(500, 2 + 40 * NODE.held * NODE.held) * dt;
-  NODE.dv.x += ax * k; NODE.dv.y += ay * k; NODE.dv.z += az * k; nodeSet();
+  if (NODE.dvE.lengthSq() < 0.09) NODE.acc0.copy(vessel.dvAcc);   // nothing planned yet: nothing flown toward it
+  _dvd.set(ax * k, ay * k, az * k); NODE.dv.add(_dvd); nodeState(); NODE.dvE.add(nodeBasis(_rn, _vn, _dvd, _dvw));   // add only the change: Δv already flown stays counted
 }
 function burnTime(dv) {   // rocket equation at full vacuum thrust of the lit engines (or the next stage that lights any)
-  let F = 0, md = 0; const add = q => { F += q.eng.thrVac; md += q.eng.thrVac / (q.eng.ispVac * G0); };
-  for (const q of vessel.parts) if (q.eng && q.lit && vessel.pool[q.g + ':' + q.eng.fuel] > 0) add(q);
-  if (!F) { const s = Math.min(...vessel.parts.filter(q => q.eng && !q.lit).map(q => q.st)); for (const q of vessel.parts) if (q.eng && !q.lit && q.st === s) add(q); }
+  let F = 0, md = 0, s = Infinity;
+  for (const q of vessel.parts) if (q.eng && q.lit && vessel.pool[q.g + ':' + q.eng.fuel] > 0) { F += q.eng.thrVac; md += q.eng.thrVac / (q.eng.ispVac * G0); }
+  if (!F) {
+    for (const q of vessel.parts) if (q.eng && !q.lit && q.st < s) s = q.st;
+    for (const q of vessel.parts) if (q.eng && !q.lit && q.st === s) { F += q.eng.thrVac; md += q.eng.thrVac / (q.eng.ispVac * G0); }
+  }
   if (!F) return Infinity;
   const ve = F / md; return vessel.m * ve / F * (1 - Math.exp(-dv / ve));
 }
-function nodeTick() {   // 10 Hz: retire a finished node
-  if (!NODE.on) return;
+function nodeTick() {   // every thrust tick: retire a finished node
+  if (!NODE.on || NODE.dvE.lengthSq() < 0.09) return;
   const left = nodeLeft(_a), dl = left.length();
   if (dl < 0.3 || left.dot(NODE.dvE) < 0 || simT > NODE.t + burnTime(NODE.dvE.length()) + 120) { NODE.on = false; NODE.at = ''; if (vessel.sas === 'node') vessel.sas = 'hold'; note('Node done — ' + dl.toFixed(1) + ' m/s left'); }
 }
@@ -1468,15 +1504,17 @@ function quicksave() {
   const S = { ver: 1, simT, craft: LAUNCH_CRAFT, myPad, gs: [...on], stageIdx: vessel.stageIdx, status: vessel.status, r: [...vessel.r], v: [...vessel.v], q: vessel.q.toArray(),
     w: vessel.w.toArray(), ecef: vessel.ecef.toArray(), qE: vessel.qE.toArray(), throttle: vessel.throttle, sas: vessel.sas, sasOn: vessel.sasOn, rcsOn: vessel.rcsOn,
     pool: vessel.pool, mono: vessel.mono, ec: vessel.ec, maxQ: vessel.maxQ, releaseT: vessel.releaseT,
-    ps: all.map(p => [p.lit ? 1 : 0, p.state || '', p.fill || 0, p.T, p.abl]) };
+    assist: vessel.assist && { phase: vessel.assist.phase, stageAt: vessel.assist.stageAt }, ps: all.map(p => [p.lit ? 1 : 0, p.state || '', p.fill || 0, p.T, p.abl]) };
   try { localStorage.setItem(QS_KEY, JSON.stringify(S)); note('Quicksaved — F9 to load'); } catch { note('Quicksave failed: storage full'); }
 }
 function quickload() {
   if (NET.live) return note('Quickload is off in multiplayer (the host owns the clock)');
   let S; try { S = JSON.parse(localStorage.getItem(QS_KEY)); } catch { S = null; }
-  if (!S || S.ver !== 1 || !craftValid(S.craft) || !Number.isFinite(S.simT)) return note('No quicksave yet — F5 in flight');
+  const okV = (a, n) => Array.isArray(a) && a.length === n && finite(a);
+  if (!S || S.ver !== 1 || !craftValid(S.craft) || !Number.isFinite(S.simT) || !okV(S.r, 3) || !okV(S.v, 3) || !okV(S.q, 4) || !okV(S.w, 3) || !okV(S.ecef, 3) || !okV(S.qE, 4)
+    || !['flight', 'landed', 'splashed', 'pad'].includes(S.status) || !Number.isInteger(S.stageIdx) || !Array.isArray(S.gs) || !S.gs.length || !Array.isArray(S.ps)
+    || !S.pool || typeof S.pool !== 'object' || !S.mono || typeof S.mono !== 'object') return note('No usable quicksave — F5 in flight');
   LAUNCH_CRAFT = S.craft; myPad = S.myPad || 0; simT = S.simT; updateEarth();
-  for (const d of debris) { scene.remove(d.root); d.root.traverse(o => o.geometry?.dispose()); } debris.length = 0;
   resetVessel();
   const keep = new Set(S.gs);
   for (const g in vessel.groups) if (!keep.has(+g)) { vessel.inner.remove(vessel.groups[g]); vessel.groups[g].traverse(o => o.geometry?.dispose()); delete vessel.groups[g]; }
@@ -1484,8 +1522,9 @@ function quickload() {
   vessel.craft.parts.forEach((p, i) => { const a = S.ps[i]; if (!a) return; p.lit = !!a[0]; p.state = a[1]; p.fill = a[2]; p.T = a[3]; p.abl = a[4]; });
   Object.assign(vessel, { stageIdx: S.stageIdx, status: S.status, throttle: S.throttle, sas: S.sas, sasOn: S.sasOn, rcsOn: S.rcsOn, pool: S.pool, mono: S.mono, ec: S.ec, maxQ: S.maxQ, releaseT: S.releaseT });
   vessel.r.set(S.r); vessel.v.set(S.v); vessel.q.fromArray(S.q); vessel.w.fromArray(S.w); vessel.ecef.fromArray(S.ecef); vessel.qE.fromArray(S.qE);
+  vessel.assist = S.assist && typeof S.assist.phase === 'string' ? { phase: S.assist.phase, stageAt: +S.assist.stageAt || -1, dir: new THREE.Vector3() } : null;
   craftProps(); if (vessel.status !== 'flight') attachToEarth();
-  NODE.on = false; NODE.at = ''; mode = 'flight'; note('Quickloaded');
+  mode = 'flight'; note('Quickloaded');
 }
 // =============================================================== multiplayer: one protocol for PC and VR
 // Peer to peer (PeerJS / WebRTC). The host owns the clock and the time warp; each player flies their own vessel.
@@ -1493,7 +1532,7 @@ function quickload() {
 // A VR player adds two hand poses; a PC player's hands are drawn at the sides.
 const NET_PROTO = 3, NET_PREFIX = 'fmttm-', NET_HZ = 20;
 const NET = { peer: null, rel: null, fast: null, host: false, live: false, code: '', status: 'single player',
-  remWant: 1000, remCap: 1000, remDev: '', hostT: 0, hostW: 1, hostAt: 0, rtt: 0, txT: 0, pingT: 0, lastRx: 0,
+  remWant: 1000, remCap: 1000, remDev: '', hostT: 0, hostW: 1, hostAt: 0, rtt: 0, txT: 0, lastRx: 0,
   buf: [], vs: null, rv: null, av: null, why: '' };
 const devType = () => renderer.xr.isPresenting ? 'vr' : MOBILE ? 'phone' : 'pc';
 function brokerOpts() {   // ?broker=host:port/path for a self-hosted PeerJS server; default = PeerJS cloud
@@ -1509,14 +1548,15 @@ async function netHost() {
   p.on('open', () => { NET.status = 'hosting — code ' + NET.code; note('Hosting: code ' + NET.code); });
   p.on('connection', c => {
     if (c.metadata?.p !== NET_PROTO) { c.on('open', () => { c.send({ t: 'ver', p: NET_PROTO }); setTimeout(() => c.close(), 500); }); return; }
+    if (NET.rel?.open && c.peer !== NET.rel.peer) { c.on('open', () => { if (c.label !== 'fast') c.send({ t: 'full' }); setTimeout(() => c.close(), 500); }); return; }
     if (c.label === 'fast') { NET.fast = c; c.on('data', netRx); return; }
-    if (NET.rel?.open) { c.on('open', () => { c.send({ t: 'full' }); setTimeout(() => c.close(), 500); }); return; }
     netBind(c);
   });
   p.on('error', e => { if (e.type === 'unavailable-id') { p.destroy(); NET.peer = null; netHost(); } else netFail(e.type); });
 }
 async function netJoin(code) {
-  if (NET.peer || !/^\d{4}$/.test(code)) return note('Join code is 4 digits');
+  if (NET.peer) return note('Already ' + NET.status);
+  if (!/^\d{4}$/.test(code)) return note('Join code is 4 digits');
   const Peer = await netLib(); NET.host = false; NET.code = code; NET.status = 'connecting…';
   const p = NET.peer = new Peer(brokerOpts());
   p.on('open', () => {
@@ -1536,27 +1576,31 @@ function netLost() {
   NET.live = false; NET.vs = null; NET.buf.length = 0; NET.remWant = NET.remCap = 1000;
   if (NET.av) NET.av.visible = false; if (NET.rv) NET.rv.root.visible = false;
   if (NET.host && NET.peer) NET.status = 'hosting — code ' + NET.code;
+  else if (NET.peer) { NET.peer.destroy(); NET.peer = null; NET.rel = NET.fast = null; NET.hostAt = 0; NET.status = 'single player'; }
 }
+setInterval(() => { if (NET.live) netSend({ t: 'ping', s: performance.now() }, true); }, 2000);   // a timer keeps running when the render loop pauses (background tab, headset menu)
 function netPrompt() {
   document.exitPointerLock();
   if (NET.live) return note(NET.status);
   const code = prompt('Multiplayer — enter a 4-digit code to join, or leave empty to host:', '');
   if (code === null) return; if (code.trim()) netJoin(code.trim()); else netHost();
 }
-const finite = a => Array.isArray(a) && a.every(Number.isFinite);
+const finite = (a, n) => Array.isArray(a) && (n === undefined || a.length === n) && a.every(Number.isFinite);
 function netRx(m) {
   if (!m || typeof m !== 'object') return;
   NET.lastRx = performance.now();
   if (m.t === 'hi') {
     if (m.p !== NET_PROTO) return netFail('other player runs another version — both reload the page');
-    NET.live = true; NET.remDev = m.dev;
+    if (!Number.isFinite(m.T)) return;
+    NET.live = true; NET.remDev = m.dev === 'vr' || m.dev === 'phone' ? m.dev : 'pc';
     if (!NET.host) {   // joiner: adopt the host's clock, fly from pad B
+      if (vessel.status === 'flight') keplerStep(vessel.r, vessel.v, m.T - simT);   // a ship in flight keeps its orbit through the clock jump
       simT = m.T; updateEarth(); myPad = 1;
       if (vessel.status === 'pad') resetVessel();
       if (mode === 'foot') travel(1);
     }
     remoteCraft(m.craft);
-    NET.status = (NET.host ? 'hosting ' : 'joined ') + NET.code; note('Player connected (' + String(m.dev).toUpperCase() + ')');
+    NET.status = (NET.host ? 'hosting ' : 'joined ') + NET.code; note('Player connected (' + NET.remDev.toUpperCase() + ')');
   } else if (m.t === 'ps') netPose(m);
   else if (m.t === 'craft') remoteCraft(m.craft);
   else if (m.t === 'ping') netSend({ t: 'pong', s: m.s }, true);
@@ -1565,10 +1609,12 @@ function netRx(m) {
   else if (m.t === 'full') netFail('that game already has two players');
 }
 function netPose(m) {
-  if (!Number.isFinite(m.T) || !finite(m.f) || !finite(m.h) || !finite(m.vr) || !finite(m.vq)) return;
+  if (!Number.isFinite(m.T) || !finite(m.f, 4) || !finite(m.h, 7) || !finite(m.vr, 3) || !finite(m.vv, 3) || !finite(m.vq, 4) || !finite(m.c, 3)
+    || (m.l != null && !finite(m.l, 7)) || (m.r != null && !finite(m.r, 7)) || !Array.isArray(m.fl)) return;
   NET.remDev = m.dev === 'vr' || m.dev === 'phone' ? m.dev : 'pc';
-  if (NET.host) { NET.remWant = +m.wa || 1; NET.remCap = +m.ca || 1; }
-  else if (m.W > 0) { NET.hostT = m.T; NET.hostW = m.W; NET.hostAt = performance.now(); }
+  const okW = w => WARPS.includes(w) ? w : 1;   // only real warp steps: a bad value must not stop or reverse the clock
+  if (NET.host) { NET.remWant = okW(+m.wa); NET.remCap = okW(+m.ca); }
+  else if (WARPS.includes(m.W)) { NET.hostT = m.T; NET.hostW = m.W; NET.hostAt = performance.now(); }
   m.at = performance.now(); NET.buf.push(m); if (NET.buf.length > 12) NET.buf.shift();
   NET.vs = m;
 }
@@ -1584,8 +1630,7 @@ function worldToLocalPose(obj, out) {   // scene object -> site-local [x,y,z,qx,
 function netTick(dt) {   // after place(): camera, rig and Earth are from the same instant
   const want = NET.want, cap = NET.cap;
   if (!NET.peer) return;
-  if (NET.live && performance.now() - NET.lastRx > 10000) netLost();
-  if ((NET.pingT -= dt) < 0) { NET.pingT = 2; if (NET.live) netSend({ t: 'ping', s: performance.now() }, true); }
+  if (NET.live && performance.now() - NET.lastRx > 10000) { NET.rel?.close(); NET.fast?.close(); netLost(); }
   if (!NET.live || (NET.txT -= dt) > 0) return;
   NET.txT = 1 / NET_HZ;
   PK.T = simT; PK.W = NET.host ? NET.effW : 0; PK.wa = want; PK.ca = cap; PK.dev = devType(); PK.m = mode === 'foot' ? 'f' : 'v';
@@ -1622,7 +1667,7 @@ function rvPredict(m, out) {   // ECI position of the other vessel at our simT f
   const rv = NET.rv, dt = simT - m.T;
   if (m.att) return out.fromArray(m.vr).applyQuaternion(earthQ);
   for (let i = 0; i < 3; i++) { rv.r[i] = m.vr[i]; rv.v[i] = m.vv[i]; }
-  if (Math.hypot(rv.r[0], rv.r[1], rv.r[2]) - RE > ATM_TOP && m.th === 0) keplerStep(rv.r, rv.v, dt);
+  if (Math.hypot(rv.r[0], rv.r[1], rv.r[2]) - RE > ATM_TOP && !m.fl.length) keplerStep(rv.r, rv.v, dt);   // no engine burning: exact conic
   else { const rm = Math.hypot(rv.r[0], rv.r[1], rv.r[2]), g = -MU / (rm * rm * rm) * dt * dt / 2; for (let i = 0; i < 3; i++) rv.r[i] += rv.v[i] * dt + g * rv.r[i]; }
   return out.set(rv.r[0], rv.r[1], rv.r[2]);
 }
@@ -1630,14 +1675,14 @@ function remoteVessel(fdt) {   // dead-reckon the other vessel to our clock; ble
   const rv = NET.rv, m = NET.vs; if (!rv) return;
   rv.root.visible = NET.live && !!m && m.vs !== 'destroyed'; if (!rv.root.visible) return;
   rvPredict(m, RV_POS);
-  if (rv.last !== m) { if (rv.last) rv.err.add(rvPredict(rv.last, RV_OLD)).sub(RV_POS); rv.last = m; if (rv.err.length() > 500) rv.err.set(0, 0, 0); }
+  if (rv.last !== m) { if (rv.last) rv.err.add(rvPredict(rv.last, RV_OLD)).sub(RV_POS); rv.last = m; if (!(rv.err.length() <= 500)) rv.err.set(0, 0, 0); }   // NaN-safe
   rv.err.multiplyScalar(Math.exp(-fdt / 0.3));
   if (m.att) rv.root.quaternion.copy(earthQ).multiply(_q.fromArray(m.vq)); else rv.root.quaternion.fromArray(m.vq);
   rv.root.position.copy(RV_POS).add(rv.err).sub(origin);
   if (finite(m.c)) rv.inner.position.fromArray(m.c).negate();
   for (const k in rv.groups) rv.groups[k].visible = k >= 31 || !!(m.gm & (1 << k));
   let nf = 0; const alt = RV_POS.length() - RE;
-  if (Array.isArray(m.fl) && rv.cc) for (const i of m.fl.slice(0, 64)) { const e = rv.cc.parts[i]; if (e?.eng) flameSet(flameAt(rv, nf++), e, +m.th || 0, alt); }
+  if (rv.cc) for (let j = 0, n = Math.min(m.fl.length, 64); j < n; j++) { const e = rv.cc.parts[m.fl[j]]; if (e?.eng) flameSet(flameAt(rv, nf++), e, e.eng.solid ? 1 : Math.max(clamp(+m.th || 0, 0, 1), e.eng.minThr), alt); }
   for (let i = nf; i < rv.flames.length; i++) rv.flames[i].visible = false;
 }
 // ---- player character: "Cooper" by Julien Hondaa (CC BY-SA 4.0), grey-boxed and rigged by tools/make_avatar.py.
@@ -1789,28 +1834,27 @@ avatarLoad().catch(e => console.warn('avatar not loaded:', e.message));   // the
 
 // =============================================================== VR input (Quest-style controllers)
 const XR = { src: [null, null], prev: {}, hud: null, ctx: null, tex: null, rays: [], rightRay: null, leftGrip: null };
-renderer.xr.addEventListener('sessionstart', () => { const s = renderer.xr.getSession(); s.addEventListener('inputsourceschange', xrSources); xrSources(); });
-renderer.xr.addEventListener('sessionend', () => { rig.position.set(0, 0, 0); rig.quaternion.identity(); WALK.x = WALK.z = 0; });
+renderer.xr.addEventListener('sessionend', () => { XR.prev = {}; rig.position.set(0, 0, 0); rig.quaternion.identity(); WALK.x = WALK.z = 0; });
 const RAY_GEO = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), new THREE.Vector3(0, 0, -1)]);
 for (let i = 0; i < 2; i++) {
   const c = renderer.xr.getController(i), ray = new THREE.Line(RAY_GEO, new THREE.LineBasicMaterial({ color: 0xd0d0d0 }));
   ray.scale.z = 40; ray.visible = false; c.add(ray); XR.rays.push(ray); rig.add(renderer.xr.getControllerGrip(i), c);
+  c.addEventListener('connected', e => { XR.src[i] = e.data; xrHands(); });   // three.js slot i -> its own input source
+  c.addEventListener('disconnected', () => { XR.src[i] = null; xrHands(); });
 }
-function xrSources() {
-  const s = renderer.xr.getSession(); XR.src = [null, null]; XR.rightRay = XR.leftGrip = null;
-  if (s) [...s.inputSources].slice(0, 2).forEach((src, i) => {
-    XR.src[i] = src;
-    if (src.handedness === 'left') XR.leftGrip = renderer.xr.getControllerGrip(i); else XR.rightRay = renderer.xr.getController(i);
-  });
+function xrHands() {
+  XR.rightRay = XR.leftGrip = null;
+  XR.src.forEach((s, i) => { if (s) { if (s.handedness === 'left') XR.leftGrip = renderer.xr.getControllerGrip(i); else XR.rightRay = renderer.xr.getController(i); } });
 }
+const xax = (g, i) => { const v = g?.axes[i] ?? 0; return Math.abs(v) > 0.15 ? v : 0; };
+const xbt = (g, i) => !!g?.buttons[i]?.pressed;
 const xedge = (k, v) => { const w = XR.prev[k]; XR.prev[k] = v; return v && !w; };
 function xrInput(dt) {
   WALK.x = WALK.z = WALK.up = 0; WALK.run = false;
   if (!renderer.xr.isPresenting) return;
   let L = null, Rg = null;
   for (const src of XR.src) if (src?.gamepad) { if (src.handedness === 'left') L = src.gamepad; else Rg = src.gamepad; }
-  const ax = (g, i) => { const v = g?.axes[i] ?? 0; return Math.abs(v) > 0.15 ? v : 0; };
-  const bt = (g, i) => !!g?.buttons[i]?.pressed;
+  const ax = xax, bt = xbt;
   const lx = ax(L, 2), ly = ax(L, 3), rx = ax(Rg, 2), ry = ax(Rg, 3);
   if (xedge('lsc', bt(L, 3))) warpIdx = Math.min(WARPS.length - 1, warpIdx + 1);
   if (xedge('rsc', bt(Rg, 3))) warpIdx = Math.max(0, warpIdx - 1);
@@ -1838,6 +1882,7 @@ function xrInput(dt) {
     if (xedge('Y', bt(L, 5))) { XR.tp = (XR.tp || 0) % 6 + 1; travel(XR.tp); }
     return;
   }
+  XR.prev.rt = bt(Rg, 0); XR.prev.snap = Math.abs(rx) > 0.7;   // a trigger held while boarding must not count as a press later
   const orbit = bt(Rg, 1), zoom = bt(L, 1);
   if (xedge('map', orbit && zoom)) mapToggle();
   IN.pitch = IN.pitch || ly; IN.yaw = IN.yaw || lx;
@@ -1926,14 +1971,14 @@ const storeGet = k => { try { return JSON.parse(localStorage.getItem(k)) || null
 const storeSet = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch { note('Could not save (storage full or blocked)'); } };
 function craftValid(c) {   // also guards craft data from the other player
   return !!c && typeof c.name === 'string' && Array.isArray(c.parts) && c.parts.length > 0 && c.parts.length <= 400 &&
-    c.parts.every((p, i) => p && T[p.t] && finite([p.x, p.y, p.z, p.ry ?? 0]) && Number.isInteger(p.p) && p.p >= -1 && p.p < c.parts.length && p.p !== i);
+    c.parts.every((p, i) => p && Object.hasOwn(T, p.t) && finite([p.x, p.y, p.z, p.ry ?? 0]) && Number.isInteger(p.p) && p.p >= -1 && p.p < c.parts.length && p.p !== i);
 }
 
 // =============================================================== hangar editor (walk-in, 1:1; PC mouse and VR controller share one panel)
 const MLP_TOP = 7.9;
 const ED = { craft: null, size: 2.5, sym: 1, tab: 1, sel: '', hover: -1, place: [], cam: { x: 0, y: 25, z: 60, yaw: 0, pitch: -0.15 }, preset: 0, slot: 0,
   group: new THREE.Group(), meshes: [], ghost: new THREE.Group(), marks: new THREE.Group(), ray: new THREE.Raycaster(), ndc: new THREE.Vector2(), stats: null,
-  drag: null, rmb: false, symId: 1000, panel: null, overPanel: false, ghostKey: "", placeOk: false };
+  drag: null, rmb: false, panel: null, overPanel: false, ghostKey: "", placeOk: false };
 const GHOST_MAT = new THREE.MeshBasicMaterial({ color: 0xd0d0d0, transparent: true, opacity: 0.4, depthWrite: false });
 const GHOST_BAD = new THREE.MeshBasicMaterial({ color: 0x404040, transparent: true, opacity: 0.4, depthWrite: false });
 function edInit() {
@@ -1957,6 +2002,7 @@ function edExit() {
 function edChanged() { storeSet(STORE.cur, ED.craft); edRebuild(); }
 function disposeGroup(g) { for (const c of [...g.children]) { g.remove(c); c.traverse(o => o.geometry?.dispose()); } }
 function edRebuild() {   // meshes per part (for picking), stats, CoM / CoT / CoP markers, panel
+  ED.nodes = null;   // open nodes are recomputed on the next pointer pass, once per change
   for (const m of ED.meshes) { ED.group.remove(m); m.traverse(o => o.geometry?.dispose()); }
   if (!ED.craft.parts.length) { ED.meshes = []; ED.ymin = 0; ED.group.position.set(C.VX, MLP_TOP, 0); ED.marks.children.forEach(m => m.position.set(0, -50, 0));
     ED.stats = { m: 0, n: 0, crew: 0, cc: { parts: [], chunks: [], nStages: 0 }, vac: [], sl: [] }; return edPanelDraw(); }
@@ -2029,6 +2075,11 @@ function edFits(list) {   // no overlap between stack-type bodies; keep clear of
       if (Math.min(a1, b1) - Math.max(a0, b0) > 0.02 && Math.hypot(a.x - b.x, a.z - b.z) < ra + tb.d / 2 - 0.02) return false;
     }
   }
+  for (let i = 0; i < list.length; i++) for (let j = i + 1; j < list.length; j++) {   // symmetry copies against each other
+    const a = list[i], b = list[j]; if (!body(a) || !body(b)) continue;
+    const [a0, a1] = partSpan(a), [b0, b1] = partSpan(b);
+    if (Math.min(a1, b1) - Math.max(a0, b0) > 0.02 && Math.hypot(a.x - b.x, a.z - b.z) < (T[a.t].d + T[b.t].d) / 2 - 0.02) return false;
+  }
   return true;
 }
 function edPointer() {   // ray from the mouse (PC) or the right controller (VR) -> panel hover or placement ghost
@@ -2044,10 +2095,10 @@ function edPointer() {   // ray from the mouse (PC) or the right controller (VR)
   if (!ED.sel) return edGhost(null);
   let pl = null;
   if (!ED.craft.parts.length) pl = { t: ED.sel, x: 0, y: 0, z: 0, ry: 0, p: -1, n: '' };
-  else if (T[ED.sel].radial) { if (hits.length) pl = edSurfacePlacement(ED.hover, ED.group.worldToLocal(hits[0].point.clone()), ED.sel); }
+  else if (T[ED.sel].radial) { if (hits.length) pl = edSurfacePlacement(ED.hover, ED.group.worldToLocal(hits[0].point), ED.sel); }
   else {   // nearest open node to the ray, within a screen-ish tolerance
     let best = null, bd = Infinity; const o = ED.ray.ray.origin;
-    for (const nd of edNodes()) { const w = ED.group.localToWorld(nd.v.clone()), d = ED.ray.ray.distanceToPoint(w), tol = 0.8 + 0.035 * w.distanceTo(o); if (d < tol && d < bd) { const q = edPlacementAt(nd, ED.sel); if (q) { bd = d; best = q; } } }
+    for (const nd of (ED.nodes ??= edNodes())) { const w = ED.group.localToWorld(_a.copy(nd.v)), d = ED.ray.ray.distanceToPoint(w), tol = 0.8 + 0.035 * w.distanceTo(o); if (d < tol && d < bd) { const q = edPlacementAt(nd, ED.sel); if (q) { bd = d; best = q; } } }
     pl = best;
   }
   edGhost(pl);
@@ -2061,10 +2112,12 @@ function edGhost(pl) {   // translucent preview of the part and its symmetry cop
 }
 function edClick() {   // place the ghost (with its symmetry copies)
   if (!ED.place.length || !ED.placeOk) return;
-  const sym = ED.place.length > 1 ? ED.symId++ : 0, P = ED.craft.parts;
+  const P = ED.craft.parts; let sym = 0, stNew = 0;   // ids from the craft itself: unique after a reload; one stage for all symmetry copies
+  for (const o of P) { sym = Math.max(sym, o.sym || 0); if (Number.isFinite(o.st)) stNew = Math.max(stNew, o.st + 1); }
+  sym = ED.place.length > 1 ? sym + 1 : 0;
   for (const q of ED.place) {
     if (sym) q.sym = sym;
-    if (ED.craft.manual && (T[q.t].eng || T[q.t].act)) q.st = Math.max(-1, ...P.map(o => Number.isFinite(o.st) ? o.st : -1)) + 1;
+    if (ED.craft.manual && (T[q.t].eng || T[q.t].act)) q.st = stNew;
     P.push(q);
   }
   ED.ghostKey = '#'; edChanged();
@@ -2189,13 +2242,21 @@ function edFly(dt) {   // free camera inside the assembly building
 let accT = 0, assistT = 0, warpNote = '';
 function warpCap() {   // highest warp this player's situation allows, and why
   const st = vessel.status, r = vessel.r, alt = Math.hypot(r[0], r[1], r[2]) - RE;
-  const thrusting = vessel.thrust > 0 || vessel.releaseT > 0;
+  let burning = false;   // on rails engines() is not run, so check what would burn now
+  for (const e of vessel.parts) if (e.eng && e.lit && vessel.pool[e.g + ':' + e.eng.fuel] > 0 && (e.eng.solid || vessel.throttle > 0)) { burning = true; break; }
+  const thrusting = vessel.thrust > 0 || vessel.releaseT > 0 || burning;
   if (mode !== 'flight') return [PHYS_WARP_MAX, mode === 'foot' ? 'on foot' : 'in the hangar'];
   if (st === 'flight' && thrusting) return [PHYS_WARP_MAX, 'thrusting'];
   if (st === 'flight' && alt < ATM_TOP) return [PHYS_WARP_MAX, 'in atmosphere'];
   if (st === 'pad' && thrusting) return [PHYS_WARP_MAX, 'engines lit'];
+  if (st === 'flight' && NODE.on && NODE.dvE.lengthSq() > 0.09) {   // slow down toward the node stop (in multiplayer the host must hear it early)
+    const left = NODE.t - burnTime(nodeLeft(_a).length()) / 2 - 30 - simT;
+    if (left > 0) { let w = 1; for (const x of WARPS) if (x <= left / 2) w = x; if (w < WARPS[WARPS.length - 1]) return [w, 'node ahead']; }
+  }
   return [WARPS[WARPS.length - 1], ''];
 }
+const RAIL = { r: new Float64Array(3), v: new Float64Array(3) };
+function railInAir(dt) { RAIL.r.set(vessel.r); RAIL.v.set(vessel.v); keplerStep(RAIL.r, RAIL.v, dt); return Math.hypot(RAIL.r[0], RAIL.r[1], RAIL.r[2]) - RE < ATM_TOP; }
 function simulate(fdt) {
   const want = WARPS[warpIdx], [cap, why] = warpCap();
   let warp = Math.min(want, cap); warpNote = warp < want ? why : '';
@@ -2217,6 +2278,9 @@ function simulate(fdt) {
     if (NODE.on) {   // stop 30 s before the burn should start (half the burn before the node)
       const tStop = NODE.t - burnTime(nodeLeft(_a).length()) / 2 - 30;
       if (simT < tStop && simT + sdt >= tStop) { sdt = tStop - simT; warpIdx = 0; note('Warp stopped — node burn in 30 s'); }
+    }
+    if (Math.hypot(r[0], r[1], r[2]) - RE >= ATM_TOP && railInAir(sdt)) {   // never jump through the atmosphere in one step: stop at its edge
+      let lo = 0, hi = sdt; for (let k = 0; k < 30; k++) { const m = (lo + hi) / 2; if (railInAir(m)) hi = m; else lo = m; } sdt = hi;
     }
     keplerStep(r, vessel.v, sdt); vessel.w.set(0, 0, 0); simT += sdt; updateEarth();
     vessel.thrust = 0; vessel.gNow = 0; vessel.q_dyn = 0;
@@ -2276,7 +2340,7 @@ function place() {
   vessel.inner.position.copy(vessel.com).negate();
   const vAlt = Math.hypot(vessel.r[0], vessel.r[1], vessel.r[2]) - RE, live = vessel.status !== 'destroyed';
   let nf = 0;
-  if (live && vessel.thrust > 0) for (const e of vessel.parts) if (e.on) flameSet(flameAt(vessel, nf++), e, e.eng.solid ? 1 : vessel.throttle, vAlt);
+  if (live && vessel.thrust > 0) for (const e of vessel.parts) if (e.on) flameSet(flameAt(vessel, nf++), e, e.eng.solid ? 1 : Math.max(vessel.throttle, e.eng.minThr), vAlt);
   for (let i = nf; i < vessel.flames.length; i++) vessel.flames[i].visible = false;
   for (const ch of vessel.chutes) {   // canopy over the chute on its riser, sized by the filled area (Cd 0.8)
     const open = live && ch.state === 'open'; if (!open && !ch.canopy) continue;

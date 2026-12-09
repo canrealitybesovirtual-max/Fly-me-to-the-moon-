@@ -158,3 +158,13 @@ Planned (each later pass must add its part):
 - Quicksave F5 / quickload F9 (`fmttm.quicksave.v1`): craft, attached chunks, part states, vessel state; refused in multiplayer.
 - Staging guard: a stage that drops the only command part needs a second press.
 - Tested headless: Falcon 206 × 194 km; +100 m/s node at Ap → 546.5 × 206.0 km as planned; quickload 0 m error; deorbit + capsule entry shield 1572 K, 6.9 G, drogue ~12 km, main ~2.6 km; editor, phone, multiplayer and file:// regressions pass, no page errors.
+
+### Code review pass (done)
+- Full review (physics, input / map / save, multiplayer / editor / render); 30+ fixes, all tested headless:
+  - Physics: the body stays put when the CoM moves (staging jump was 7 m, now 3 mm; propellant drain drift gone); fairings split into two clamshell halves pushed sideways; solar output uses the cell face normal; ground contact up to 9 km (high terrain); throttle up at on-rails warp drops to physics; a rails step stops at the atmosphere edge.
+  - Nodes: radial sign fixed; editing a node during its burn adds only the change; periapsis time within one orbit (hyperbolic too); new 0 m/s node no longer retires at once; warp slows toward the node stop through warpCap (reaches the host in multiplayer).
+  - Revert / leave clear node, map, debris and the staging confirm; leave after a crash or splashdown recovers to the pad (VR had no way out); quickload validates the whole save before applying and keeps the ascent assist.
+  - Input: no game keys while typing in a text box; keys released on blur / hidden tab; held touch buttons released when the pad is rebuilt; VR hands bound by the controllers' connected events; trigger held while boarding no longer swallows the next press.
+  - Multiplayer: a third player cannot steal the host's fast channel; 10 s timeout closes the link and pings run from a timer; packets fully validated (lengths, warp steps, device); joiner can join again and keeps its orbit through the clock jump; remote prediction and flames from engines actually burning.
+  - Editor: symmetry ids and manual stage numbers from the craft (one stage per symmetric set, unique after reload); symmetry copies checked against each other for overlap; open nodes cached per change.
+  - Allocation-free hot paths (walk, chutes, ground contact, LOD hole check, aero torque, burn time, VR input).
