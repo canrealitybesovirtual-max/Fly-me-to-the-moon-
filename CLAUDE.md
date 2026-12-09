@@ -108,7 +108,7 @@ Fixed in pass 2:
 - Staging confusion → auto staging by stack depth (engines deepest first, decoupler fires with the next ignition, separators / fairings after, chutes last); drag chips for manual; HUD lists what the next stage does; Δv / TWR / burn time per burn from a staged burn-out simulation.
 
 Planned (each later pass must add its part):
-- Pass 4 left: EVA (airlock / hatch exit in orbit, jetpack, re-entry), creative toggles, VR comfort (fixed horizon option, vignette) for long seated ascents.
+- Pass 4 left: creative toggles, VR comfort (fixed horizon option, vignette) for long seated ascents.
 
 ## Pass log
 ### Pass 1 (done; in-game check needed)
@@ -209,3 +209,9 @@ Planned (each later pass must add its part):
 - Boarding straps you into the roomiest crewed cabin (`CAB`); Tab cabin / outside; B unstrap / strap in (near a seat). Unstrapped: no flight controls; the player lives in the cabin frame (stationary proxy), felt gravity = minus the proper acceleration `vessel.aP` (1 g on the ground, thrust presses you to the floor, free fall floats you; handrails 0.8 m/s at 1 m/s²). Walls stop motion axis by axis. A dropped cabin moves you to the next one, else outside.
 - VR: rig on the cabin floor under the eye (seated 1.2 m, standing 1.62 m), facing the seat's way. Touch: View, Seat.
 - Tested headless: capsule seat + console screenshot, pod window, unstrapped stand-up 1.30 -> 2.02 m eye and walk, float push in free fall; regressions pass.
+
+### Pass 4, step 2: EVA (done; in-game check needed)
+- F unstrapped, in free fall above `ATM_TOP`, engines off: out through the hab airlock (must stand in it, x >= 1.3) or the capsule / pod hatch (`HATCH`, part frame). Push-off 0.2 m/s outward, facing the hatch.
+- `EVA` body: own exact conic (`keplerStep`) plus MMU-class jets (15 N per axis, 11.8 kg N2, Isp 65 s, dry 298.2 kg suit + crew + unit: ~24.7 m/s). WASD / Space / C jets (body frame), mouse turns, Q/E roll; jets cap warp. Gas only by the rocket equation; nothing pulls you back.
+- F within 2 m of the hatch: back in unstrapped (airlock / cabin floor / pod seat). Tab helmet / 4 m behind (suit mesh only in the behind view). Touch set 'eva'. No net message (EVA body local), NET_PROTO unchanged. Quicksave refused outside.
+- Tested headless (eva.cjs): strapped F refused, drift 0.2 m/s holds, 3 s back jet = +0.145 m/s and 0.071 kg exactly as predicted, F at 4 m refused, F at 1 m returns, strap in; helmet horizon screenshot.

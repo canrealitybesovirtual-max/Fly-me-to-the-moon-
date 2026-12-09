@@ -52,6 +52,9 @@ FLIGHT
   Boarding straps you into the cabin (pod, capsule or hab): the console shows the flight numbers · Tab cabin / outside view
   B unstrap / strap in (near a seat): unstrapped you walk under thrust or on the ground, float along handrails in free fall
     (WASD, Space / C up / down) and have no flight controls; the hab has an airlock room behind its door
+  F unstrapped in orbit (above the air, engines off): EVA through the hab's airlock (go into it first) or the capsule / pod hatch
+    MMU-class jets: W/S ahead / back, A/D sideways, Space/C up / down (15 N, 11.8 kg nitrogen ≈ 25 m/s), mouse turns, Q/E roll,
+    Tab helmet / behind view, F back in within 2 m of the hatch; mind the gas: nothing brings you back but the jets
   Space stage (first press ignites, clamps release after 2.5 s if TWR > 1)
   Shift / C throttle up / down · Z full · X cut
   W/S pitch · A/D yaw · Q/E roll · T SAS on/off · 1 hold · 2 prograde · 3 retrograde
@@ -725,6 +728,9 @@ function compileCraft(craft) {
 const vessel = { root: new THREE.Group(), inner: new THREE.Group(), r: new Float64Array(3), v: new Float64Array(3),
   q: new THREE.Quaternion(), qE: new THREE.Quaternion(), w: new THREE.Vector3(), ecef: new THREE.Vector3(), com: new THREE.Vector3(), tqExt: new THREE.Vector3(), cop: new THREE.Vector3(), aP: new THREE.Vector3(), flames: [], canopies: [] };   // aP: proper acceleration (ECI)
 vessel.root.add(vessel.inner); scene.add(vessel.root);
+// EVA body: astronaut + suit + MMU-class backpack (15 N per axis, cold nitrogen Isp 65 s, 11.8 kg: ~25 m/s), on its own conic
+const EVA = { on: false, r: new Float64Array(3), v: new Float64Array(3), q: new THREE.Quaternion(), gas: 0, jet: new THREE.Vector3(), third: false, mesh: null };
+const EVA_DRY = 298.2, EVA_GAS = 11.8, EVA_F = 15, EVA_ISP = 65;
 const FLAME_GEO = new THREE.ConeGeometry(1, 1, 16, 1, true).translate(0, -0.5, 0);
 const FLAME_MAT = new THREE.MeshBasicMaterial({ color: 0xe6e6e6, transparent: true, opacity: 0.55, depthWrite: false });
 const CANOPY_GEO = new THREE.SphereGeometry(1, 16, 8, 0, Math.PI * 2, 0, Math.PI / 2);
@@ -736,7 +742,7 @@ function flameSet(f, e, thr, alt) {   // plume per engine: bell-sized, longer an
 let LAUNCH_CRAFT = null;   // the craft rolled out to your pad (from the hangar)
 
 function resetVessel() {
-  careerRecover();
+  careerRecover(); EVA.on = false;
   for (const k in vessel.groups || {}) { vessel.inner.remove(vessel.groups[k]); vessel.groups[k].traverse(o => o.geometry?.dispose()); }
   for (const f of vessel.flames) f.visible = false;
   for (const c of vessel.canopies) vessel.inner.remove(c); vessel.canopies.length = 0;
@@ -1666,6 +1672,7 @@ addEventListener('mousemove', e => {
   if (document.pointerLockElement !== renderer.domElement) return;
   if (mode === 'foot') { P.yaw -= e.movementX * 0.0022; P.pitch = clamp(P.pitch - e.movementY * 0.0022, -1.5, 1.5); }
   else if (MAP.on) { MAP.yaw -= e.movementX * 0.004; MAP.pitch = clamp(MAP.pitch + e.movementY * 0.004, -1.5, 1.5); }
+  else if (EVA.on) evaTurn(e.movementX * 0.0022, e.movementY * 0.0022);
   else if (CAB.on && !WATCH.on) { CAB.yaw -= e.movementX * 0.0022; CAB.pitch = clamp(CAB.pitch - e.movementY * 0.0022, -1.5, 1.5); }
   else { camYaw -= e.movementX * 0.004; camPitch = clamp(camPitch + e.movementY * 0.004, -1.5, 1.5); }
 });
@@ -1728,6 +1735,60 @@ function screenDraw() {   // the cockpit display: the flight HUD on the console 
   for (let i = 0; i < L.length && i < 40; i++) x.fillText(L[i], i < 20 ? 14 : 524, 30 + (i % 20) * 24);
   MAT.screen.map.needsUpdate = true;
 }
+// ---- EVA: out through the hab's airlock, or the capsule / pod hatch (the whole cabin is let down to vacuum), only in free
+// fall above the air. The body flies its own conic (exact Kepler) plus the jets; the mouse turns it (the unit's attitude
+// thrusters, gas use neglected). F within 2 m of the hatch: back in.
+const HATCH = { pod1: [0.9, 1.0, 0], cap3: [2.0, 1.6, 0], hab: [2.9, 1.6, 0] };   // just outside each hatch, part frame
+function hatchECI(out) {
+  instMatrix(CAB.part, _cm); _cg.fromArray(HATCH[CAB.part.tp.kind]).applyMatrix4(_cm).sub(vessel.com).applyQuaternion(vessel.q);
+  return out.set(vessel.r[0] + _cg.x, vessel.r[1] + _cg.y, vessel.r[2] + _cg.z);
+}
+function evaMesh() {   // grey-box suit: torso, helmet, legs, backpack (the eye sits in the helmet)
+  const g = new THREE.Group(), m = MAT.crew;
+  g.add(new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.7, 0.35).translate(0, -0.5, 0.05), m), new THREE.Mesh(new THREE.SphereGeometry(0.17, 16, 12).translate(0, 0, 0.04), MAT.inter),
+    new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.85, 0.22).translate(-0.14, -1.28, 0.05), m), new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.85, 0.22).translate(0.14, -1.28, 0.05), m),
+    new THREE.Mesh(new THREE.BoxGeometry(0.8, 1.0, 0.3).translate(0, -0.45, 0.4), MAT.struct));
+  scene.add(g); return g;
+}
+function evaStart() {
+  const r = vessel.r, k = CAB.part.tp.kind;
+  if (vessel.status !== 'flight' || Math.hypot(r[0], r[1], r[2]) - RE < ATM_TOP) return note('EVA only in free fall above the atmosphere');
+  if (vessel.thrust > 0) return note('Not while the engines burn');
+  if (k === 'hab' && CAB.p.x < 1.3) return note('Go through the door into the airlock first');
+  hatchECI(_a); EVA.r[0] = _a.x; EVA.r[1] = _a.y; EVA.r[2] = _a.z;
+  const qc = cabEye(_c), out = _b.fromArray(HATCH[k]).setY(0).normalize();   // hatch outward, part frame
+  EVA.q.copy(qc).multiply(_q.setFromAxisAngle(Y_AXIS, Math.atan2(out.x, out.z)));   // facing back at the hatch (body -Z points inward)
+  out.applyQuaternion(qc); for (let i = 0; i < 3; i++) EVA.v[i] = vessel.v[i] + 0.2 * out.getComponent(i);   // push off at 0.2 m/s
+  EVA.gas = EVA_GAS; EVA.jet.set(0, 0, 0); EVA.on = true; EVA.third = false; CAB.seated = false;
+  note(k === 'hab' ? 'Airlock down to vacuum — outside. WASD / Space / C jets, mouse turns, Q/E roll, F back in at the hatch' : 'Cabin down to vacuum, hatch open — outside. WASD / Space / C jets, mouse turns, F back in at the hatch');
+}
+function evaEnd() {
+  hatchECI(_a); const d = Math.hypot(_a.x - EVA.r[0], _a.y - EVA.r[1], _a.z - EVA.r[2]);
+  if (d > 2) return note(`The hatch is ${d < 100 ? d.toFixed(1) + ' m' : fmtD(d)} away (within 2 m to get in)`);
+  EVA.on = false; CAB.on = true; CAB.seated = false; CAB.v.set(0, 0, 0);
+  const k = CAB.part.tp.kind; if (k === 'pod1') cabSeat(0); else CAB.p.set(k === 'hab' ? 1.75 : 1.0, 2.0, 0);
+  note(k === 'hab' ? 'In the airlock, repressurised' : 'Hatch closed, cabin repressurised');
+}
+function evaInput(dt) {   // jets from the keys / stick (body frame: -Z ahead), Q/E roll
+  EVA.jet.set((keys.has('KeyD') ? 1 : 0) - (keys.has('KeyA') ? 1 : 0) + TOUCH.x, (keys.has('Space') ? 1 : 0) - (keys.has('KeyC') ? 1 : 0), (keys.has('KeyS') ? 1 : 0) - (keys.has('KeyW') ? 1 : 0) + TOUCH.z);
+  if (EVA.jet.lengthSq() > 1) EVA.jet.normalize();
+  if (EVA.gas <= 0) EVA.jet.set(0, 0, 0);
+  const roll = (keys.has('KeyQ') ? 1 : 0) - (keys.has('KeyE') ? 1 : 0); if (roll) EVA.q.multiply(_q.setFromAxisAngle(_a.set(0, 0, 1), roll * 0.6 * dt));
+}
+function evaTurn(dx, dy) { EVA.q.multiply(_q.setFromAxisAngle(Y_AXIS, -dx)).multiply(_q.setFromAxisAngle(_a.set(1, 0, 0), -dy)).normalize(); }
+function evaTick(dt) {   // jets (impulse over the step), then the exact conic
+  if (EVA.jet.lengthSq() > 0 && EVA.gas > 0) {
+    const a = EVA_F / (EVA_DRY + EVA.gas) * dt; _a.copy(EVA.jet).applyQuaternion(EVA.q);
+    for (let i = 0; i < 3; i++) EVA.v[i] += _a.getComponent(i) * a;
+    EVA.gas = Math.max(0, EVA.gas - EVA_F * EVA.jet.length() / (EVA_ISP * G0) * dt);
+  }
+  keplerStep(EVA.r, EVA.v, dt);
+}
+function evaLine() {
+  hatchECI(_a); const d = Math.hypot(_a.x - EVA.r[0], _a.y - EVA.r[1], _a.z - EVA.r[2]), rel = Math.hypot(EVA.v[0] - vessel.v[0], EVA.v[1] - vessel.v[1], EVA.v[2] - vessel.v[2]);
+  const dv = EVA_ISP * G0 * Math.log((EVA_DRY + EVA.gas) / EVA_DRY);
+  return `\nEVA gas ${EVA.gas.toFixed(1)} kg (Δv ${dv.toFixed(1)} m/s) · hatch ${d < 100 ? d.toFixed(1) + ' m' : fmtD(d)} · relative ${rel.toFixed(2)} m/s${d < 2 ? ' · F: back in' : ''} · Tab view`;
+}
 function board() { mode = 'flight'; camYaw = 0.6; camPitch = 0.2; camDist = clamp(1.6 * (vessel.ymax - vessel.ymin), 30, 400); note(cabEnter() ? 'Strapped in — Space to ignite, G for ascent assist, Tab outside view' : 'Flight — Space to ignite, G for ascent assist'); }
 function leave() {
   if (vessel.status === 'destroyed' || vessel.status === 'splashed') { resetVessel(); mode = 'foot'; travel(1); return note('Recovered — back at the pad'); }
@@ -1772,8 +1833,17 @@ function keyAction(e) {   // a key press: from the keyboard, or { code, key } fr
     const t = +e.key; if (t >= 1 && t <= 7) travel(t);
     return;
   }
+  if (EVA.on) {   // outside: jets are held keys; F back in, Tab helmet / behind view
+    if (e.code === 'KeyF') evaEnd();
+    if (e.code === 'Tab') EVA.third = !EVA.third;
+    if (e.code === 'KeyM') mapToggle();
+    if (e.code === 'KeyP') boardToggle();
+    if (e.code === 'Backspace') { resetVessel(); if (CAB.on) cabEnter(); note('Reverted to the pad'); }
+    return;
+  }
   if (e.code === 'Tab') cabToggle();
   if (e.code === 'KeyB' && CAB.on) cabBuckle();
+  if (e.code === 'KeyF' && CAB.on && !CAB.seated && vessel.status === 'flight') return evaStart();
   if (CAB.on && !CAB.seated && !['KeyM', 'KeyV', 'KeyF', 'KeyP', 'KeyN', 'F5', 'Backspace'].includes(e.code)) return;   // away from the seat: no flight controls
   if (e.code === 'Space') stage();
   if (e.code === 'KeyZ') vessel.throttle = 1;
@@ -1804,9 +1874,10 @@ const TOUCH = { on: false, x: 0, z: 0, run: false, el: null, stick: null, knob: 
 const TOUCH_BTN = {
   foot: [['Use', 'KeyF'], ['Board', 'KeyB'], ['Missions', 'KeyP'], ['Lift ▲', 'KeyE'], ['Lift ▼', 'KeyQ'], ['Travel', 'travel'], ['Multi', 'KeyN']],
   flight: [['Stage', 'Space'], ['Assist', 'KeyG'], ['Thr +', 'ShiftLeft', 1], ['Thr −', 'KeyC', 1], ['Full', 'KeyZ'], ['Cut', 'KeyX'], ['Roll ◀', 'KeyQ', 1], ['Roll ▶', 'KeyE', 1],
-    ['View', 'Tab'], ['Seat', 'KeyB'], ['SAS', 'KeyT'], ['Prograde', 'Digit2'], ['Retro', 'Digit3'], ['Target', 'Digit5'], ['Kill rel', 'Digit6'], ['RCS', 'KeyR'], ['RCS fwd', 'KeyI', 1], ['RCS back', 'KeyK', 1], ['Warp −', 'Comma'], ['Warp +', 'Period'], ['Map', 'KeyM'], ['Booster', 'KeyV'], ['Save', 'F5'], ['Load', 'F9'], ['Revert', 'Backspace'], ['Exit', 'KeyF']],
+    ['View', 'Tab'], ['Seat', 'KeyB'], ['EVA / Exit', 'KeyF'], ['SAS', 'KeyT'], ['Prograde', 'Digit2'], ['Retro', 'Digit3'], ['Target', 'Digit5'], ['Kill rel', 'Digit6'], ['RCS', 'KeyR'], ['RCS fwd', 'KeyI', 1], ['RCS back', 'KeyK', 1], ['Warp −', 'Comma'], ['Warp +', 'Period'], ['Map', 'KeyM'], ['Booster', 'KeyV'], ['Save', 'F5'], ['Load', 'F9'], ['Revert', 'Backspace']],
   map: [['Flight', 'KeyM'], ['Node', 'KeyY'], ['Pro +', 'KeyU', 1], ['Pro −', 'KeyJ', 1], ['Nrm +', 'KeyI', 1], ['Nrm −', 'KeyK', 1], ['Rad +', 'KeyO', 1], ['Rad −', 'KeyL', 1],
     ['To node', 'Digit4'], ['Stage', 'Space'], ['Thr +', 'ShiftLeft', 1], ['Thr −', 'KeyC', 1], ['Cut', 'KeyX'], ['Warp −', 'Comma'], ['Warp +', 'Period']],
+  eva: [['Back in', 'KeyF'], ['Up', 'Space', 1], ['Down', 'KeyC', 1], ['Roll ◀', 'KeyQ', 1], ['Roll ▶', 'KeyE', 1], ['View', 'Tab'], ['Map', 'KeyM']],
   build: [['Exit', 'KeyF'], ['Remove', 'KeyX'], ['Symmetry', 'KeyZ'], ['Up', 'Space', 1], ['Down', 'KeyC', 1]],
   travel: [['Pad', 'Digit1'], ['Crew arm', 'Digit2'], ['Hangar', 'Digit3'], ['VAB top', 'Digit4'], ['Bunker', 'Digit5'], ['Beach', 'Digit6'], ['LZ-1', 'Digit7']]
 };
@@ -1880,6 +1951,7 @@ renderer.domElement.addEventListener('pointermove', e => {
   if (mode === 'foot') { P.yaw -= dx * 0.005; P.pitch = clamp(P.pitch - dy * 0.005, -1.5, 1.5); }
   else if (mode === 'build') { ED.cam.yaw -= dx * 0.005; ED.cam.pitch = clamp(ED.cam.pitch - dy * 0.005, -1.5, 1.5); }
   else if (MAP.on) { MAP.yaw -= dx * 0.008; MAP.pitch = clamp(MAP.pitch + dy * 0.008, -1.5, 1.5); }
+  else if (EVA.on) evaTurn(dx * 0.005, dy * 0.005);
   else if (CAB.on && !WATCH.on) { CAB.yaw -= dx * 0.005; CAB.pitch = clamp(CAB.pitch - dy * 0.005, -1.5, 1.5); }
   else { camYaw -= dx * 0.008; camPitch = clamp(camPitch + dy * 0.008, -1.5, 1.5); }
 });
@@ -1892,7 +1964,7 @@ function touchEnd(e) {
   }
 }
 renderer.domElement.addEventListener('pointerup', touchEnd); renderer.domElement.addEventListener('pointercancel', touchEnd);
-function touchSet() { return TOUCH.travel && mode === 'foot' ? 'travel' : mode === 'flight' && MAP.on ? 'map' : mode; }
+function touchSet() { return TOUCH.travel && mode === 'foot' ? 'travel' : mode === 'flight' && MAP.on ? 'map' : mode === 'flight' && EVA.on ? 'eva' : mode; }
 function touchUpdate() { if (TOUCH.el && TOUCH.mode !== touchSet()) touchButtons(); }
 function toggleAssist() {
   const r = vessel.r, v = vessel.v, rm = Math.hypot(r[0], r[1], r[2]), vUp = (r[0] * v[0] + r[1] * v[1] + r[2] * v[2]) / rm;
@@ -1904,6 +1976,7 @@ function toggleAssist() {
   }
 }
 function readFlightInput(dt) {
+  if (EVA.on && !MAP.on) { IN.pitch = IN.yaw = IN.roll = IN.tf = IN.tr = IN.tu = 0; evaInput(dt); return; }
   if (CAB.on && !CAB.seated && !MAP.on) { IN.pitch = IN.yaw = IN.roll = IN.tf = IN.tr = IN.tu = 0; cabMove(dt); return; }
   IN.pitch = (keys.has('KeyW') ? -1 : 0) + (keys.has('KeyS') ? 1 : 0) + TOUCH.z;
   IN.yaw = (keys.has('KeyD') ? 1 : 0) + (keys.has('KeyA') ? -1 : 0) + TOUCH.x;
@@ -2023,6 +2096,7 @@ function mapUpdate() {   // every frame in map view: lines at 10 Hz, markers siz
 const QS_KEY = 'fmttm.quicksave.v1';
 function quicksave() {
   if (mode !== 'flight' || vessel.status === 'destroyed') return note('Quicksave works in flight');
+  if (EVA.on) return note('Back inside to save');
   const all = vessel.craft.parts, on = new Set(vessel.parts.map(p => p.g));
   const S = { ver: 1, simT, craft: LAUNCH_CRAFT, myPad, gs: [...on], stageIdx: vessel.stageIdx, status: vessel.status, r: [...vessel.r], v: [...vessel.v], q: vessel.q.toArray(),
     w: vessel.w.toArray(), ecef: vessel.ecef.toArray(), qE: vessel.qE.toArray(), throttle: vessel.throttle, sas: vessel.sas, sasOn: vessel.sasOn, rcsOn: vessel.rcsOn,
@@ -3056,7 +3130,7 @@ function warpCap() {   // highest warp this player's situation allows, and why
   const thrusting = vessel.thrust > 0 || vessel.releaseT > 0 || burning || (vessel.rcsOn && (IN.tf || IN.tr || IN.tu));
   if (mode !== 'flight') return [PHYS_WARP_MAX, mode === 'foot' ? 'on foot' : 'in the hangar'];
   if (dronesFlying()) return [PHYS_WARP_MAX, 'booster landing'];
-  if (st === 'flight' && thrusting) return [PHYS_WARP_MAX, 'thrusting'];
+  if (st === 'flight' && thrusting || EVA.on && EVA.jet.lengthSq() > 0) return [PHYS_WARP_MAX, 'thrusting'];
   if (st === 'flight' && alt < ATM_TOP) return [PHYS_WARP_MAX, 'in atmosphere'];
   if (st === 'pad' && thrusting) return [PHYS_WARP_MAX, 'engines lit'];
   if (st === 'flight' && vessel.assist?.phase === 'coast') {
@@ -3114,6 +3188,7 @@ function simulate(fdt) {
     if (far || low) { scene.remove(d.root); d.root.traverse(o => o.geometry?.dispose()); debris.splice(i, 1); }
   }
   dronesTick(sdt);
+  if (EVA.on) evaTick(sdt);
   NET.want = want; NET.cap = cap;
   return warp;
 }
@@ -3131,6 +3206,9 @@ function place() {
     _a.set(B ? c.x : P.x, B ? c.y - (xr ? 1.6 : 0) : P.feet + (xr ? 0 : 1.68), B ? c.z : P.z).applyQuaternion(complexQ); camECI.copy(SITE_O).applyQuaternion(earthQ).add(_a);
     _q.setFromEuler(_eul.set(xr ? 0 : B ? c.pitch : P.pitch, B ? c.yaw : P.yaw, 0, 'YXZ'));
     (xr ? rig : camera).quaternion.copy(complexQ).multiply(_q);
+  } else if (mode === 'flight' && EVA.on && !MAP.on) {   // EVA: in the helmet, or 4 m behind
+    camECI.set(EVA.r[0], EVA.r[1], EVA.r[2]); if (EVA.third) camECI.add(_a.set(0, 0.8, 4).applyQuaternion(EVA.q));
+    if (xr) { camECI.addScaledVector(_a.set(0, 1.6, 0).applyQuaternion(EVA.q), -1); rig.quaternion.copy(EVA.q); } else camera.quaternion.copy(EVA.q);
   } else if (inCab) {   // cabin: the eye in the cabin frame; XR: the rig on the floor under it, facing the seat's way
     const q = cabEye(camECI);
     if (xr) { camECI.addScaledVector(_a.set(0, CAB.seated ? 1.2 : 1.62, 0).applyQuaternion(q), -1); (rig).quaternion.copy(q).multiply(_q.setFromAxisAngle(Y_AXIS, CABIN[CAB.part.tp.kind].seats[CAB.seat][3])); }
@@ -3148,11 +3226,11 @@ function place() {
   if (camECI.distanceTo(origin) > 2000) origin.copy(camECI);
   if (xr) {
     rig.position.copy(camECI).sub(origin);
-    if (mode === 'flight' && !inCab) { const tr = (watched() || vessel).r; if (MAP.on) _a.copy(origin).negate(); else _a.set(tr[0] - origin.x, tr[1] - origin.y, tr[2] - origin.z); rig.quaternion.setFromRotationMatrix(_m4.lookAt(rig.position, _a, camera.up)); }
+    if (mode === 'flight' && !inCab && !(EVA.on && !MAP.on)) { const tr = (watched() || vessel).r; if (MAP.on) _a.copy(origin).negate(); else _a.set(tr[0] - origin.x, tr[1] - origin.y, tr[2] - origin.z); rig.quaternion.setFromRotationMatrix(_m4.lookAt(rig.position, _a, camera.up)); }
   } else {
     camera.position.copy(camECI).sub(origin);
     if (mode === 'flight' && MAP.on) camera.lookAt(-origin.x, -origin.y, -origin.z);
-    else if (mode === 'flight' && !inCab) { const tr = (watched() || vessel).r; camera.lookAt(tr[0] - origin.x, tr[1] - origin.y, tr[2] - origin.z); }
+    else if (mode === 'flight' && !inCab && !EVA.on) { const tr = (watched() || vessel).r; camera.lookAt(tr[0] - origin.x, tr[1] - origin.y, tr[2] - origin.z); }
   }
   // vessel
   vessel.root.position.set(vessel.r[0] - origin.x, vessel.r[1] - origin.y, vessel.r[2] - origin.z); vessel.root.quaternion.copy(vessel.q);
@@ -3170,6 +3248,7 @@ function place() {
   }
   for (const d of debris) { d.root.position.set(d.r[0] - origin.x, d.r[1] - origin.y, d.r[2] - origin.z); d.root.quaternion.copy(d.q); }
   dronesPlace(); tgtDraw();
+  if (EVA.on || EVA.mesh) { EVA.mesh ??= evaMesh(); EVA.mesh.visible = EVA.on && EVA.third && mode === 'flight'; EVA.mesh.position.set(EVA.r[0] - origin.x, EVA.r[1] - origin.y, EVA.r[2] - origin.z); EVA.mesh.quaternion.copy(EVA.q); }
   mapUpdate();
   // Earth
   farEarth.position.set(-origin.x, -origin.y, -origin.z); farEarth.quaternion.copy(earthQ);
@@ -3245,7 +3324,8 @@ mono ${mono.toFixed(0)} kg  RCS ${vessel.rcsOn ? 'ON' : 'off'}
 power ${(vessel.ec / 3.6e6).toFixed(1)} / ${(vessel.ecMax / 3.6e6).toFixed(1)} kWh${vessel.gen > 0 ? ` +${(vessel.gen / 1000).toFixed(1)} kW` : ''}
 SAS ${vessel.sasOn ? vessel.sas.toUpperCase() : 'off'}${vessel.control ? '' : ' (no command part)'}${A ? `  ASSIST ${A.phase.toUpperCase()}` : ''}${chutes ? '\nchutes ' + chutes : ''}
 next stage ${vessel.stageIdx + 1}/${vessel.craft.nStages}: ${next.join(', ') || '—'}${mp}`;
-  if (CAB.on) { hud2.textContent += `\nCABIN ${CAB.seated ? 'strapped in' : 'moving (no controls)'} · B seat · Tab outside`; screenDraw(); }
+  if (EVA.on) hud2.textContent += evaLine();
+  else if (CAB.on) { hud2.textContent += `\nCABIN ${CAB.seated ? 'strapped in' : 'moving (no controls)'} · B seat · Tab outside${CAB.seated ? '' : ' · F: EVA (in orbit)'}`; screenDraw(); }
   if (renderer.xr.isPresenting) xrHud(hud.textContent + '\n' + hud2.textContent + '\n' + (msgT ? msgEl.textContent : ''));
 }
 
@@ -3286,9 +3366,9 @@ renderer.setAnimationLoop(t => {
   renderer.render(scene, camera);
 });
 
-if (TEST) window.__sim = { CAB, cabEnter, cabToggle, cabBuckle, cabMove, CABIN, TGT, tgtAt, rdvWindow, rdvPark, IN, vessel, C, P, surfaceBelow, droneAhead, ORB, elements, CAR, craftCost, careerSave, FAIL, failLine, MIS, WX, IMP, contracts, missionAccept, windAt, predictImpact, boardToggle, contractWindow, missionCheck, raanOf, stage, board, keys, debris, get simT() { return simT; },
+if (TEST) window.__sim = { EVA, evaStart, evaEnd, evaTick, evaTurn, evaInput, hatchECI, CAB, cabEnter, cabToggle, cabBuckle, cabMove, CABIN, TGT, tgtAt, rdvWindow, rdvPark, IN, vessel, C, P, surfaceBelow, droneAhead, ORB, elements, CAR, craftCost, careerSave, FAIL, failLine, MIS, WX, IMP, contracts, missionAccept, windAt, predictImpact, boardToggle, contractWindow, missionCheck, raanOf, stage, board, keys, debris, get simT() { return simT; },
   assist() { vessel.assist = null; toggleAssist(); },
-  run(sec) { const n = Math.round(sec / DT); for (let i = 0; i < n; i++) { simT += DT; updateEarth(); step(DT); dronesTick(DT); assistT += DT; if (assistT >= 0.1) { assistT = 0; assistUpdate(); } } }, DRONES, WATCH, toggleAssist,
+  run(sec) { const n = Math.round(sec / DT); for (let i = 0; i < n; i++) { simT += DT; updateEarth(); step(DT); dronesTick(DT); if (EVA.on) evaTick(DT); assistT += DT; if (assistT >= 0.1) { assistT = 0; assistUpdate(); } } }, DRONES, WATCH, toggleAssist,
   coast(sec) { keplerStep(vessel.r, vessel.v, sec); simT += sec; updateEarth(); },
   walk(code, sec) { keys.add(code); const n = Math.round(sec * 60); for (let i = 0; i < n; i++) updateFoot(1 / 60); keys.delete(code); },
   liftKey, surfaceBelow, mode: () => mode, ED, PRESETS, compileCraft, dvSim, poolsOf, edEnter, edExit, edLaunch, edPress, edRelease, edDelete, edNodes, edPointer, interact,
