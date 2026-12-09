@@ -7,6 +7,9 @@
 Fly Me to the Moon is a first-person rocket engineering and spaceflight sandbox for PC and VR where you build a ship from the hangar floor up, inspect it at 1:1 scale, climb inside the hatch, and launch into a living, procedurally generated solar system governed by realistic orbital physics. Whether you aim for the Moon, slingshot past it toward distant planets and deep space, or navigate fiery Earth re-entries, it balances tactile aerospace realism and walkable zero-G ship interiors with an instant creative mode so you can either engineer serious interplanetary missions or strap together an absurd contraption just to see how far it goes.
 Game bible (shared doc): https://claude.ai/artifact/UwCz7M7ctDbXDHkKhfQNKF
 
+## Cozy rule (user)
+- Cozy over complication. Don't over-complicate anything: comfy controls, good window views, easy UI. Realism stays, but the player sees the few numbers that matter and one suggestion at a time; everything else is one key away.
+
 ## Multiplayer rules (PC, VR and phone cross-play, must stay compatible)
 - One protocol for every device (`NET_PROTO`; bump it on ANY message or physics-constant change; a mismatch refuses the link with "both reload").
 - Device-independent data only: people in the site-local frame (head pose; VR adds hand poses, PC hands are drawn at the sides), vessels in ECI (Earth-fixed when attached), craft as a parts list. Never send screen, input or device-specific values.
@@ -108,7 +111,7 @@ Fixed in pass 2:
 - Staging confusion → auto staging by stack depth (engines deepest first, decoupler fires with the next ignition, separators / fairings after, chutes last); drag chips for manual; HUD lists what the next stage does; Δv / TWR / burn time per burn from a staged burn-out simulation.
 
 Planned (each later pass must add its part):
-- Pass 4 done. Art pass (approved): 1 Earth + atmosphere (done), 2 launch complex + part materials (done), 3 engine plumes / re-entry plasma / smoke (done), 4 clouds (done). Moon pass: M1 ephemerides, n-body flight, map, landing (done); M2 craters, shadows, 1/6 g walking, Moon landing assist (done); M3 lunar contracts, free return, 11 km/s re-entry (done). Art step 5: scanned Apollo CM + cozy cabins (done).
+- Pass 4 done. Art pass (approved): 1 Earth + atmosphere (done), 2 launch complex + part materials (done), 3 engine plumes / re-entry plasma / smoke (done), 4 clouds (done). Moon pass: M1 ephemerides, n-body flight, map, landing (done); M2 craters, shadows, 1/6 g walking, Moon landing assist (done); M3 lunar contracts, free return, 11 km/s re-entry (done). Art step 5: scanned Apollo CM + cozy cabins (done). Cozy step: windows, simple HUD (done). Art step 6: detail textures + tower lights (done).
 
 ## Pass log
 ### Pass 1 (done; in-game check needed)
@@ -289,3 +292,11 @@ Planned (each later pass must add its part):
 - CM trim ballast 0.33 m (flown α 25.2°; Apollo 4 25.5°). Plush air: fan swirl 6 cm/s round the cabin axis plus a slow eddy, drag 1.5 /s. NET_PROTO 8 (new part).
 - Tested headless: CM cabin loads (seat view of the scan, exterior on the pad), plush hangs under 1 g and drifts in orbit (texture uploaded, blue fleece oceans), Heavy lunar to 200 × 194 km with 678 W solar; 11.0 km/s CM entries with the assist: −5.6° 4.6 G 1978 K, −6.5° 7.9 G 2030 K, both splash; full free-return mission (moon11) with the CM: TLI 3167 m/s, Moon 143 km, home at 11.0 km/s, entry 6.0 G, splash, 975 points; regressions (errors, editor, mobile, file, fx, entry, droneship 0.9 m, career, failures, hopper, RTLS, cabins, EVA, creative, missions) pass.
 
+
+### Cozy step: window views + simple HUD (done; in-game check needed)
+- Tab: cabin → each window → outside. `CABIN[k].win` = glass centre + outward normal (part frame); the eye sits `WIN_IN` 0.35 m behind the pane, looking out (mouse still looks round; you can fly from any window; VR: rig at seated height facing the pane). CM windows from the scan's glass: 2 rendezvous, 2 side, the hatch window; capsule 4, hab 2, pod 1.
+- Simple HUD (default; ` / touch Info: every number, remembered in `fmttm.hud.v1`): status, altitude, speed (ground speed in the air, orbital above), orbit high / low, Δv left and stage, G and warp, plus the situational lines (Moon, heat, node, impact, mission). Right: one suggestion for right now (`guideLine`), throttle and SAS. Warm rounded panels, sans-serif; the full HUD stays monospace.
+
+### Art step 6: detail textures + obstruction lights (done; in-game check needed)
+- `assets/detail_paint.jpg`, `detail_cloth.jpg`, `detail_carbon.jpg` (512 px) by `tools/make_detail_tex.py` from ambientCG PaintedMetal012, Fabric036, Fabric004 (CC0 1.0, credit ambientCG.com), scaled to mean luminance 0.5. `detail()` maps them triplanar in the object frame at two scales and multiplies the measured albedo by mix(1, 2 × texel, k): painted steel (gantry, VAB, consoles; worn chips), rocket paint (light), beta-cloth cabin lining (now off-white) and MLI, carbon twill.
+- FAA L-864 class red obstruction lights (30 flashes a minute, night only): gantry tops and mid levels, VAB roof corners and mid height; one `Points` draw.

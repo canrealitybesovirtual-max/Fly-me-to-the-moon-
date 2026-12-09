@@ -7,18 +7,21 @@
 <style>
 html,body{margin:0;height:100%;overflow:hidden;background:#000;font:13px/1.35 ui-monospace,Consolas,monospace;color:#ddd}
 canvas{display:block}
-#hud{position:fixed;left:10px;top:10px;background:rgba(0,0,0,.55);padding:8px 10px;white-space:pre;pointer-events:none;min-width:250px}
-#hud2{position:fixed;right:10px;top:10px;background:rgba(0,0,0,.55);padding:8px 10px;white-space:pre;pointer-events:none;text-align:right}
-#msg{position:fixed;left:50%;top:18%;transform:translateX(-50%);font-size:16px;background:rgba(0,0,0,.6);padding:6px 14px;display:none;pointer-events:none}
-#hint{position:fixed;left:50%;bottom:14%;transform:translateX(-50%);background:rgba(0,0,0,.55);padding:4px 10px;display:none;pointer-events:none}
+#hud,#hud2,#msg,#hint{position:fixed;background:rgba(28,20,14,.62);color:#f6ecdf;border:1px solid rgba(255,210,160,.18);border-radius:12px;box-shadow:0 4px 18px rgba(0,0,0,.35);pointer-events:none;
+  font:15px/1.5 system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;font-variant-numeric:tabular-nums}
+#hud{left:12px;top:12px;padding:10px 14px;white-space:pre;min-width:230px}
+#hud2{right:12px;top:12px;padding:10px 14px;white-space:pre;text-align:right}
+#hud.full,#hud2.full{font:13px/1.35 ui-monospace,Consolas,monospace}
+#msg{left:50%;top:18%;transform:translateX(-50%);font-size:17px;padding:8px 18px;display:none}
+#hint{left:50%;bottom:14%;transform:translateX(-50%);padding:6px 14px;display:none}
 #dot{position:fixed;left:50%;top:50%;width:4px;height:4px;margin:-2px;background:#fff;border-radius:2px;pointer-events:none}
 #start,#help{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,.78)}
-#start>div,#help>div{max-width:760px;padding:20px 26px;background:#1b1b1b;border:1px solid #444;white-space:pre-wrap}
+#start>div,#help>div{max-width:760px;padding:20px 26px;background:#221a14;border:1px solid #5a4636;border-radius:16px;white-space:pre-wrap}
 #help,#board{display:none}
 #board{position:fixed;inset:0;z-index:5;align-items:center;justify-content:center;background:rgba(0,0,0,.78)}
-#board>div{max-width:820px;max-height:92vh;overflow:auto;padding:16px 22px;background:#1b1b1b;border:1px solid #444;white-space:pre-wrap}
+#board>div{max-width:820px;max-height:92vh;overflow:auto;padding:16px 22px;background:#221a14;border:1px solid #5a4636;border-radius:16px;white-space:pre-wrap}
 #board .c{border-top:1px solid #444;padding:8px 0}
-button,input{font:inherit;padding:6px 12px;background:#333;color:#eee;border:1px solid #666}
+button,input{font:inherit;padding:6px 12px;background:#3a2e25;color:#f6ecdf;border:1px solid #7a6150;border-radius:8px}
 h1{font-size:18px;margin:0 0 10px}
 @media (pointer:coarse){#start>div{font-size:11px;max-height:90vh;overflow:auto;padding:12px 16px}}
 </style>
@@ -49,7 +52,8 @@ HANGAR (1:1 on the launcher platform; the panel works with mouse or VR ray)
   1-4 part tabs · Z symmetry · staging: drag chips between stage rows · Auto stage resets · LAUNCH rolls out to your pad · F / Esc exit
   sphere = centre of mass · box = centre of pressure (keep it behind the CoM or rely on gimbal / fins) · cone = centre of thrust
 FLIGHT
-  Boarding straps you into the cabin (pod, capsule, Apollo-class CM or hab): the console shows the flight numbers · Tab cabin / outside view
+  Boarding straps you into the cabin (pod, capsule, Apollo-class CM or hab): the console shows the flight numbers
+  Tab: cabin → each window → outside (fly from any of them) · ` (backquote): simple HUD / all numbers
   The plush Earth on its tether is your zero-g indicator: it hangs under thrust and floats the moment the engines stop
   B unstrap / strap in (near a seat): unstrapped you walk under thrust or on the ground, float along handrails in free fall
     (WASD, Space / C up / down) and have no flight controls; the hab has an airlock room behind its door
@@ -425,7 +429,7 @@ const MAT = { struct: std(0x8a8d90, 0.6), tank: std(0x9a9a9a), engine: std(0x555
   cell: std(0x14203f, 0.2, 0.2),        // solar cells under cover glass
   shingle: std(0x2e2e32, 0.6, 0.6),     // oxidised René 41 shingles (Mercury-class pod)
   mli: std(0xe9e6dc, 0.85) };           // beta-cloth MLI blankets: habs, cupola
-MAT.cabin = std(0xb5b5b5); MAT.cabin.side = THREE.BackSide;   // cabin lining: drawn from inside only, invisible from outside
+MAT.cabin = std(0xe2dccd, 0.95); MAT.cabin.side = THREE.BackSide;   // cabin lining (off-white beta cloth): drawn from inside only, invisible from outside
 const SCREEN = document.createElement('canvas'); SCREEN.width = 1024; SCREEN.height = 512;
 MAT.screen = new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(SCREEN) });   // cockpit display: the flight numbers
 
@@ -541,6 +545,25 @@ const PLUSH_TX = EARTH_DAY.clone(); PLUSH_TX.colorSpace = THREE.SRGBColorSpace; 
   };
   MAT.ground.customProgramCacheKey = () => 'triplanar';
 }
+// Detail textures (ambientCG CC0, tools/make_detail_tex.py, mean luminance 0.5): albedo × mix(1, 2 × texel, k), the texel
+// mapped triplanar in the object frame at 1/s metres and again at 6.8/s (hides the tile repeat). Keeps each measured colour.
+const detTex = f => { const t = TEXL.load(f); t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 8; return t; };
+function detail(m, tx, s, k) {
+  m.onBeforeCompile = sh => {
+    sh.uniforms.uDet = { value: tx };
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vOP, vON;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvOP = position; vON = normal;');
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform sampler2D uDet; varying vec3 vOP, vON;').replace('#include <map_fragment>', `
+      vec3 bw = pow(abs(normalize(vON)), vec3(4.0)); bw /= bw.x + bw.y + bw.z;
+      vec3 tp = vOP * ${s.toFixed(3)}, tq = tp * 0.147;
+      vec3 c = (texture2D(uDet, tp.zy).rgb * bw.x + texture2D(uDet, tp.xz).rgb * bw.y + texture2D(uDet, tp.xy).rgb * bw.z)
+             * (0.8 + 0.4 * (texture2D(uDet, tq.zy).rgb * bw.x + texture2D(uDet, tq.xz).rgb * bw.y + texture2D(uDet, tq.xy).rgb * bw.z) * 2.0);
+      diffuseColor.rgb *= mix(vec3(1.0), 2.0 * c, ${k.toFixed(2)});`);
+  };
+  m.customProgramCacheKey = () => `det${tx.uuid}${s}${k}`;
+}
+{ const P = detTex('assets/detail_paint.jpg'), Cl = detTex('assets/detail_cloth.jpg');   // painted steel and rocket paint (worn chips), beta cloth, carbon twill
+  detail(MAT.struct, P, 0.5, 0.3); detail(MAT.inter, P, 0.5, 0.25); detail(MAT.paint, P, 0.25, 0.22);
+  detail(MAT.cabin, Cl, 2, 0.8); detail(MAT.mli, Cl, 2, 0.6); detail(MAT.carbon, detTex('assets/detail_carbon.jpg'), 8, 0.8); }
 EARTH_DAY.colorSpace = THREE.SRGBColorSpace;
 for (const t of [EARTH_DAY, EARTH_NIGHT]) { t.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy()); t.wrapS = THREE.RepeatWrapping; }
 const WATER = (() => {   // 1 = ocean (ETOPO <= 0), 0.1° cells
@@ -1090,6 +1113,7 @@ function padAt(idx, oz) {
   const top = lv[lv.length - 1] + 6;
   for (const [x, z] of [[GX0, GZ0], [GX1 - 0.8, GZ0], [GX0, GZ1 - 0.8], [GX1 - 0.8, GZ1 - 0.8]]) box(MAT.struct, x, deck, z, x + 0.8, top, z + 0.8);
   box(MAT.struct, GX0, top, GZ0, GX1, top + 0.4, GZ1);  // roof
+  for (const y of [top + 0.6, lv[7]]) for (const [x, z] of [[GX0, GZ0], [GX1, GZ0], [GX0, GZ1], [GX1, GZ1]]) C.beacons.push(x, y, z);
   for (let k = 1; k < lv.length; k++) {
     const L = lv[k];
     slab(MAT.struct, GX0, GX1, GZ0, GZ1, L, 0.3, [stairH, elevH]);
@@ -1111,7 +1135,7 @@ function padAt(idx, oz) {
 }
 function buildComplex() {
   C.deck = 12;
-  C.pads = [padAt(0, 0), padAt(1, -400)];   // multiplayer: one pad per player
+  C.beacons = []; C.pads = [padAt(0, 0), padAt(1, -400)];   // multiplayer: one pad per player
   // ---------- crawlerway (two 12 m lanes, 16 m median) to the VAB
   const VX = -1400; C.VX = VX;
   box(MAT.ground, VX + 79, -1, -20, -285, 0.3, -8); box(MAT.ground, VX + 79, -1, 8, -285, 0.3, 20);
@@ -1125,6 +1149,7 @@ function buildComplex() {
   box(MAT.struct, VX + hx - w, -1, -hz + w, VX + hx, H, -23); box(MAT.struct, VX + hx - w, -1, 23, VX + hx, H, hz - w);
   box(MAT.struct, VX + hx - w, 139, -23, VX + hx, H, 23);                              // over the door
   box(MAT.struct, VX - hx, H, -hz, VX + hx, H + 2, hz);                                // roof
+  for (const [x, z] of [[-hx, -hz], [hx, -hz], [-hx, hz], [hx, hz]]) C.beacons.push(VX + x, H + 2.5, z, VX + x, H / 2, z);
   const ix0 = VX - hx + w, ix1 = VX + hx - w, iz0 = -hz + w, iz1 = hz - w, cw = 4;
   const vHole = [ix0, ix0 + 3, iz0, iz0 + 3], vLv = [0.3, 40, 80, 120];
   for (const L of vLv.slice(1)) {
@@ -1158,6 +1183,9 @@ function buildComplex() {
   C.lifts = [C.pads[0].lift, C.pads[1].lift, C.vabLift];
   for (const L of C.lifts) root.add(L.group);
   for (const pd of C.pads) root.add(pd.arm.group, pd.arm.gateGroup);
+  C.beacon = new THREE.Points(new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(C.beacons, 3)),
+    new THREE.PointsMaterial({ color: 0xff1808, size: 6, sizeAttenuation: false, fog: false, toneMapped: false }));
+  root.add(C.beacon);
   C.teleports[2] = [VX + 40, 0.3, 40, -1.6]; C.teleports[3] = [ix0 + 2, 120, 0, -1.6]; C.teleports[4] = [BX + 6, 0.2, BZ, 1.6];
   let cx = 200; while (cx < 30000 && terrainHLocal(cx, 0) + SITE_ELEV > 0) cx += 25;   // beach: first water due east
   C.teleports[5] = [cx - 40, terrainHLocal(cx - 40, 0) - (cx - 40) ** 2 / (2 * RE), 0, -Math.PI / 2];
@@ -1302,20 +1330,22 @@ function tplGeo(t) {
   return out;
 }
 // ---- cabins (pod, capsule, hab): lining inside the hull with window gaps, floor, seats, the cockpit display.
-// CABIN: free volume (radius by height, part frame, y from the part's base), floor / ceiling, seats [x, eye y, z, facing yaw].
+// CABIN: free volume (radius by height, part frame, y from the part's base), floor / ceiling, seats [x, eye y, z, facing yaw],
+// windows [glass centre, outward normal] (Tab: the eye WIN_IN behind each pane in turn).
 const CABIN = {
   pod1: { prof: [[0.15, 0.5], [0.9, 0.41], [1.3, 0.32], [1.65, 0.27]], walk: false, seats: [[0, 0.8, 0.12, 0]], lamp: [0, 1.45, 0], plush: [0.15, 1.45, -0.15, 0.12],
-    bands: [[[0.15, 0.9], []], [[0.9, 1.3], [[Math.PI, 0.9]]], [[1.3, 1.65], []]] },
+    win: [[0, 1.1, -0.36, 0, 0, -1]], bands: [[[0.15, 0.9], []], [[0.9, 1.3], [[Math.PI, 0.9]]], [[1.3, 1.65], []]] },
   cap3: { prof: [[0.4, 1.6], [2.0, 1.33], [2.5, 1.22], [3.0, 1.07], [3.35, 0.75], [3.95, 0.42]], walk: true, seats: [[-0.62, 1.3, 0.45, 0], [0, 1.3, 0.45, 0], [0.62, 1.3, 0.45, 0]],
-    in: [1.0, 2.0, 0], lamp: [0, 3.0, 0], plush: [0.35, 2.6, -0.5, 0.3],
+    in: [1.0, 2.0, 0], lamp: [0, 3.0, 0], plush: [0.35, 2.6, -0.5, 0.3], win: [[0, 2.25, -1.27, 0, 0, -1], [1.27, 2.25, 0, 1, 0, 0], [0, 2.25, 1.27, 0, 0, 1], [-1.27, 2.25, 0, -1, 0, 0]],
     bands: [[[0.4, 2.0], []], [[2.0, 2.5], [[0, 0.45], [Math.PI / 2, 0.45], [Math.PI, 0.45], [1.5 * Math.PI, 0.45]]], [[2.5, 3.95], []]] },
   hab: { prof: [[0.3, 1.13], [4.2, 1.13]], walk: true, seats: [[-0.5, 1.95, 0, Math.PI / 2]], lock: [1.13, 2.3, 0.55, 0.4, 2.7],   // airlock: x from, x to, half width, floor, top
-    in: [1.75, 2.0, 0], lamp: [0, 3.6, 0], plush: [-0.6, 3.2, 0.4, 0.3],
+    in: [1.75, 2.0, 0], lamp: [0, 3.6, 0], plush: [-0.6, 3.2, 0.4, 0.3], win: [[0, 1.7, -1.13, 0, 0, -1], [0, 1.7, 1.13, 0, 0, 1]],
     bands: [[[0.3, 1.4], [[Math.PI / 2, 0.85]]], [[1.4, 2.0], [[Math.PI / 2, 0.85], [0, 0.4], [Math.PI, 0.4]]], [[2.0, 2.45], [[Math.PI / 2, 0.85]]], [[2.45, 4.2], []]] },
   // Apollo CM (the scanned cabin): free volume above the aft bulkhead, up the tunnel; couches side by side, crew on their backs,
   // heads toward the side hatch (+Z), eyes up at the main display console (seat pitch 0.75 rad).
   cm: { prof: [[0.25, 1.05], [1.1, 1.1], [1.75, 1.15], [1.9, 0.75], [2.0, 0.45], [2.7, 0.42]], walk: true,
-    seats: [[-0.6, 1.25, 0.6, 0, 0.75], [0, 1.25, 0.6, 0, 0.75], [0.6, 1.25, 0.6, 0, 0.75]], in: [0, 1.5, 0.3], lamp: [0, 1.95, 0.2], plush: [0.1, 2.25, -0.05, 0.35] },   // plush: hangs in the open tunnel mouth (raycast-checked)
+    seats: [[-0.6, 1.25, 0.6, 0, 0.75], [0, 1.25, 0.6, 0, 0.75], [0.6, 1.25, 0.6, 0, 0.75]], in: [0, 1.5, 0.3], lamp: [0, 1.95, 0.2], plush: [0.1, 2.25, -0.05, 0.35],
+    win: [[-0.65, 1.61, 0.99, 0.11, 0.88, 0.46], [-1.25, 1.37, 0.68, -0.75, 0.53, 0.38], [0.04, 1.5, 1.18, 0, 0.54, 0.84], [1.2, 1.35, 0.78, 0.69, 0.53, 0.49], [0.84, 1.62, 0.89, 0.31, 0.75, 0.59]] },   // plush: hangs in the open tunnel mouth (raycast-checked)
 };
 const cabR = (k, y) => { const P = CABIN[k].prof; if (y <= P[0][0]) return P[0][1]; for (let i = 1; i < P.length; i++) if (y <= P[i][0]) return P[i - 1][1] + (P[i][1] - P[i - 1][1]) * (y - P[i - 1][0]) / (P[i][0] - P[i - 1][0]); return P[P.length - 1][1]; };
 function cabinGeo(k, add) {
@@ -2586,7 +2616,7 @@ addEventListener('wheel', e => { if (mode !== 'flight') return; if (MAP.on) MAP.
 // ---- inside the cabin: seated (the flight controls) or moving about (none of them). The player lives in the cabin's own frame
 // (a stationary proxy), so walking stays steady under thrust; only the camera goes to world space. Felt gravity = minus the
 // proper acceleration: 1 g down on the pad, pressed into the floor by thrust, floating when coasting (handrails: up to 0.8 m/s).
-const CAB = { on: false, part: null, seated: true, seat: 0, p: new THREE.Vector3(), v: new THREE.Vector3(), yaw: 0, pitch: 0 };
+const CAB = { on: false, part: null, seated: true, seat: 0, p: new THREE.Vector3(), v: new THREE.Vector3(), yaw: 0, pitch: 0, win: -1, ly: 0, lp: 0 }, WIN_IN = 0.35;
 const _cg = new THREE.Vector3(), _cq = new THREE.Quaternion(), _cm = new THREE.Matrix4();
 // ---- cozy cabin: a warm cabin light, and the zero-g indicator crews fly: a small plush toy that floats free the moment the engines
 // stop (SpaceX Demo-1 flew a plush Earth). Here a 12 cm plush Earth (Blue Marble map) on a tether: a pendulum in the felt gravity
@@ -2630,15 +2660,24 @@ function cabFind() {   // the roomiest crewed cabin aboard
   let best = null; for (const q of vessel.parts) if (CABIN[q.tp.kind] && q.tp.crew && (!best || q.tp.crew > best.tp.crew)) best = q;
   return best;
 }
-function cabSeat(i) { const s = CABIN[CAB.part.tp.kind].seats[i]; CAB.seat = i; CAB.seated = true; CAB.p.set(s[0], s[1], s[2]); CAB.v.set(0, 0, 0); CAB.yaw = s[3]; CAB.pitch = s[4] ?? 0.1; }
-function cabEnter() { CAB.part = cabFind(); CAB.on = !!CAB.part; if (CAB.on) cabSeat(CABIN[CAB.part.tp.kind].seats.length >> 1); return CAB.on; }
-function cabToggle() {
-  if (CAB.on) { CAB.on = false; return note('Outside view — Tab: cabin'); }
-  if (!CAB.part || !vessel.parts.includes(CAB.part)) return cabEnter() ? note('Cabin view') : note('No crew cabin aboard');
-  CAB.on = true; note('Cabin view — Tab: outside');
+function cabSeat(i) { const s = CABIN[CAB.part.tp.kind].seats[i]; CAB.win = -1; CAB.seat = i; CAB.seated = true; CAB.p.set(s[0], s[1], s[2]); CAB.v.set(0, 0, 0); CAB.yaw = s[3]; CAB.pitch = s[4] ?? 0.1; }
+function cabEnter() { CAB.part = cabFind(); CAB.on = !!CAB.part; CAB.win = -1; if (CAB.on) cabSeat(CABIN[CAB.part.tp.kind].seats.length >> 1); return CAB.on; }
+function cabWinEnd() { if (CAB.win >= 0) { CAB.win = -1; CAB.yaw = CAB.ly; CAB.pitch = CAB.lp; } }
+function cabToggle() {   // Tab: cabin → each window in turn → outside
+  if (CAB.on) {
+    const W = CABIN[CAB.part.tp.kind].win;
+    if (CAB.win + 1 < W.length) {
+      if (CAB.win < 0) { CAB.ly = CAB.yaw; CAB.lp = CAB.pitch; }
+      const w = W[++CAB.win]; CAB.yaw = Math.atan2(-w[3], -w[5]); CAB.pitch = Math.asin(w[4]);
+      return note(`Window ${CAB.win + 1} of ${W.length} — Tab: next`);
+    }
+    cabWinEnd(); CAB.on = false; return note('Outside view — Tab: cabin');
+  }
+  if (!CAB.part || !vessel.parts.includes(CAB.part)) return cabEnter() ? note('Cabin view — Tab: windows') : note('No crew cabin aboard');
+  CAB.on = true; note('Cabin view — Tab: windows');
 }
 function cabBuckle() {
-  const K = CABIN[CAB.part.tp.kind];
+  const K = CABIN[CAB.part.tp.kind]; cabWinEnd();
   if (CAB.seated) { if (!K.walk) return note('No room to move about in this pod'); CAB.seated = false; return note('Unstrapped: WASD move, Space / C up / down when floating, B back to a seat'); }
   let bi = -1, bd = 1.2; K.seats.forEach((q, i) => { const d = CAB.p.distanceTo(_cg.set(q[0], q[1], q[2])); if (d < bd) { bd = d; bi = i; } });
   if (bi < 0) return note('Move to a seat to strap in'); cabSeat(bi); note('Strapped in — the controls are yours');
@@ -2669,7 +2708,8 @@ function cabMove(dt) {
   if (p.y <= floorEye && g.y < -1) { p.y = Math.max(p.y, floorEye); v.y = Math.max(v.y, 0); }
 }
 function cabEye(out) {   // eye in ECI and the camera quaternion (head yaw / pitch in the cabin frame)
-  instMatrix(CAB.part, _cm); _cg.copy(CAB.p).applyMatrix4(_cm).sub(vessel.com).applyQuaternion(vessel.q);
+  const w = CAB.win >= 0 && CABIN[CAB.part.tp.kind].win[CAB.win];   // window view: just behind the pane
+  instMatrix(CAB.part, _cm); (w ? _cg.set(w[0] - WIN_IN * w[3], w[1] - WIN_IN * w[4], w[2] - WIN_IN * w[5]) : _cg.copy(CAB.p)).applyMatrix4(_cm).sub(vessel.com).applyQuaternion(vessel.q);
   out.set(vessel.r[0] + _cg.x, vessel.r[1] + _cg.y, vessel.r[2] + _cg.z);
   return _cq.setFromAxisAngle(Y_AXIS, CAB.part.ry).premultiply(vessel.q);
 }
@@ -2785,7 +2825,7 @@ function leave() {
   if (vessel.status !== 'pad' && vessel.status !== 'landed') return note('Leaving the vessel needs EVA (pass 4)');
   ecefToLocal(_a.copy(vessel.ecef), _b);
   if (_b.x * _b.x + _b.z * _b.z > 2500 * 2500) return note('Too far from the site to walk (EVA in pass 4)');
-  mode = 'foot'; MAP.on = false; CAB.on = false;
+  mode = 'foot'; MAP.on = false; cabWinEnd(); CAB.on = false;
   const pd = C.pads[myPad];
   if (vessel.status === 'pad' && pd.arm.on) { P.x = pd.hatch.x; P.z = pd.hatch.z - 1.5; P.feet = pd.hatchY; P.yaw = 0; }
   else if (vessel.status === 'pad') travel(1);
@@ -2802,6 +2842,7 @@ addEventListener('keydown', e => {
 });
 function keyAction(e) {   // a key press: from the keyboard, or { code, key } from the touch buttons
   if (e.code === 'KeyH') { helpEl.style.display = helpEl.style.display === 'flex' ? 'none' : 'flex'; return; }
+  if (e.code === 'Backquote') { hudFull = !hudFull; localStorage.setItem('fmttm.hud.v1', hudFull ? 'full' : 'simple'); hud.classList.toggle('full', hudFull); hud2.classList.toggle('full', hudFull); return; }
   if (e.code === 'Comma') warpIdx = Math.max(0, warpIdx - 1);
   if (e.code === 'Period') warpIdx = Math.min(WARPS.length - 1, warpIdx + 1);
   if (e.code === 'Slash') warpIdx = 0;
@@ -2867,7 +2908,7 @@ const TOUCH = { on: false, x: 0, z: 0, run: false, el: null, stick: null, knob: 
 const TOUCH_BTN = {
   foot: [['Jet ▲', 'Space', 1], ['Jet ▼', 'KeyC', 1], ['Use', 'KeyF'], ['Board', 'KeyB'], ['Missions', 'KeyP'], ['Lift ▲', 'KeyE'], ['Lift ▼', 'KeyQ'], ['Travel', 'travel'], ['Multi', 'KeyN']],
   flight: [['Stage', 'Space'], ['Assist', 'KeyG'], ['Thr +', 'ShiftLeft', 1], ['Thr −', 'KeyC', 1], ['Full', 'KeyZ'], ['Cut', 'KeyX'], ['Roll ◀', 'KeyQ', 1], ['Roll ▶', 'KeyE', 1],
-    ['View', 'Tab'], ['Seat', 'KeyB'], ['EVA / Exit', 'KeyF'], ['SAS', 'KeyT'], ['Prograde', 'Digit2'], ['Retro', 'Digit3'], ['Target', 'Digit5'], ['Kill rel', 'Digit6'], ['RCS', 'KeyR'], ['RCS fwd', 'KeyI', 1], ['RCS back', 'KeyK', 1], ['Warp −', 'Comma'], ['Warp +', 'Period'], ['Map', 'KeyM'], ['Booster', 'KeyV'], ['Save', 'F5'], ['Load', 'F9'], ['Revert', 'Backspace']],
+    ['View', 'Tab'], ['Info', 'Backquote'], ['Seat', 'KeyB'], ['EVA / Exit', 'KeyF'], ['SAS', 'KeyT'], ['Prograde', 'Digit2'], ['Retro', 'Digit3'], ['Target', 'Digit5'], ['Kill rel', 'Digit6'], ['RCS', 'KeyR'], ['RCS fwd', 'KeyI', 1], ['RCS back', 'KeyK', 1], ['Warp −', 'Comma'], ['Warp +', 'Period'], ['Map', 'KeyM'], ['Booster', 'KeyV'], ['Save', 'F5'], ['Load', 'F9'], ['Revert', 'Backspace']],
   map: [['Flight', 'KeyM'], ['Earth / Moon', 'KeyB'], ['Node', 'KeyY'], ['Pro +', 'KeyU', 1], ['Pro −', 'KeyJ', 1], ['Nrm +', 'KeyI', 1], ['Nrm −', 'KeyK', 1], ['Rad +', 'KeyO', 1], ['Rad −', 'KeyL', 1],
     ['To node', 'Digit4'], ['Jump ⏭', 'Digit9'], ['Stage', 'Space'], ['Thr +', 'ShiftLeft', 1], ['Thr −', 'KeyC', 1], ['Cut', 'KeyX'], ['Warp −', 'Comma'], ['Warp +', 'Period']],
   eva: [['Back in', 'KeyF'], ['Up', 'Space', 1], ['Down', 'KeyC', 1], ['Roll ◀', 'KeyQ', 1], ['Roll ▶', 'KeyE', 1], ['View', 'Tab'], ['Map', 'KeyM']],
@@ -4604,8 +4645,9 @@ function place() {
     if (xr) { camECI.addScaledVector(_a.set(0, 1.6, 0).applyQuaternion(EVA.q), -1); rig.quaternion.copy(EVA.q); } else camera.quaternion.copy(EVA.q);
   } else if (inCab) {   // cabin: the eye in the cabin frame; XR: the rig on the floor under it, facing the seat's way
     const q = cabEye(camECI);
-    if (xr) { const st = CABIN[CAB.part.tp.kind].seats[CAB.seat]; rig.quaternion.copy(q).multiply(_q.setFromEuler(_eul.set(CAB.seated ? st[4] ?? 0 : 0, st[3], 0, 'YXZ'))); if (VRC.horizon) horizonQ(rig.quaternion, upAt(camECI.x, camECI.y, camECI.z, _b), rig.quaternion);
-      camECI.addScaledVector(_a.set(0, CAB.seated ? 1.2 : 1.62, 0).applyQuaternion(rig.quaternion), -1); }
+    if (xr) { const K = CABIN[CAB.part.tp.kind], st = K.seats[CAB.seat], w = CAB.win >= 0 && K.win[CAB.win];   // window: face the pane, seated height
+      rig.quaternion.copy(q).multiply(_q.setFromEuler(_eul.set(w ? 0 : CAB.seated ? st[4] ?? 0 : 0, w ? Math.atan2(-w[3], -w[5]) : st[3], 0, 'YXZ'))); if (VRC.horizon) horizonQ(rig.quaternion, upAt(camECI.x, camECI.y, camECI.z, _b), rig.quaternion);
+      camECI.addScaledVector(_a.set(0, CAB.seated || w ? 1.2 : 1.62, 0).applyQuaternion(rig.quaternion), -1); }
     else camera.quaternion.copy(q).multiply(_q.setFromEuler(_eul.set(CAB.pitch, CAB.yaw, 0, 'YXZ')));
   } else if (MAP.on) {   // map: orbit the centre of the Earth or the Moon, north up
     camECI.set(Math.cos(MAP.pitch) * Math.sin(MAP.yaw), Math.sin(MAP.pitch), Math.cos(MAP.pitch) * Math.cos(MAP.yaw)).multiplyScalar(MAP.dist).add(mapCentre(_a));
@@ -4699,7 +4741,8 @@ function skyL(p, d, out) {   // CPU twin of the sky shader (single scattering, 1
 
 // =============================================================== HUD (10 Hz)
 function sunElev() { _a.copy(SITE_O).applyQuaternion(earthQ).normalize(); return Math.asin(clamp(SUN.dot(_a), -1, 1)); }
-let hudT = 0, hudN = 0;
+let hudT = 0, hudN = 0, hudFull = localStorage.getItem('fmttm.hud.v1') === 'full';
+hud.classList.toggle('full', hudFull); hud2.classList.toggle('full', hudFull);
 const fmtD = m => Math.abs(m) >= 1e5 ? (m / 1000).toFixed(1) + ' km' : m.toFixed(0) + ' m';
 const fmtT = s => !isFinite(s) ? '—' : s > 3600 ? `${(s / 3600) | 0}h ${((s % 3600) / 60) | 0}m` : `${(s / 60) | 0}m ${(s % 60 | 0).toString().padStart(2, '0')}s`;
 function updateHud(warp) {
@@ -4717,6 +4760,12 @@ function updateHud(warp) {
     if (renderer.xr.isPresenting) xrHud(hud2.textContent + '\n' + (msgT ? msgEl.textContent : '')); return;
   }
   if (mode === 'foot') {
+    if (!hudFull) {
+      hud.textContent = `On foot · ${w}\nsun ${(sunElev() / D2R).toFixed(0)}° above the horizon${mp}`;
+      hud2.textContent = `${vessel.craft.name}: ${STATUS_NAME[vessel.status]}${CAR.on ? `\nfunds ${fmtM(CAR.funds)}` : ''}${missionLine()}\nB board · P missions · H controls`;
+      const h = interactables(); hintEl.style.display = h ? 'block' : 'none'; hintEl.textContent = h;
+      if (renderer.xr.isPresenting) xrHud(hud.textContent + '\n' + h + '\n' + (msgT ? msgEl.textContent : '')); return;
+    }
     hud.textContent = `ON FOOT\n${w}\nlocal ${P.x.toFixed(0)}, ${P.feet.toFixed(1)}, ${P.z.toFixed(0)} m (x east, z south)\nsun ${(sunElev() / D2R).toFixed(0)}° above horizon${mp}\nH: controls`;
     hud2.textContent = `${vessel.craft.name}: ${vessel.status}${CAR.on ? `\nfunds ${fmtM(CAR.funds)}` : ''}${missionLine()}\nP: mission board`;
     const h = interactables(); hintEl.style.display = h ? 'block' : 'none'; hintEl.textContent = h;
@@ -4738,6 +4787,20 @@ function updateHud(warp) {
   const chutes = vessel.chutes.map(c => c.state || 'stowed').join(' / ');
   const F = vessel.thrust, twr = F / weight;
   const A = vessel.assist;
+  if (!hudFull) {   // the few numbers that matter, and the one thing worth doing next
+    hud.textContent =
+`${STATUS_NAME[vessel.status]}${vessel.status === 'destroyed' ? ' — ' + vessel.msgDestroy : ''}
+altitude   ${fmtD(alt)}${moon ? ' above the Moon' : ''}${radar}
+speed      ${(altE < ATM_TOP && !moon ? gs : vo).toFixed(0)} m/s   ${vUp >= 0 ? '▲' : '▼'} ${Math.abs(vUp).toFixed(0)} m/s
+orbit      ${o.ap === Infinity ? 'escaping' : o.ap > 10e3 ? `high ${fmtD(o.ap)} · low ${o.pe > 0 ? fmtD(o.pe) : 'in the ground'}` : '—'}
+Δv left    ${dvTot.toFixed(0)} m/s · stage ${vessel.stageIdx + 1}/${vessel.craft.nStages}
+G ${vessel.gNow.toFixed(1)} · warp ${warp}×${warp !== WARPS[warpIdx] ? ` (${warpNote})` : ''}${moonLine()}${heatLine()}${nodeLine()}${impactLine()}${missionLine()}`;
+    hud2.textContent = `${guideLine(o, vUp, moon)}\nthrottle ${(vessel.throttle * 100).toFixed(0)} % · SAS ${vessel.sasOn ? vessel.sas : 'off'}${A ? ' · ASSIST' : ''}${NET.peer ? mp : ''}\n\` all numbers · H controls`;
+    if (EVA.on) hud2.textContent += evaLine();
+    else if (CAB.on) { hud2.textContent += `\n${CAB.win >= 0 ? `window ${CAB.win + 1}` : CAB.seated ? 'strapped in' : 'floating free'} · Tab ${CAB.win >= 0 ? 'next' : 'windows'} · B seat`; screenDraw(); }
+    if (renderer.xr.isPresenting) xrHud(hud.textContent + '\n' + hud2.textContent + '\n' + (msgT ? msgEl.textContent : ''));
+    return;
+  }
   hud.textContent =
 `FLIGHT — ${vessel.status.toUpperCase()}${vessel.status === 'destroyed' ? '\n' + vessel.msgDestroy : ''}
 ${w}
@@ -4764,6 +4827,17 @@ next stage ${vessel.stageIdx + 1}/${vessel.craft.nStages}: ${next.join(', ') || 
   if (renderer.xr.isPresenting) xrHud(hud.textContent + '\n' + hud2.textContent + '\n' + (msgT ? msgEl.textContent : ''));
 }
 
+const STATUS_NAME = { pad: 'On the pad', flight: 'Flying', landed: 'Landed', splashed: 'Splashed down', destroyed: 'Destroyed' };
+function guideLine(o, vUp, moon) {   // the cozy guide: one suggestion for right now
+  const s = vessel.status, A = vessel.assist;
+  if (s === 'destroyed' || s === 'landed' || s === 'splashed') return 'Backspace: back to the pad';
+  if (s === 'pad') return A ? 'Space: light the engines' : 'G: autopilot to orbit, then Space to launch';
+  if (A) return A.phase === 'ascent' ? 'Autopilot to orbit — sit back, Tab to look out' : 'Assist flying — any steering takes over';
+  if (NODE.on) return '4: point at the burn · Z full throttle at the timer';
+  if (o.pe > (moon ? 15e3 : ATM_TOP)) return `In ${moon ? 'lunar ' : ''}orbit · Tab windows · M map · Y plan a burn`;
+  if (vUp < -1) return 'G: landing / entry assist';
+  return 'Shift / C throttle · WASD steer · G autopilot';
+}
 function moonLine() {   // where the path meets or passes the Moon (from the last flown-ahead path)
   const P = MAP.cur; if (vessel.status !== 'flight' || !P.num || !(P.ca < 3 * MOON.soi)) return '';
   return P.hit === 'Moon' ? `\nMOON impact in ${fmtT(P.tca - simT)}` : `\nMoon closest ${fmtD(P.ca - MOON.R)} in ${fmtT(P.tca - simT)}`;
@@ -4799,6 +4873,7 @@ renderer.setAnimationLoop(t => {
   if (TLI.gen) tliPump();
   const warp = simulate(fdt);
   if (vessel.status === 'pad' || vessel.status === 'landed' || vessel.status === 'splashed') attach();
+  C.beacon.visible = t % 2000 < 600 && sunElev() < 0.05;   // obstruction lights: night only, 30 flashes a minute
   place(); cozyTick(fdt, mode === 'flight' && CAB.on && !WATCH.on && !MAP.on && !EVA.on && vessel.parts.includes(CAB.part)); vigTick(fdt, VRC.vig && mode === 'flight' && renderer.xr.isPresenting); if (mode === 'build') { rig.updateMatrixWorld(true); complexRoot.updateMatrixWorld(true); edPointer(); }   // the site moves ~8 m a frame in ECI: pick with this frame's matrices
   smokeTick(fdt * warp); cloudTick(fdt * warp); netTick(fdt); remoteVessel(fdt); remoteAvatar(); touchUpdate();
   if (t > hudT) { hudT = t + 100; updateHud(warp); }
