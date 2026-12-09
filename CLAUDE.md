@@ -109,7 +109,6 @@ Fixed in pass 2:
 
 Planned (each later pass must add its part):
 - Pass 2 leftover: part costs (career budget).
-- Pass 3 leftover: landing assist for boosters.
 - Replayability: mission board in the bunker with seeded contracts (orbit X with inclination Y, rendezvous with a staged booster, splash inside a recovery box, land a booster on the pad, payload to GTO), score by Δv spent and accuracy, personal records in localStorage; random launch weather (winds aloft, gusts at max-Q) and launch windows; optional failures (engine-out, ignition limits, valve sticks) as an Engineering+ toggle.
 - Interiors / VR (pass 4): long ascents seated in VR need comfort (fixed horizon option, vignette), and a cockpit view of the HUD numbers.
 
@@ -168,3 +167,10 @@ Planned (each later pass must add its part):
   - Multiplayer: a third player cannot steal the host's fast channel; 10 s timeout closes the link and pings run from a timer; packets fully validated (lengths, warp steps, device); joiner can join again and keeps its orbit through the clock jump; remote prediction and flames from engines actually burning.
   - Editor: symmetry ids and manual stage numbers from the craft (one stage per symmetric set, unique after reload); symmetry copies checked against each other for overlap; open nodes cached per change.
   - Allocation-free hot paths (walk, chutes, ground contact, LOD hole check, aero torque, burn time, VR input).
+
+### Booster recovery + landing assist (done; in-game check needed)
+- A dropped stage with >= 3 legs, grid fins (or a guidance ring), throttleable engines and no crew flies itself home (`DRONES`): the ascent assist cuts its engines (MECO) when its propellant reaches the landing reserve (BOOST_DV 900 m/s); after separation it flips engines-first, does a 3-engine entry burn (~450 m/s from 70 km), falls through the air, then a single-engine hoverslam onto a droneship (91 x 52 m, deck 3 m). Point mass with gravity, drag, thrust along its own axis (slew 8-15°/s), fixed 1/60 s steps; flown ahead once at separation with the same steps so the droneship waits where it comes down. Warp capped at 4x while it flies; V watches it.
+- Shared guidance `landGuide`: hoverslam lit when a braking burn at 80 % thrust with drag (2-D look-ahead) would stop at ~15 m, braking to 3 m/s at 15 m, then held descent rate, horizontal speed nulled, tilt <= 15°; below minimum throttle it burns at minimum while too fast, else cuts.
+- G while falling (in the air or on an impact path) = the player's landing assist with the same guidance. New preset: Hopper (Grasshopper class).
+- Aerodynamic break-up (q·α) only for slender stacks (L > 3 D): blunt capsules take any angle. New pitch / yaw aero damping (½ρu·CdA·l²·ω for the leading face and open chutes): capsules hang still under chutes.
+- Tested headless: Falcon still 207 x 191 km; booster MECO with 12 t, entry burn 2420 -> 2030 m/s, landing burn from 1.5 km at 200 m/s, touchdown 1.6 m/s upright, 0.0 m from the deck centre, 1.5 t left; hopper hop to 4.3 km, assist lands it softly; capsule re-entry with RCS on and off splashes down; regressions pass.

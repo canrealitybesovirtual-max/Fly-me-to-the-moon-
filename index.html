@@ -33,7 +33,7 @@ On foot: WASD walk, Shift run, mouse look, E/Q elevator up/down (or call),
 F interact (hangar console: design + launch · crew-arm hatch: board), 1-6 fast travel, B board now.
 Hangar: click a part, then a node (or a hull side for radial parts); right-drag look, WASD/Space/C fly.
 Flight: Space stage, Shift/C throttle, Z full, X cut, WASD pitch/yaw, Q/E roll,
-T SAS, 1 hold / 2 prograde / 3 retrograde / 4 node, R RCS, G ascent assist (pad to 200 km orbit),
+T SAS, 1 hold / 2 prograde / 3 retrograde / 4 node, R RCS, G assist (pad to 200 km orbit; while falling: powered landing), V watch the booster,
 , . time warp, / 1x, M map, Y node (Ap / Pe), U/J I/K O/L node Δv, F5 / F9 quicksave / load,
 Backspace revert to pad, F leave vessel (when landed at the site).</div></div>
 <div id="help"><div><h1>Controls</h1>ON FOOT
@@ -50,6 +50,8 @@ FLIGHT
   Shift / C throttle up / down · Z full · X cut
   W/S pitch · A/D yaw · Q/E roll · T SAS on/off · 1 hold · 2 prograde · 3 retrograde
   R RCS · G ascent assist (to ~200 km circular, auto-staging; any steering input takes over)
+  G while falling: landing assist (engines-first, hoverslam, soft touchdown on legs) · V watch the booster
+  a first stage with legs + grid fins (or a guidance ring) flies itself to a droneship: MECO keeps its landing propellant
   mouse orbit camera · wheel zoom · , . warp down/up · / 1x (on-rails warp stops 30 s before a node burn)
   M map view (drag orbit, wheel zoom) · Y node at Ap → Pe → off · U/J prograde · I/K normal · O/L radial (hold)
   4 SAS points at the node (needs RCS or thrust in vacuum) · burn until Δv left reaches 0 · F5 quicksave · F9 quickload
@@ -60,7 +62,7 @@ MULTIPLAYER (PC + VR together): N host / join with a 4-digit code. The host sets
 VR (Quest controllers)
   on foot: left stick walk (left grip run), right stick snap turn, right trigger board, A/B elevator, X board now, Y fast travel
   flight: left stick pitch/yaw, right stick roll + throttle, right grip + stick orbit camera, left grip + stick zoom
-          A stage, B SAS, X ascent assist, Y leave vessel; stick clicks: left warp up, right warp down; both grips map
+          A stage, B SAS, X assist (ascent / landing), Y leave vessel; stick clicks: left warp up, right warp down; both grips map
   hangar: panel on the left hand, right trigger = click / drag, left stick fly, right stick turn + up/down,
           A remove part, B symmetry, X size, Y exit
 H close</div></div>
@@ -521,7 +523,7 @@ for (const d of SIZES) {
 }
 def('eng.sl.1.25', { name: 'Sea-level engine (Merlin 1D class)', tab: 1, d: 1.25, h: 2.6, mat: 'engine', kind: 'eng1', nodes: 'tb', bell: 0.46, dry: 470, eng: { thrVac: 914e3, ispVac: 311, ispSL: 282, minThr: 0.4, gimbal: 5 * D2R, fuel: 'kerolox', rRoll: 0 } });
 def('eng.sl.2.5', { name: 'Sea-level engine (RD-180 class, 2 nozzles)', tab: 1, d: 2.5, h: 3.6, mat: 'engine', kind: 'eng2', nodes: 'tb', bell: 0.7, dry: 5480, eng: { thrVac: 4152e3, ispVac: 338, ispSL: 311, minThr: 0.47, gimbal: 8 * D2R, fuel: 'kerolox', rRoll: 0.7 } });
-def('eng.sl.3.75', { name: 'Sea-level engine cluster (9 × Merlin class)', tab: 1, d: 3.75, h: 2.6, mat: 'engine', kind: 'eng9', nodes: 'tb', bell: 0.46, dry: 4230, eng: { thrVac: 9 * 914e3, ispVac: 311, ispSL: 282, minThr: 0.4, gimbal: 5 * D2R, fuel: 'kerolox', rRoll: 1.3 } });
+def('eng.sl.3.75', { name: 'Sea-level engine cluster (9 × Merlin class)', tab: 1, d: 3.75, h: 2.6, mat: 'engine', kind: 'eng9', nodes: 'tb', bell: 0.46, dry: 4230, eng: { n: 9, thrVac: 9 * 914e3, ispVac: 311, ispSL: 282, minThr: 0.4, gimbal: 5 * D2R, fuel: 'kerolox', rRoll: 1.3 } });
 def('eng.vac.1.25', { name: 'Vacuum engine (RL-10 class, LH2/LOX)', tab: 1, d: 1.25, h: 2.3, mat: 'engine', kind: 'vac', nodes: 'tb', bell: 0.6, dry: 300, eng: { thrVac: 110e3, ispVac: 465, ispSL: 200, minThr: 0.6, gimbal: 4 * D2R, fuel: 'hydrolox', rRoll: 0 } });
 def('eng.vac.2.5', { name: 'Vacuum engine (J-2 class, LH2/LOX)', tab: 1, d: 2.5, h: 3.4, mat: 'engine', kind: 'vac', nodes: 'tb', bell: 1.0, dry: 1790, eng: { thrVac: 1033e3, ispVac: 421, ispSL: 200, minThr: 0.6, gimbal: 7 * D2R, fuel: 'hydrolox', rRoll: 0 } });
 def('eng.vac.3.75', { name: 'Vacuum engine (Merlin-Vac class)', tab: 1, d: 3.75, h: 3.2, mat: 'engine', kind: 'vac', nodes: 'tb', bell: 1.6, dry: 490, eng: { thrVac: 981e3, ispVac: 348, ispSL: 180, minThr: 0.39, gimbal: 5 * D2R, fuel: 'kerolox', rRoll: 0 } });
@@ -679,7 +681,7 @@ function resetVessel() {
   setArm(pad, vessel.parts);
   NODE.on = false; NODE.at = ''; NODE.held = 0; NODE.dv.set(0, 0, 0); NODE.dvE.set(0, 0, 0); MAP.on = false;   // a new flight starts without the old plan
   for (const d of debris) { scene.remove(d.root); d.root.traverse(o => o.geometry?.dispose()); } debris.length = 0;
-  vessel.dropOk = false; vessel.hot = null;
+  dronesClear(); vessel.dropOk = false; vessel.hot = null;
 }
 function chunkMesh(parts, g) {
   return mergeByMat(parts.filter(p => p.g === g).map(p => p.i >= 0 ? partGeo(p) : shellGeo(p)));
@@ -759,17 +761,26 @@ function stage() {
   craftProps();
 }
 
-function dropsCommand(acts) {   // would the decouplers / fairings in this stage leave the vessel with no command part?
-  const set = new Set(); for (const p of acts) if (p.tp.act === 'decouple') set.add(p.g);
+function dropSet(set) {   // chunks in set plus every chunk hanging below them
   let grew = true; while (grew) { grew = false; vessel.chunks.forEach((c, i) => { if (!set.has(i) && set.has(c.parent)) { set.add(i); grew = true; } }); }
-  return set.size > 0 && !vessel.parts.some(p => p.tp.control && !set.has(p.g));
+  return set;
+}
+function dropsCommand(acts) {   // would the decouplers in this stage leave the vessel with no command part?
+  const set = new Set(); for (const p of acts) if (p.tp.act === 'decouple') set.add(p.g);
+  dropSet(set); return set.size > 0 && !vessel.parts.some(p => p.tp.control && !set.has(p.g));
+}
+function nextDropParts() {   // parts the next decoupling stage will drop
+  for (let s = vessel.stageIdx; s < vessel.craft.nStages; s++) {
+    const set = new Set(); for (const p of stageActions(s)) if (p.tp.act === 'decouple') set.add(p.g);
+    if (set.size) { dropSet(set); return vessel.parts.filter(p => set.has(p.g)); }
+  }
+  return [];
 }
 
 // =============================================================== debris (staged parts, on rails)
 const debris = [];
 function separate(set) {   // drop chunks and every chunk below them
-  const all = new Set(set); let grew = true;
-  while (grew) { grew = false; vessel.chunks.forEach((c, i) => { if (!all.has(i) && all.has(c.parent)) { all.add(i); grew = true; } }); }
+  const all = dropSet(new Set(set));
   const gone = vessel.parts.filter(p => all.has(p.g)); if (!gone.length) return;
   for (const p of gone) if (p.canopy) p.canopy.visible = false;
   vessel.parts = vessel.parts.filter(p => !all.has(p.g));
@@ -782,6 +793,8 @@ function separate(set) {   // drop chunks and every chunk below them
     for (const p of gone) { m += p.m; dc.x += p.m * p.cx; dc.y += p.m * p.cy; dc.z += p.m * p.cz; }
     const groups = []; for (const g of all) if (vessel.groups[g]) { vessel.inner.remove(vessel.groups[g]); groups.push(vessel.groups[g]); delete vessel.groups[g]; }
     spawnDebris(groups, dc.divideScalar(m), m, null);
+    const b = vessel.status === 'flight' && boosterSpec(gone);
+    if (b) droneFrom(debris.pop(), b, gone, dc);   // a recoverable first stage flies itself home
   }
   massProps(true);   // the remaining body stays where it is; its CoM (vessel.r) moves
 }
@@ -793,6 +806,168 @@ function spawnDebris(groups, dc, m, dir) {   // dc: the piece's CoM in body axes
   const mRest = vessel.m - m, J = 1.2 * m * mRest / vessel.m;   // separation springs: ~1.2 m/s apart
   for (let i = 0; i < 3; i++) { d.r[i] = vessel.r[i] + off.getComponent(i); d.v[i] = vessel.v[i] + dir.getComponent(i) * J / m; vessel.v[i] -= dir.getComponent(i) * J / mRest; }
   scene.add(d.root); debris.push(d);
+}
+
+// =============================================================== recovered boosters (Falcon-style): entry burn, engines-first descent, hoverslam onto a droneship
+// A dropped stage with landing legs, grid fins (or a guidance unit) and throttleable engines flies itself down. Point mass with
+// gravity, drag and thrust along its own axis, which slews at a finite rate. Its trajectory is flown ahead once at separation
+// (same steps, same guidance) and the droneship waits where it will come down.
+const DRONES = [], DDT = 1 / 60, BOOST_DV = 900, BARGE_DECK = 3, BARGE_R = 30;   // reserve Δv: entry ~450 + landing ~300 m/s + margin
+const BARGE = (() => { const g = new THREE.Group(); g.add(new THREE.Mesh(new THREE.BoxGeometry(52, 7.5, 91).translate(0, BARGE_DECK - 3.75, 0), MAT.struct), new THREE.Mesh(new THREE.BoxGeometry(52, 4, 1.5).translate(0, BARGE_DECK + 2, -44.5), MAT.struct)); return g; })();   // OCISLY-class 91 x 52 m, deck 3 m above the sea
+const LG = { dir: new THREE.Vector3(), thr: 0 }, _lgh = new THREE.Vector3(), _du = new THREE.Vector3(), _dv = new THREE.Vector3(), _de = new THREE.Vector3(), _dn = new THREE.Vector3(), _dq = new THREE.Quaternion();
+function boosterSpec(parts) {   // can this stage fly itself home? legs, grid fins or a guidance unit, throttleable engines, no crew
+  let legs = 0, guide = false, crew = 0, n = 0, F = 0; const engs = [];
+  for (const p of parts) { const t = p.tp; if (t.leg) legs++; if (t.kind === 'grid' || t.control) guide = true; crew += t.crew || 0; if (t.eng && !t.eng.solid) engs.push(p); }
+  if (legs < 3 || !guide || crew || !engs.length) return null;
+  const e0 = engs[0].tp.eng, tanks = parts.filter(p => p.prop && p.tp.ptype === e0.fuel);
+  for (const e of engs) { n += e.tp.eng.n || 1; F += e.tp.eng.thrVac; }
+  let m = 0, prop = 0; for (const p of parts) m += p.m; for (const p of tanks) prop += p.m - p.dry;
+  return { engs, n, F1: F / n, ispVac: e0.ispVac, ispSL: e0.ispSL, minThr: e0.minThr, tanks, prop, dry: m - prop };
+}
+// powered-landing guidance, shared by boosters and the player's G assist: engines-first gravity turn, hoverslam lit when a braking
+// burn at 80 % thrust (with drag) would just stop at ~15 m, braking to there, then a held descent rate with horizontal speed (and the
+// offset to the target) nulled, tilt <= 15°. kd = 0.5 CdA / m (drag accel = kd ρ u²), alt0 = altitude of the surface reference.
+// st.burn latches once the burn starts; returns LG.dir (thrust direction) and LG.thr (fraction of full thrust, 0 = engines off).
+function stopHeight(h, vd, vh, a, g, kd, alt0) {   // braking ahead in 2-D (thrust a and drag along -velocity): height where it stops
+  for (let k = 0; k < 4000; k++) {
+    const sp = Math.hypot(vd, vh); if (sp < 5 || vd < 0 || h < 0) return h;
+    const dec = a + kd * atmosphere(alt0 + h) * sp * sp;
+    vd += (g - dec * vd / sp) * 0.05; vh -= dec * vh / sp * 0.05; h -= vd * 0.05;
+  }
+  return h;
+}
+function landGuide(st, up, u, h, aMax, aMin, g, off, kd, alt0) {
+  const us = u.length(), vdown = -u.dot(up);
+  if (!st.burn) {
+    LG.dir.copy(u).multiplyScalar(-1 / Math.max(us, 1e-6)); LG.thr = 0;
+    if (vdown <= 0 || h > 40e3 || (st.chk = (st.chk || 0) - 1) > 0) return LG;
+    st.chk = 15;   // look ahead every 15 steps (margin for the delay below)
+    if (stopHeight(h, vdown, Math.sqrt(Math.max(us * us - vdown * vdown, 0)), 0.8 * aMax, g, kd, alt0) > 15 + 0.3 * vdown) return LG;
+    st.burn = true;
+  }
+  const vt = Math.min(1.5 + 0.12 * Math.max(h, 0), 40);   // descent rate to hold near the ground
+  if (h > 25 && us > 15) {   // braking along retrograde: vertical deceleration (thrust + drag) to reach 15 m at 3 m/s
+    const cosv = clamp(vdown / us, 0.3, 1), aV = Math.max(vdown * vdown - 9, 0) / (2 * Math.max(h - 15, 1)) + g - kd * atmosphere(alt0 + h) * us * vdown;   // 3 m/s at 15 m
+    LG.dir.copy(u).multiplyScalar(-1 / us); LG.thr = Math.max(aV, 0) / cosv / aMax;
+  } else {
+    const aV = Math.max(g + 2 * (vdown - vt), 0);
+    _lgh.copy(u).addScaledVector(up, vdown).multiplyScalar(-0.8); if (off) _lgh.addScaledVector(off, -0.05);
+    const hl = _lgh.length(), hmax = aV * 0.27; if (hl > hmax) _lgh.multiplyScalar(hmax / hl);
+    LG.dir.copy(up).multiplyScalar(aV).add(_lgh); const al = LG.dir.length();
+    if (al < 1e-6) { LG.dir.copy(up); LG.thr = 0; } else { LG.dir.divideScalar(al); LG.thr = al / aMax; }
+  }
+  if (LG.thr * aMax < aMin) LG.thr = vdown > vt ? aMin / aMax : 0;   // below minimum throttle: burn at minimum while still too fast, else cut and fall
+  LG.thr = Math.min(LG.thr, 1); return LG;
+}
+function groundUnder(e) {   // surface height (m above RE) under an Earth-fixed point: site structures near the complex, terrain elsewhere, sea 0
+  ecefToLocal(e, _dn); const l = e.length();
+  if (_dn.x * _dn.x + _dn.z * _dn.z < 2500 * 2500) return l - RE - (_dn.y - surfaceBelow(_dn.x, _dn.z, _dn.y + 0.5));
+  return Math.max(terrainH(e.x / l, e.y / l, e.z / l), 0);
+}
+function droneFrom(d, b, gone, dc) {
+  let ymin = Infinity, R = 0, fin = 0;
+  for (const p of gone) { ymin = Math.min(ymin, p.i >= 0 ? partSpan({ t: p.t, y: p.y })[0] : p.y); if (!p.tp.radial) R = Math.max(R, p.d / 2); if (p.tp.kind === 'grid') fin += p.tp.fin.area; }
+  const D = Object.assign(d, b, { flames: [], axis: new THREE.Vector3(0, 1, 0).applyQuaternion(d.q), hb: dc.y - ymin, cda: Math.PI * R * R + 1.5 * fin,
+    nE: b.n >= 3 ? 3 : b.n, nL: b.n >= 3 ? (b.n % 2 ? 1 : 2) : b.n, landRes: b.dry * (Math.exp(400 / (b.ispSL * G0)) - 1),
+    phase: 'coast', st: { burn: false }, t: simT, acc: 0, thr: 0, nOn: 0, entryV: 0, bargeE: null, barge: null, fixE: null, axisE: null, touchE: null, water: false });
+  const P = Object.assign({}, D, { r: D.r.slice(), v: D.v.slice(), axis: D.axis.clone(), st: { burn: false } });   // fly it ahead
+  for (let k = 0; k < 60 * 1200 && P.phase !== 'done'; k++) droneStep(P, true);
+  if (P.touchE && P.water) { D.bargeE = P.touchE.setLength(RE); D.barge = BARGE.clone(); D.bargeQ = new THREE.Quaternion().setFromUnitVectors(Y_AXIS, _de.copy(D.bargeE).normalize()); scene.add(D.barge); }
+  DRONES.push(D);
+  if (D.barge) note(`Booster separated — droneship waiting ${(_de.copy(D.bargeE).sub(SITE_O).length() / 1000).toFixed(0)} km downrange (V: watch it)`);
+}
+function droneStep(D, quiet) {   // one 1/60 s step
+  const r = D.r, v = D.v, rm = Math.hypot(r[0], r[1], r[2]), alt = rm - RE, rho = atmosphere(alt), p = P0 * rho / RHO0, g = MU / (rm * rm);
+  const up = _du.set(r[0], r[1], r[2]).divideScalar(rm), u = _dv.set(v[0] - OMEGA * r[2], v[1], v[2] + OMEGA * r[0]), us = u.length();
+  const m = D.dry + D.prop, f1 = D.F1 * (D.ispVac + (D.ispSL - D.ispVac) * Math.min(p / P0, 1)) / D.ispVac;
+  let off = null, h = Infinity, water = false, onBarge = false;
+  if (alt < 40e3) {   // Earth-fixed position: surface under the booster, droneship deck, offset to it
+    _de.set(r[0], r[1], r[2]).applyQuaternion(_dq.setFromAxisAngle(Y_AXIS, -OMEGA * D.t));
+    const l = _de.length(), th = terrainH(_de.x / l, _de.y / l, _de.z / l); water = th <= 0;
+    let near = quiet;
+    if (D.bargeE) { _dn.copy(_de).setLength(RE).sub(D.bargeE); const dist = _dn.length(); near = dist < 2000; onBarge = dist < BARGE_R;
+      _dn.applyQuaternion(_dq.invert()); off = _dn.addScaledVector(up, -_dn.dot(up)); }
+    h = alt - (water ? (near ? BARGE_DECK : 0) : th) - D.hb;
+    if (h <= 0) {   // touchdown
+      const tilt = D.axis.angleTo(up);
+      D.touchE = _de.clone(); D.water = water;
+      if (quiet) { D.phase = 'done'; return; }
+      if (water && !onBarge) return droneEnd(D, 'Booster missed the droneship — lost at sea');
+      if (us > 6 || tilt > 0.26) return droneEnd(D, `Booster crashed at ${us.toFixed(0)} m/s`);
+      D.phase = 'landed'; D.thr = 0; D.fixE = _de.addScaledVector(_de.clone().normalize(), -h).clone(); D.axisE = D.axis.clone().applyQuaternion(_dq.setFromAxisAngle(Y_AXIS, -OMEGA * D.t));
+      return note(water ? 'The booster landed on the droneship' : 'The booster landed');
+    }
+  }
+  const say = t => { if (!quiet) note(t); };
+  let nOn = 0, thr = 0;
+  if (D.phase === 'coast') {
+    LG.dir.copy(u).multiplyScalar(-1 / Math.max(us, 1e-6));   // flip engines-first with cold-gas thrusters
+    if (alt < 70e3 && u.dot(up) < 0) { if (us > 1200 && D.prop > 2 * D.landRes) { D.phase = 'entry'; D.entryV = us; say('Booster: entry burn'); } else D.phase = 'aero'; }
+  }
+  if (D.phase === 'entry') {   // three engines slow it before the thick air
+    LG.dir.copy(u).multiplyScalar(-1 / us); nOn = D.nE; thr = 1;
+    if (us < Math.max(D.entryV - 450, 1000) || D.prop <= D.landRes) D.phase = 'aero';
+  }
+  if (D.phase === 'aero' || D.phase === 'land') {
+    landGuide(D.st, up, u, h, D.nL * f1 / m, D.nL * f1 * D.minThr / m, g, off, 0.5 * D.cda / m, alt - h);
+    if (D.st.burn && D.phase === 'aero') { D.phase = 'land'; say('Booster: landing burn'); }
+    nOn = D.nL; thr = LG.thr;
+  }
+  // attitude: turn toward the wanted axis at a finite rate (gimbal and grid fins while burning, cold gas otherwise)
+  const ang = D.axis.angleTo(LG.dir), rate = (thr > 0 ? 15 : 8) * D2R * DDT;
+  if (ang > 1e-4) {
+    _dn.crossVectors(D.axis, LG.dir);
+    if (_dn.lengthSq() < 1e-12) { _dn.crossVectors(D.axis, up); if (_dn.lengthSq() < 1e-12) _dn.set(1, 0, 0); }   // exactly reversed: turn over any side
+    D.axis.applyAxisAngle(_dn.normalize(), Math.min(ang, rate)).normalize();
+  }
+  let F = 0;
+  if (thr > 0 && D.prop > 0) { const md = nOn * D.F1 * thr / (D.ispVac * G0); F = nOn * f1 * thr; D.prop = Math.max(0, D.prop - md * DDT); }
+  D.thr = F > 0 ? thr : 0; D.nOn = F > 0 ? nOn : 0;
+  const kd = 0.5 * rho * us * D.cda, gr = -MU / (rm * rm * rm);   // drag against the air-relative velocity
+  for (let i = 0; i < 3; i++) { v[i] += (gr * r[i] + (F * D.axis.getComponent(i) - kd * u.getComponent(i)) / m) * DDT; r[i] += v[i] * DDT; }
+  D.t += DDT;
+}
+function droneEnd(D, why) {
+  D.phase = 'lost'; scene.remove(D.root); D.root.traverse(o => o.geometry?.dispose()); note(why);
+}
+function dronesFlying() { for (const D of DRONES) if (D.phase !== 'landed' && D.phase !== 'lost') return true; return false; }
+function dronesTick(sdt) {
+  for (const D of DRONES) {
+    if (D.phase === 'landed' || D.phase === 'lost') continue;
+    D.acc += sdt;
+    for (let k = 0; D.acc >= DDT && k < 4000; k++) { D.acc -= DDT; droneStep(D, false); if (D.phase === 'landed' || D.phase === 'lost') break; }
+  }
+}
+function dronesClear() {
+  for (const D of DRONES) { if (D.phase !== 'lost') { scene.remove(D.root); D.root.traverse(o => o.geometry?.dispose()); } if (D.barge) scene.remove(D.barge); }
+  DRONES.length = 0; WATCH.on = false;
+}
+const WATCH = { on: false };   // camera follows the latest booster (V)
+function watched() { const D = DRONES[DRONES.length - 1]; return WATCH.on && D && D.phase !== 'lost' ? D : null; }
+function dronesPlace() {   // every frame: boosters and droneships at their Earth / ECI positions
+  for (const D of DRONES) {
+    if (D.barge) { D.barge.position.copy(D.bargeE).applyQuaternion(earthQ).sub(origin); D.barge.quaternion.copy(earthQ).multiply(D.bargeQ); }
+    if (D.phase === 'lost') continue;
+    if (D.phase === 'landed') { _a.copy(D.fixE).applyQuaternion(earthQ); D.r[0] = _a.x; D.r[1] = _a.y; D.r[2] = _a.z; D.axis.copy(D.axisE).applyQuaternion(earthQ); }
+    D.root.position.set(D.r[0] - origin.x, D.r[1] - origin.y, D.r[2] - origin.z); D.root.quaternion.setFromUnitVectors(Y_AXIS, D.axis);
+    let nf = 0; const alt = Math.hypot(D.r[0], D.r[1], D.r[2]) - RE;
+    if (D.nOn) for (let i = 0; i < D.engs.length; i++) flameSet(flameAt(D, nf++), D.engs[i], D.thr * D.nOn / D.n, alt);
+    for (let i = nf; i < D.flames.length; i++) D.flames[i].visible = false;
+  }
+}
+function landAssist() {   // every tick: the player's vessel under landing guidance (G while falling)
+  const A = vessel.assist, r = vessel.r, v = vessel.v, rm = Math.hypot(r[0], r[1], r[2]);
+  if (vessel.status !== 'flight') { vessel.assist = null; return; }
+  const p = P0 * atmosphere(rm - RE) / RHO0; let F = 0, Fmin = 0;
+  for (const e of vessel.parts) if (e.eng && e.lit && !e.eng.solid && vessel.pool[e.g + ':' + e.eng.fuel] > 0) {
+    const f = e.eng.thrVac * (e.eng.ispVac + (e.eng.ispSL - e.eng.ispVac) * Math.min(p / P0, 1)) / e.eng.ispVac; F += f; Fmin += f * e.eng.minThr;
+  }
+  if (!F) { vessel.assist = null; vessel.throttle = 0; return note('Landing assist: no lit throttleable engine with propellant — off'); }
+  _de.set(r[0], r[1], r[2]).applyQuaternion(earthQi);
+  const h = rm - RE - groundUnder(_de) - (vessel.com.y - vessel.ymin);
+  _du.set(r[0], r[1], r[2]).divideScalar(rm); _dv.set(v[0] - OMEGA * r[2], v[1], v[2] + OMEGA * r[0]);
+  landGuide(A, _du, _dv, h, F / vessel.m, Fmin / vessel.m, MU / (rm * rm), null, 0.5 * vessel.cdaB / vessel.m, rm - RE - h);
+  A.dir.copy(LG.dir); vessel.throttle = LG.thr;
 }
 
 // ---- crew access arm: swings to the gantry level just below the hatch of the craft on that pad
@@ -988,6 +1163,11 @@ function aeroTorque(rho, ux, uy, uz, u) {   // body frame: slender-body nose for
     for (const f of vessel.fins) { const ff = Q * f.tp.fin.area * f.tp.fin.k * sa; push(f.cx, f.cy, f.cz, lx * ff, 0, lz * ff); }
   }
   for (const ch of vessel.chutes) if (ch.state === 'open') { const fc = Q * ch.ccda / u; push(ch.cx, ch.y + ch.h, ch.cz, -ub.x * fc, -ub.y * fc, -ub.z * fc); }
+  // pitch / yaw damping: a drag area at lever l swinging at ω sees a crossflow ω·l, which tilts its force by ω·l / u -> torque ½ρu·CdA·l²·ω
+  const c = vessel.com, lead = ub.y > 0 ? vessel.ymax - c.y : c.y - vessel.ymin;   // the leading face (moving nose-first: top)
+  let k = (ub.y > 0 ? vessel.cdaF : vessel.cdaB) * lead * lead;
+  for (const ch of vessel.chutes) if (ch.state === 'open') { const ly = ch.y + ch.h - c.y; k += ch.ccda * (ly * ly + ch.cx * ch.cx + ch.cz * ch.cz); }
+  k *= 0.5 * rho * u; vessel.tqExt.x -= k * vessel.w.x; vessel.tqExt.z -= k * vessel.w.z;
 }
 function chutesUpdate(qd, alt, dt) {   // armed chutes open at a safe dynamic pressure and altitude, fill over seconds (reefing); above the limit they tear
   let cda = 0, changed = false;
@@ -1057,11 +1237,12 @@ function step(dt) {
   // engineering-mode structural failures (struts raise the G limit)
   vessel.gBreak = vessel.gNow > vessel.gLimit ? vessel.gBreak + dt : 0;
   if (vessel.gBreak > 0.1) return destroy(`${vessel.crew ? 'Crew G limit' : 'Structural failure'} at ${vessel.gNow.toFixed(1)} G (limit ${vessel.gLimit} G)`);
-  const aLoad = Math.min(vessel.alpha, Math.PI - vessel.alpha);   // crossflow load: nose-first or tail-first alike (capsules fly shield-first)
-  if (qd > 15e3 && aLoad > 15 * D2R) return destroy(`Aerodynamic break-up (q ${(qd / 1000).toFixed(0)} kPa, ${(aLoad / D2R).toFixed(0)}° off the airflow)`);
+  const aLoad = Math.min(vessel.alpha, Math.PI - vessel.alpha);   // crossflow bending load on slender stacks (L > 3 D), nose- or tail-first; blunt capsules take any angle
+  if (qd > 15e3 && aLoad > 15 * D2R && vessel.ymax - vessel.ymin > 6 * vessel.R) return destroy(`Aerodynamic break-up (q ${(qd / 1000).toFixed(0)} kPa, ${(aLoad / D2R).toFixed(0)}° off the airflow)`);
   heating(rho, ux, uy, uz, u, rn - RE, dt); if (vessel.status !== 'flight') return;
   if (F > 0) { vessel.dvAcc.addScaledVector(PH.axis, F / vessel.m * dt); nodeTick(); }   // thrust Δv so far (manoeuvre node bookkeeping)
   if (rn - RE < 9000) groundContact(u, ux, uy, uz);   // ETOPO peaks reach 8.8 km
+  if (vessel.assist?.phase === 'land') landAssist();
 }
 
 function groundContact(u, ux, uy, uz) {
@@ -1100,11 +1281,18 @@ function destroy(why) { vessel.status = 'destroyed'; vessel.msgDestroy = why; ve
 // insertion like a real upper stage: steer to a target vertical speed, burn until horizontal speed is circular.
 const TARGET_ALT = 200e3;
 function assistUpdate() {   // 10 Hz of sim time
-  const A = vessel.assist; if (!A || vessel.status === 'destroyed') return;
+  const A = vessel.assist; if (!A || vessel.status === 'destroyed' || A.phase === 'land') return;
   const r = vessel.r, v = vessel.v, rm = Math.hypot(r[0], r[1], r[2]), h = rm - RE;
   const up = _a.set(r[0], r[1], r[2]).divideScalar(rm);
   const burning = e => e.eng && e.lit && vessel.pool[e.g + ':' + e.eng.fuel] > 0;
   if (vessel.status === 'pad') { if (!vessel.parts.some(burning) && vessel.stageIdx < vessel.craft.nStages) stage(); A.dir.copy(up); return; }
+  if (A.bs?.s !== vessel.stageIdx) {   // the stage that drops next: if it can fly home, keep its landing propellant
+    const b = boosterSpec(nextDropParts()); A.bs = { s: vessel.stageIdx, b, res: b ? b.dry * (Math.exp(BOOST_DV / (b.ispSL * G0)) - 1) : 0 };
+  }
+  if (A.bs.b && A.bs.b.engs.some(e => e.lit)) {
+    let prop = 0; for (const p of A.bs.b.tanks) prop += p.m - p.dry;
+    if (prop <= A.bs.res) { for (const e of A.bs.b.engs) e.lit = false; note(`MECO — the booster keeps ${(prop / 1000).toFixed(1)} t for its landing`); }
+  }
   // auto-stage 1.5 s after any lit engine burns out (boosters, then cores), never just to arm chutes
   const lit = vessel.parts.some(burning), out = vessel.parts.some(e => e.eng && e.lit && !burning(e));
   const useful = stageActions(vessel.stageIdx).some(p => p.tp.eng || p.tp.act === 'decouple' || p.tp.act === 'jettison');
@@ -1281,6 +1469,7 @@ function keyAction(e) {   // a key press: from the keyboard, or { code, key } fr
   if (e.code === 'KeyG') toggleAssist();
   if (e.code === 'Digit4') { if (!NODE.on) note('No node — Y to place one'); else { vessel.sas = 'node'; vessel.sasOn = true; } }
   if (e.code === 'KeyM') mapToggle();
+  if (e.code === 'KeyV') { if (!DRONES.length) note('No booster to watch'); else { WATCH.on = !WATCH.on; note(WATCH.on ? 'Watching the booster — V back' : 'Back to your vessel'); } }
   if (e.code === 'KeyY') nodeCycle();
   if (e.code === 'F5') quicksave();
   if (e.code === 'KeyN') netPrompt();
@@ -1295,7 +1484,7 @@ const TOUCH = { on: false, x: 0, z: 0, run: false, el: null, stick: null, knob: 
 const TOUCH_BTN = {
   foot: [['Use', 'KeyF'], ['Board', 'KeyB'], ['Lift ▲', 'KeyE'], ['Lift ▼', 'KeyQ'], ['Travel', 'travel'], ['Multi', 'KeyN']],
   flight: [['Stage', 'Space'], ['Assist', 'KeyG'], ['Thr +', 'ShiftLeft', 1], ['Thr −', 'KeyC', 1], ['Full', 'KeyZ'], ['Cut', 'KeyX'], ['Roll ◀', 'KeyQ', 1], ['Roll ▶', 'KeyE', 1],
-    ['SAS', 'KeyT'], ['Prograde', 'Digit2'], ['Retro', 'Digit3'], ['RCS', 'KeyR'], ['Warp −', 'Comma'], ['Warp +', 'Period'], ['Map', 'KeyM'], ['Save', 'F5'], ['Load', 'F9'], ['Revert', 'Backspace'], ['Exit', 'KeyF']],
+    ['SAS', 'KeyT'], ['Prograde', 'Digit2'], ['Retro', 'Digit3'], ['RCS', 'KeyR'], ['Warp −', 'Comma'], ['Warp +', 'Period'], ['Map', 'KeyM'], ['Booster', 'KeyV'], ['Save', 'F5'], ['Load', 'F9'], ['Revert', 'Backspace'], ['Exit', 'KeyF']],
   map: [['Flight', 'KeyM'], ['Node', 'KeyY'], ['Pro +', 'KeyU', 1], ['Pro −', 'KeyJ', 1], ['Nrm +', 'KeyI', 1], ['Nrm −', 'KeyK', 1], ['Rad +', 'KeyO', 1], ['Rad −', 'KeyL', 1],
     ['To node', 'Digit4'], ['Stage', 'Space'], ['Thr +', 'ShiftLeft', 1], ['Thr −', 'KeyC', 1], ['Cut', 'KeyX'], ['Warp −', 'Comma'], ['Warp +', 'Period']],
   build: [['Exit', 'KeyF'], ['Remove', 'KeyX'], ['Symmetry', 'KeyZ'], ['Up', 'Space', 1], ['Down', 'KeyC', 1]],
@@ -1385,7 +1574,9 @@ renderer.domElement.addEventListener('pointerup', touchEnd); renderer.domElement
 function touchSet() { return TOUCH.travel && mode === 'foot' ? 'travel' : mode === 'flight' && MAP.on ? 'map' : mode; }
 function touchUpdate() { if (TOUCH.el && TOUCH.mode !== touchSet()) touchButtons(); }
 function toggleAssist() {
-  if (vessel.assist) { vessel.assist = null; note('Ascent assist off'); }
+  const r = vessel.r, v = vessel.v, rm = Math.hypot(r[0], r[1], r[2]), vUp = (r[0] * v[0] + r[1] * v[1] + r[2] * v[2]) / rm;
+  if (vessel.assist) { vessel.assist = null; note('Assist off'); }
+  else if (vessel.status === 'flight' && vUp < -1 && (rm - RE < ATM_TOP || elements(r, v).pe < 0)) { vessel.assist = { phase: 'land', dir: new THREE.Vector3(), burn: false }; vessel.throttle = 0; note('Landing assist: engines-first, hoverslam, soft touchdown'); }
   else if (vessel.status === 'pad' || vessel.status === 'flight') { vessel.assist = { phase: 'ascent', dir: new THREE.Vector3(), stageAt: -1 }; vessel.throttle = 1; note('Ascent assist: 200 km circular'); }
 }
 function readFlightInput(dt) {
@@ -1965,6 +2156,8 @@ const PRESETS = [
     const core = b.down(ist, 'tank.kl.J.2.5'), core2 = b.down(core, 'tank.kl.J.2.5'); b.down(core2, 'eng.sl.2.5'); b.side(b.ring(core2, 'sep.rad', 0.4, 2), 'srb.1.25'); return b.c; },
   () => { const b = PB('Sounding hop (drone, ~27 km, chutes)'), pr = b.root('probe.1.25'); b.up(b.up(b.up(pr, 'chute.drogue.1.25'), 'chute.main.1.25'), 'nose.1.25');
     const srb = b.down(b.down(pr, 'dec.1.25'), 'srb.s'); b.ring(srb, 'fin.delta.S', 0.08, 4); return b.c; },
+  () => { const b = PB('Hopper (Grasshopper class: hop, then G lands it)'), pr = b.root('probe.2.5'), t = b.down(pr, 'tank.kl.M.2.5');
+    b.down(t, 'eng.sl.1.25'); b.ring(t, 'leg.2.5', 0, 4, Math.PI / 4); return b.c; },
 ];
 const STORE = { list: 'fmttm.crafts.v1', cur: 'fmttm.craft.current.v1' };
 const storeGet = k => { try { return JSON.parse(localStorage.getItem(k)) || null; } catch { return null; } };
@@ -2246,6 +2439,7 @@ function warpCap() {   // highest warp this player's situation allows, and why
   for (const e of vessel.parts) if (e.eng && e.lit && vessel.pool[e.g + ':' + e.eng.fuel] > 0 && (e.eng.solid || vessel.throttle > 0)) { burning = true; break; }
   const thrusting = vessel.thrust > 0 || vessel.releaseT > 0 || burning;
   if (mode !== 'flight') return [PHYS_WARP_MAX, mode === 'foot' ? 'on foot' : 'in the hangar'];
+  if (dronesFlying()) return [PHYS_WARP_MAX, 'booster landing'];
   if (st === 'flight' && thrusting) return [PHYS_WARP_MAX, 'thrusting'];
   if (st === 'flight' && alt < ATM_TOP) return [PHYS_WARP_MAX, 'in atmosphere'];
   if (st === 'pad' && thrusting) return [PHYS_WARP_MAX, 'engines lit'];
@@ -2299,6 +2493,7 @@ function simulate(fdt) {
     const far = Math.hypot(d.r[0] - r[0], d.r[1] - r[1], d.r[2] - r[2]) > 25e3, low = Math.hypot(d.r[0], d.r[1], d.r[2]) < RE;
     if (far || low) { scene.remove(d.root); d.root.traverse(o => o.geometry?.dispose()); debris.splice(i, 1); }
   }
+  dronesTick(sdt);
   NET.want = want; NET.cap = cap;
   return warp;
 }
@@ -2320,7 +2515,7 @@ function place() {
     camECI.set(Math.cos(MAP.pitch) * Math.sin(MAP.yaw), Math.sin(MAP.pitch), Math.cos(MAP.pitch) * Math.cos(MAP.yaw)).multiplyScalar(MAP.dist);
     camera.up.set(0, 1, 0);
   } else {
-    const r = vessel.r; _b.set(r[0], r[1], r[2]).normalize();               // radial up at the vessel
+    const r = (watched() || vessel).r; _b.set(r[0], r[1], r[2]).normalize();               // radial up at the vessel (or the watched booster)
     const east = _c.set(0, 1, 0).cross(_b).normalize(), south = _d.copy(east).cross(_b);
     _a.copy(east).multiplyScalar(-Math.cos(camPitch) * Math.cos(camYaw)).addScaledVector(south, Math.cos(camPitch) * Math.sin(camYaw)).addScaledVector(_b, Math.sin(camPitch));
     camECI.set(r[0], r[1], r[2]).addScaledVector(_a, camDist);
@@ -2329,11 +2524,11 @@ function place() {
   if (camECI.distanceTo(origin) > 2000) origin.copy(camECI);
   if (xr) {
     rig.position.copy(camECI).sub(origin);
-    if (mode === 'flight') { if (MAP.on) _a.copy(origin).negate(); else _a.set(vessel.r[0] - origin.x, vessel.r[1] - origin.y, vessel.r[2] - origin.z); rig.quaternion.setFromRotationMatrix(_m4.lookAt(rig.position, _a, camera.up)); }
+    if (mode === 'flight') { const tr = (watched() || vessel).r; if (MAP.on) _a.copy(origin).negate(); else _a.set(tr[0] - origin.x, tr[1] - origin.y, tr[2] - origin.z); rig.quaternion.setFromRotationMatrix(_m4.lookAt(rig.position, _a, camera.up)); }
   } else {
     camera.position.copy(camECI).sub(origin);
     if (mode === 'flight' && MAP.on) camera.lookAt(-origin.x, -origin.y, -origin.z);
-    else if (mode === 'flight') camera.lookAt(vessel.r[0] - origin.x, vessel.r[1] - origin.y, vessel.r[2] - origin.z);
+    else if (mode === 'flight') { const tr = (watched() || vessel).r; camera.lookAt(tr[0] - origin.x, tr[1] - origin.y, tr[2] - origin.z); }
   }
   // vessel
   vessel.root.position.set(vessel.r[0] - origin.x, vessel.r[1] - origin.y, vessel.r[2] - origin.z); vessel.root.quaternion.copy(vessel.q);
@@ -2350,6 +2545,7 @@ function place() {
     ch.canopy.position.set(ch.cx, ch.y + ch.h + 1.4 * rf + 2, ch.cz); ch.canopy.scale.set(r, 0.6 * r, r);
   }
   for (const d of debris) { d.root.position.set(d.r[0] - origin.x, d.r[1] - origin.y, d.r[2] - origin.z); d.root.quaternion.copy(d.q); }
+  dronesPlace();
   mapUpdate();
   // Earth
   farEarth.position.set(-origin.x, -origin.y, -origin.z); farEarth.quaternion.copy(earthQ);
@@ -2413,7 +2609,7 @@ surface spd  ${Math.hypot(ux, uy, uz).toFixed(1)} m/s
 Ap ${o.ap === Infinity ? 'escape' : fmtD(o.ap)}   Pe ${fmtD(o.pe)}
 T-Ap ${fmtT(o.tAp)}  incl ${o.inc.toFixed(2)}°
 dyn press    ${(vessel.q_dyn / 1000).toFixed(1)} kPa (max ${(vessel.maxQ / 1000).toFixed(1)})
-AoA ${(vessel.alpha / D2R).toFixed(1)}°   G ${vessel.gNow.toFixed(2)}${heatLine()}${nodeLine()}`;
+AoA ${(vessel.alpha / D2R).toFixed(1)}°   G ${vessel.gNow.toFixed(2)}${heatLine()}${nodeLine()}${boosterLine()}`;
   hud2.textContent =
 `mass ${(vessel.m / 1000).toFixed(1)} t   thr ${(vessel.throttle * 100).toFixed(0)} %
 thrust ${(F / 1000).toFixed(0)} kN   TWR ${twr.toFixed(2)}
@@ -2426,6 +2622,12 @@ next stage ${vessel.stageIdx + 1}/${vessel.craft.nStages}: ${next.join(', ') || 
   if (renderer.xr.isPresenting) xrHud(hud.textContent + '\n' + hud2.textContent + '\n' + (msgT ? msgEl.textContent : ''));
 }
 
+function boosterLine() {   // the latest recoverable booster
+  const D = DRONES[DRONES.length - 1]; if (!D) return '';
+  const rm = Math.hypot(D.r[0], D.r[1], D.r[2]), u = Math.hypot(D.v[0] - OMEGA * D.r[2], D.v[1], D.v[2] + OMEGA * D.r[0]);
+  if (D.phase === 'landed' || D.phase === 'lost') return `\nBOOSTER ${D.phase}`;
+  return `\nBOOSTER ${D.phase} ${((rm - RE) / 1000).toFixed(1)} km  ${u.toFixed(0)} m/s  prop ${(D.prop / 1000).toFixed(1)} t${WATCH.on ? '' : '  (V watch)'}`;
+}
 function heatLine() {   // hottest part against its limit (shown once anything warms up)
   const p = vessel.hot; if (!p || p.T < 400) return '';
   const sh = vessel.parts.find(q => q.tp.shield);
@@ -2459,7 +2661,7 @@ renderer.setAnimationLoop(t => {
 
 if (TEST) window.__sim = { vessel, C, P, ORB, elements, stage, board, keys, debris, get simT() { return simT; },
   assist() { vessel.assist = { phase: 'ascent', dir: new THREE.Vector3(), stageAt: -1 }; vessel.throttle = 1; },
-  run(sec) { const n = Math.round(sec / DT); for (let i = 0; i < n; i++) { simT += DT; updateEarth(); step(DT); assistT += DT; if (assistT >= 0.1) { assistT = 0; assistUpdate(); } } },
+  run(sec) { const n = Math.round(sec / DT); for (let i = 0; i < n; i++) { simT += DT; updateEarth(); step(DT); dronesTick(DT); assistT += DT; if (assistT >= 0.1) { assistT = 0; assistUpdate(); } } }, DRONES, WATCH, toggleAssist,
   coast(sec) { keplerStep(vessel.r, vessel.v, sec); simT += sec; updateEarth(); },
   walk(code, sec) { keys.add(code); const n = Math.round(sec * 60); for (let i = 0; i < n; i++) updateFoot(1 / 60); keys.delete(code); },
   liftKey, surfaceBelow, mode: () => mode, ED, PRESETS, compileCraft, dvSim, poolsOf, edEnter, edExit, edLaunch, edPress, edRelease, edDelete, edNodes, edPointer, interact,
