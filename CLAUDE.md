@@ -108,7 +108,7 @@ Fixed in pass 2:
 - Staging confusion → auto staging by stack depth (engines deepest first, decoupler fires with the next ignition, separators / fairings after, chutes last); drag chips for manual; HUD lists what the next stage does; Δv / TWR / burn time per burn from a staged burn-out simulation.
 
 Planned (each later pass must add its part):
-- Pass 4 done. Art pass (approved): 1 Earth + atmosphere (done), 2 launch complex + part materials (done), 3 engine plumes / re-entry plasma / smoke (done), 4 clouds (done).
+- Pass 4 done. Art pass (approved): 1 Earth + atmosphere (done), 2 launch complex + part materials (done), 3 engine plumes / re-entry plasma / smoke (done), 4 clouds (done). Moon pass: M1 ephemerides, n-body flight, map, landing (done); M2 lunar surface detail, 1/6 g walking, Moon landing assist; M3 lunar contracts, free return, 11 km/s re-entry.
 
 ## Pass log
 ### Pass 1 (done; in-game check needed)
@@ -255,3 +255,13 @@ Planned (each later pass must add its part):
 - Layer (`CLOUD`): polar grid round the camera's nadir (72 geometric rings out to the clouds' horizon, map height by vertex fetch), drawn at the nearest cloud surface (top from above, base below: base = top − 1 km − τ/8 km, ≥ 600 m). Opacity 1 − e^(−τ/μv); two-stream light (g 0.85): reflected 1 − T from above, diffuse transmitted from below (direct sun and the sky behind show through the blend). Above 16 km it draws before the air passes (hazed by them), below after the opaque scene with the scene haze.
 - Shadows: the ground (`earthMat`) takes the two-stream transmittance of the cloud where the sun ray crosses its mid height. CPU twin (`cloudLight`): sun light × e^(−τ/μs) on the sun ray, sky light and haze colour → the cloud base overhead / cloud sides toward the horizon, cloud tops below raise the ground light; inside a cloud: scene fog = the cloud's extinction plus a shell at 3 visibility lengths.
 - Tested headless (cl.cjs, cl2.cjs): pad (clear, as the data), 9 / 25 / 90 km, orbit, map (real cloud systems); forced 50 % cover τ 10 at 3 km: broken cloud from below and above, sun shadowed; real overcast (Dec 5 data) and in-cloud fog with the rocket visible at 80 m; GPU = CPU hash.
+
+### Moon pass, step 1: the real Moon, n-body flight, landing (done; in-game check needed)
+- Clock: simT 0 = 2026-12-01 12:00 UTC (JD 2461376.0), TT = UT + 69.2 s; Earth rotation from GMST (Meeus 12.4). Sun: Meeus ch. 25. Moon: Meeus ch. 47 (ELP truncated); checked against JPL Horizons, < 40" and < 40 km. Ephemeris cache `EPH`: 600 s nodes, Hermite for the Moon, linear for the Sun.
+- Moon orientation: IAU WGCCRE 2009 (E1-E13), precessed to date; sub-Earth point within 0.01° of Horizons. μ 4.9048695e12, R 1737.4 km, sphere of influence 66,100 km.
+- Gravity: Earth + Moon + Sun (third bodies direct minus indirect) in RK4 physics and in an adaptive Dormand-Prince 5(4) `propagate` (1 mm + 1e-11 r per step) for rails, EVA, remote vessels and the map. Proper acceleration (G, felt weight) subtracts the third-body pull.
+- Landing: below 12 km over the Moon (`MOON_LOW`) no rails, LOLA contact (legs < 6 m/s, tilt < 0.45 rad); landed craft ride the Moon's rotation (`vessel.body`); liftoff works. Quicksave v2 keeps the body. NET_PROTO 6 (packets att 2 = on the Moon).
+- Map: B toggles Earth / Moon focus; conic when it is good enough, else a 10-day numeric path in up to 3 patches (each in its ruling body's frame) with the Moon closest approach; HUD "Moon closest X in T" / "MOON impact". SAS pro / retro, readouts and nodes relative to the ruling body (ground-relative low down).
+- Look: `assets/moon.jpg` (LROC WAC colour 4096 px), `assets/moon_dem.bin.gz` (LOLA 0.25°, int16), `assets/moon_nrm.jpg` (LOLA slopes) by `tools/make_moon_tex.py`. Lommel-Seeliger with the Moon's phase law (0.026 α + 4e-9 α⁴), earthshine (Earth albedo 0.367), the Earth's umbra / penumbra. Displaced sphere far, LOD rings (`mPatches`, the Earth's `Patch` on LOLA heights) near, the sphere holed under them. Eclipses dim the sun light and solar power (`moonVeil`); regolith sky light near the surface (`envMoon`).
+- Tested headless: Horizons comparison; 100 km lunar orbit ±0.4 km over a day; LEO a unchanged over 10 orbits; TLI 3193 m/s → 100 km pericynthion after 2.42 d, map prediction within 0.1 km; capture 2939 × 57 km; 20 m drop destroyed at 8 m/s, 5 m drop landed 4.0 m/s at 0.166 G; landed 3 days fixed; quickload on the Moon; liftoff; craft sits on the visible ground.
+
