@@ -108,7 +108,7 @@ Fixed in pass 2:
 - Staging confusion → auto staging by stack depth (engines deepest first, decoupler fires with the next ignition, separators / fairings after, chutes last); drag chips for manual; HUD lists what the next stage does; Δv / TWR / burn time per burn from a staged burn-out simulation.
 
 Planned (each later pass must add its part):
-- Replayability leftovers: contracts for rendezvous with a staged booster and booster-on-pad landing.
+- Replayability leftovers: a rendezvous contract with a staged booster.
 - Interiors / VR (pass 4): long ascents seated in VR need comfort (fixed horizon option, vignette), and a cockpit view of the HUD numbers.
 
 ## Pass log
@@ -190,3 +190,10 @@ Planned (each later pass must add its part):
 - Every part has `cost` (USD): engines and crew parts at public-figure order (Merlin 1D 1 M, 9-cluster 9.5 M, RD-180 25 M, RL-10 17 M, J-2 class 20 M, MVac 2 M, Dragon-class capsule 90 M), structure by dry mass (tanks 1.2 k$/kg, LH2 tanks 2 k$/kg, pyros / legs / fairings 3 k$/kg, guidance avionics 12 k$/kg). Propellant: RP-1/LOX 0.5 $/kg, LH2/LOX 0.85 $/kg, hydrazine 200 $/kg. Falcon-class 154 M, Atlas-class 93 M, Hopper 12 M, sounding 2.6 M. Hangar HUD shows the cost.
 - `CAR` (localStorage `fmttm.career.v1`, toggle on the board, off = sandbox): start 250 M. Paid at ignition on the pad (not enough money: the engines stay cold). Ending a flight (revert / new craft / quickload) with the vehicle landed or splashed refunds 90 % of its hardware; scrubbed on the pad refunds all plus the propellant left; a booster that lands itself refunds 90 % of its hardware at touchdown. Contracts pay once (orbit 60 M, plane orbit 80 M, GTO 120 M, hop 8 M, sounding 15 M, splash 50 M; 60 % + 40 % by accuracy, ×1.2 with failures). Flight ids (`vessel.flight`, in quicksave) stop double refunds through quickload. Per device; no protocol change.
 - Tested headless: Hopper launch −12.35 M, landed and reverted +11.1 M; pad scrub refunds; 1 M funds keeps the Falcon on the clamps; Falcon −154 M, booster landing +45.5 M; regressions (errors, editor, mobile, file, fx, multiplayer, entry, booster 0.0 m) pass.
+
+### Return to launch site: LZ-1 + RTLS contract (done; in-game check needed)
+- LZ-1: levelled 80 × 80 m slab 2.1 km from the pad (local 1500, 1500), fast travel 7 (touch 'LZ-1', VR cycles 7). Contract "Return to launch site" pays 30 M, done when the booster lands within 40 m of the centre.
+- With the contract active, the separated booster holds attitude 8 s (`RTLS_WAIT`) while `rtlsSolve` (generator, `RTLS_RATE` steps per sim second, never a frame spike) plans the boostback. Boostback guidance is the real kind: three engines push the drag-free impact point (`vacImpact`, Kepler to the LZ radius) onto an aim point, throttle back in the last 8 km, cut inside the 1/60 s step. The solver only moves the aim point (secant on the touchdown miss: first flown without the landing divert so the miss is smooth, then the last metres with it) and keeps the best tested aim. Fails over to a droneship with a note.
+- The ascent assist keeps MECO propellant for RTLS: dry × (e^((900 + 1.5 vh + 1000) / ve) − 1).
+- Fixes found on the way: the entry burn lights only once the booster has turned retrograde (it was thrusting during the flip, 30 km off); landing-burn ignition is checked adaptively (every step near ignition, was every 15 steps = 30 m of scatter); braking credits a third of the present drag (drag falls with v²; a heavy booster crashed at 30 m/s).
+- Tested headless: 5 RTLS runs land 0.0-2.5 m from the centre, prediction = result; forced failure lands on the droneship 0.9 m; Falcon droneship 0.8 m; hopper, plane contract 0.00°, failures, career, t11 entry, multiplayer, editor, mobile, file regressions pass.

@@ -33,7 +33,7 @@ Phone / tablet: hold it sideways. Left thumb stick (push to the rim to run), rig
 Crew figure: "Cooper" by Julien Hondaa, CC BY-SA 4.0 (adapted: rigged, grey). Motion: Mixamo locomotion.
 
 On foot: WASD walk, Shift run, mouse look, E/Q elevator up/down (or call),
-F interact (hangar console: design + launch · crew-arm hatch: board · bunker: mission board), 1-6 fast travel, B board now, P missions.
+F interact (hangar console: design + launch · crew-arm hatch: board · bunker: mission board), 1-7 fast travel, B board now, P missions.
 Hangar: click a part, then a node (or a hull side for radial parts); right-drag look, WASD/Space/C fly.
 Flight: Space stage, Shift/C throttle, Z full, X cut, WASD pitch/yaw, Q/E roll,
 T SAS, 1 hold / 2 prograde / 3 retrograde / 4 node, R RCS, G assist (pad to 200 km orbit; while falling: powered landing), V watch the booster,
@@ -42,7 +42,7 @@ Backspace revert to pad, F leave vessel (when landed at the site).</div></div>
 <div id="help"><div><h1>Controls</h1>ON FOOT
   WASD walk · Shift run · mouse look · E elevator up / call · Q elevator down
   F interact: hangar console (VAB floor, fast travel 3) · crew-arm hatch · bunker consoles (mission board, launch control) · B board from anywhere · P mission board
-  1 pad deck · 2 crew arm · 3 VAB floor (hangar console) · 4 VAB top catwalk · 5 bunker · 6 beach
+  1 pad deck · 2 crew arm · 3 VAB floor (hangar console) · 4 VAB top catwalk · 5 bunker · 6 beach · 7 Landing Zone 1
 HANGAR (1:1 on the launcher platform; the panel works with mouse or VR ray)
   click a part in the panel, then click an open node (stack) or a hull side (radial); symmetry ×1-6, sizes 1.25/2.5/3.75 m
   right-drag look · WASD fly · Space/E up · C/Q down · Shift fast · X / Delete remove the part under the cursor (and what hangs on it)
@@ -454,7 +454,7 @@ function buildComplex() {
   box(MAT.struct, VX - 30, 0.3, -25, VX + 30, 7.9, 25);     // mobile launcher platform (49 x 41 x 7.6 m class): the hangar build stand
   box(MAT.inter, VX + 35.6, 0.3, 35, VX + 36.4, 1.1, 37); C.hangarConsole = new THREE.Vector3(VX + 36, 1, 36);
   // ---------- launch control bunker (blockhouse), door on the east
-  const BX = -420, BZ = -260, bx = 10, bz = 6, bh = 4; C.bunker = [BX, BZ];
+  const BX = -420, BZ = -260, bx = 10, bz = 6, bh = 4; C.bunker = [BX, BZ]; C.teleports = [null, null, null, null, null, null, null];
   box(MAT.struct, BX - bx - 1, -1, BZ - bz - 1, BX + bx + 1, 0.2, BZ + bz + 1);
   box(MAT.struct, BX - bx - 1, -1, BZ - bz - 1, BX - bx, bh, BZ + bz + 1);
   box(MAT.struct, BX - bx, -1, BZ - bz - 1, BX + bx, bh, BZ - bz); box(MAT.struct, BX - bx, -1, BZ + bz, BX + bx, bh, BZ + bz + 1);
@@ -463,13 +463,20 @@ function buildComplex() {
   box(MAT.struct, BX - bx - 1, bh, BZ - bz - 1, BX + bx + 1, bh + 1.5, BZ + bz + 1);
   C.consoles = [];
   for (const dz of [-3.5, 0, 3.5]) { box(MAT.inter, BX - 6, 0.2, BZ + dz - 1.2, BX - 5.2, 1.0, BZ + dz + 1.2); C.consoles.push(new THREE.Vector3(BX - 5.6, 1, BZ + dz)); }
+  // ---------- Landing Zone 1 (LZ-1 class: a levelled concrete pad 2 km south-east of pad A, for boosters flying back)
+  { const LX = 1500, LZ = 1500, hw = 40; let lo = Infinity, hi = -Infinity;
+    for (let x = -hw; x <= hw; x += 10) for (let z = -hw; z <= hw; z += 10) { const y = terrainHLocal(LX + x, LZ + z) - ((LX + x) ** 2 + (LZ + z) ** 2) / (2 * RE); lo = Math.min(lo, y); hi = Math.max(hi, y); }
+    box(MAT.struct, LX - hw, lo - 1, LZ - hw, LX + hw, hi + 0.3, LZ + hw);
+    for (const [a, b, c, d] of [[-1, 1, -36, -34], [-1, 1, 34, 36], [-36, -34, -1, 1], [34, 36, -1, 1], [-1, 1, -12, 12], [-12, 12, -1, 1]])
+      box(MAT.inter, LX + a, hi + 0.3, LZ + c, LX + b, hi + 0.32, LZ + d, false);   // markings: ring ticks and the cross
+    C.lz = new THREE.Vector3(LX, hi + 0.3, LZ); C.lzE = localToEcef(C.lz, new THREE.Vector3()); C.teleports[6] = [LX - 30, hi + 0.3, LZ, Math.PI / 2]; }
   // ---------- merge statics (one draw call per material)
   const root = new THREE.Group();
   for (const [mat, list] of buckets) { root.add(new THREE.Mesh(mergeGeometries(list), mat)); list.forEach(g => g.dispose()); }
   C.lifts = [C.pads[0].lift, C.pads[1].lift, C.vabLift];
   for (const L of C.lifts) root.add(L.group);
   for (const pd of C.pads) root.add(pd.arm.group, pd.arm.gateGroup);
-  C.teleports = [null, null, [VX + 40, 0.3, 40, -1.6], [ix0 + 2, 120, 0, -1.6], [BX + 6, 0.2, BZ, 1.6], null];
+  C.teleports[2] = [VX + 40, 0.3, 40, -1.6]; C.teleports[3] = [ix0 + 2, 120, 0, -1.6]; C.teleports[4] = [BX + 6, 0.2, BZ, 1.6];
   let cx = 200; while (cx < 30000 && terrainHLocal(cx, 0) + SITE_ELEV > 0) cx += 25;   // beach: first water due east
   C.teleports[5] = [cx - 40, terrainHLocal(cx - 40, 0) - (cx - 40) ** 2 / (2 * RE), 0, -Math.PI / 2];
   scene.add(root); return root;
@@ -840,10 +847,12 @@ function spawnDebris(groups, dc, m, dir) {   // dc: the piece's CoM in body axes
 // =============================================================== recovered boosters (Falcon-style): entry burn, engines-first descent, hoverslam onto a droneship
 // A dropped stage with landing legs, grid fins (or a guidance unit) and throttleable engines flies itself down. Point mass with
 // gravity, drag and thrust along its own axis, which slews at a finite rate. Its trajectory is flown ahead once at separation
-// (same steps, same guidance) and the droneship waits where it will come down.
+// (same steps, same guidance) and the droneship waits where it will come down. With a return-to-launch-site contract it
+// flips and burns back instead: the boostback's heading and length are found by shooting (the same deterministic flight,
+// flown ahead with Newton / Broyden steps on the touchdown miss) so it comes down on Landing Zone 1.
 const DRONES = [], DDT = 1 / 60, BOOST_DV = 900, BARGE_DECK = 3, BARGE_R = 30;   // reserve Δv: entry ~450 + landing ~300 m/s + margin
 const BARGE = (() => { const g = new THREE.Group(); g.add(new THREE.Mesh(new THREE.BoxGeometry(52, 7.5, 91).translate(0, BARGE_DECK - 3.75, 0), MAT.struct), new THREE.Mesh(new THREE.BoxGeometry(52, 4, 1.5).translate(0, BARGE_DECK + 2, -44.5), MAT.struct)); return g; })();   // OCISLY-class 91 x 52 m, deck 3 m above the sea
-const _dw = new THREE.Vector3(), LG = { dir: new THREE.Vector3(), thr: 0 }, _lgh = new THREE.Vector3(), _du = new THREE.Vector3(), _dv = new THREE.Vector3(), _de = new THREE.Vector3(), _dn = new THREE.Vector3(), _dq = new THREE.Quaternion();
+const _dw = new THREE.Vector3(), _doff = new THREE.Vector3(), LG = { dir: new THREE.Vector3(), thr: 0 }, _lgh = new THREE.Vector3(), _du = new THREE.Vector3(), _dv = new THREE.Vector3(), _de = new THREE.Vector3(), _dn = new THREE.Vector3(), _dq = new THREE.Quaternion();
 function boosterSpec(parts) {   // can this stage fly itself home? legs, grid fins or a guidance unit, throttleable engines, no crew
   let legs = 0, guide = false, crew = 0, n = 0, F = 0; const engs = [];
   for (const p of parts) { const t = p.tp; if (t.leg) legs++; if (t.kind === 'grid' || t.control) guide = true; crew += t.crew || 0; if (t.eng && !t.eng.solid) engs.push(p); }
@@ -871,17 +880,18 @@ function landGuide(st, up, u, h, aMax, aMin, g, off, kd, alt0) {
   if (!st.burn) {
     LG.dir.copy(u).negate().addScaledVector(up, Math.max(0, 60 - us)).normalize(); LG.thr = 0;   // retrograde; engines down while slow (near apex retrograde is undefined)
     if (vdown <= 0 || h > 40e3 || (st.chk = (st.chk || 0) - 1) > 0) return LG;
-    st.chk = 15;   // look ahead every 15 steps (margin for the delay below)
-    if (stopHeight(h, vdown, Math.sqrt(Math.max(us * us - vdown * vdown, 0)), 0.8 * aMax, g, kd, alt0) > 15 + 0.3 * vdown) return LG;
+    const left = stopHeight(h, vdown, Math.sqrt(Math.max(us * us - vdown * vdown, 0)), 0.8 * aMax, g, kd, alt0) - 15 - 0.3 * vdown;
+    st.chk = clamp(Math.floor(30 * left / vdown), 1, 15);   // look ahead again in half the time the margin lasts (at most 15 steps): ignition on the right step
+    if (left > 0) return LG;
     st.burn = true;
   }
   const vt = Math.min(1.5 + 0.12 * Math.max(h, 0), 40);   // descent rate to hold near the ground
   if (h > 25 && us > 15) {   // braking along retrograde: vertical deceleration (thrust + drag) to reach 15 m at 3 m/s
-    const cosv = clamp(vdown / us, 0.3, 1), aV = Math.max(vdown * vdown - 9, 0) / (2 * Math.max(h - 15, 1)) + g - kd * atmosphere(alt0 + h) * us * vdown;   // 3 m/s at 15 m
+    const cosv = clamp(vdown / us, 0.3, 1), aV = Math.max(vdown * vdown - 9, 0) / (2 * Math.max(h - 15, 1)) + g - kd * atmosphere(alt0 + h) * us * vdown / 3;   // 3 m/s at 15 m; drag falls with v², so a third of today's drag is the average left
     LG.dir.copy(u).multiplyScalar(-1 / us); LG.thr = Math.max(aV, 0) / cosv / aMax;
   } else {
     const aV = Math.max(g + 2 * (vdown - vt), 0);
-    _lgh.copy(u).addScaledVector(up, vdown).multiplyScalar(-0.8); if (off) _lgh.addScaledVector(off, -0.05);
+    _lgh.copy(u).addScaledVector(up, vdown).multiplyScalar(-0.8); if (off) _lgh.addScaledVector(off, -0.05 * clamp((h - 20) / 60, 0, 1));   // seek the target high up; the last 20 m only null the drift
     const hl = _lgh.length(), hmax = aV * 0.27; if (hl > hmax) _lgh.multiplyScalar(hmax / hl);
     LG.dir.copy(up).multiplyScalar(aV).add(_lgh); const al = LG.dir.length();
     if (al < 1e-6) { LG.dir.copy(up); LG.thr = 0; } else { LG.dir.divideScalar(al); LG.thr = al / aMax; }
@@ -899,12 +909,54 @@ function droneFrom(d, b, gone, dc) {
   for (const p of gone) { ymin = Math.min(ymin, p.i >= 0 ? partSpan({ t: p.t, y: p.y })[0] : p.y); if (!p.tp.radial) R = Math.max(R, p.d / 2); if (p.tp.kind === 'grid') fin += p.tp.fin.area; }
   const D = Object.assign(d, b, { flames: [], axis: new THREE.Vector3(0, 1, 0).applyQuaternion(d.q), hb: dc.y - ymin, cda: Math.PI * R * R + 1.5 * fin,
     nE: b.n >= 3 ? 3 : b.n, nL: b.n >= 3 ? (b.n % 2 ? 1 : 2) : b.n, landRes: b.dry * (Math.exp(400 / (b.ispSL * G0)) - 1),
-    phase: 'coast', st: { burn: false }, flight: vessel.flight, cost: craftCost(gone, false), t: simT, acc: 0, thr: 0, nOn: 0, entryV: 0, bargeE: null, barge: null, fixE: null, axisE: null, touchE: null, water: false });
-  const P = Object.assign({}, D, { r: D.r.slice(), v: D.v.slice(), axis: D.axis.clone(), st: { burn: false } });   // fly it ahead
-  for (let k = 0; k < 60 * 1200 && P.phase !== 'done'; k++) droneStep(P, true);
+    phase: 'coast', st: { burn: false }, nl3: false, go: new THREE.Vector3(), go0: new THREE.Vector3(), goL: Infinity, goV: 0, bb: null, tb: 0, rtls: false, tgtE: null, gen: null, waitT: 0, miss: 0, vTouch: 0, flight: vessel.flight, cost: craftCost(gone, false), t: simT, acc: 0, thr: 0, nOn: 0, entryV: 0, bargeE: null, barge: null, fixE: null, axisE: null, touchE: null, water: false });
+  if (MIS.active?.c.type === 'rtls' && !MIS.active.done && C.lzE) {   // return to the launch site: coast clear of the upper stage while the boostback is solved
+    Object.assign(D, { phase: 'wait', waitT: D.t + RTLS_WAIT, tgtE: C.lzE, budget: 0, rtls: true });
+    D.gen = rtlsSolve(Object.assign({}, D, { r: D.r.slice(), v: D.v.slice(), axis: D.axis.clone(), st: { burn: false } })); DRONES.push(D); return note('Booster separated — planning the boostback to Landing Zone 1 (V: watch it)');
+  }
+  const P = droneAhead(D);
   if (P.touchE && P.water) { D.bargeE = P.touchE.setLength(RE); D.barge = BARGE.clone(); D.bargeQ = new THREE.Quaternion().setFromUnitVectors(Y_AXIS, _de.copy(D.bargeE).normalize()); scene.add(D.barge); }
   DRONES.push(D);
   if (D.barge) note(`Booster separated — droneship waiting ${(_de.copy(D.bargeE).sub(SITE_O).length() / 1000).toFixed(0)} km downrange (V: watch it)`);
+}
+function droneAhead(D, bb) {   // fly a copy to touchdown (quiet), with a boostback plan bb (or the one it has)
+  const g = droneAheadGen(D, bb); let r; do r = g.next(); while (!r.done); return r.value;
+}
+function* droneAheadGen(D, bb, noDivert) {   // the same, yielding every 2000 steps (the boostback solver runs in slices of sim time)
+  const P = Object.assign({}, D, { nl3: false, go: D.go.clone(), go0: D.go0.clone(), r: D.r.slice(), v: D.v.slice(), axis: D.axis.clone(), st: { burn: false }, bb: bb || D.bb, tb: 0, noDivert, touchE: null, vTouch: 0 });
+  for (let k = 0; k < 60 * 1200 && P.phase !== 'done'; k++) { droneStep(P, true); if (k % 2000 === 1999) yield; }
+  return P;
+}
+const RTLS_WAIT = 8, RTLS_RATE = 30000;   // s from separation to the flip; solver steps per second of sim time
+function* rtlsSolve(D) {   // boostback aim point: LZ-1 shifted against the miss the full flight (drag, wind, burns) still shows
+  const lzE = C.lzE, up = lzE.clone().normalize(), b = new THREE.Vector3(), m = new THREE.Vector3(), mp = new THREE.Vector3(), db = new THREE.Vector3(), best = new THREE.Vector3();
+  let P = null, k = 0.5, bestM = Infinity, bestV = 0, fine = false, fresh = true;   // k: touchdown shift per metre of aim shift (secant estimate; drag takes about half)
+  for (let it = 0; it < 10; it++) {   // first without the landing divert (the miss is then smooth in the aim), the last metres with it
+    P = yield* droneAheadGen(D, { aimE: lzE.clone().add(b) }, !fine); if (!P.touchE) return null;
+    m.copy(P.touchE).setLength(lzE.length()).sub(lzE); m.addScaledVector(up, -m.dot(up));
+    const ml = m.length(); if (ml < bestM) { bestM = ml; bestV = P.vTouch; best.copy(b); }
+    if (fine && ml < 3) break;
+    if (!fine && ml < 30) { fine = fresh = true; continue; }   // same aim again, now with the divert
+    if (!fresh) k = clamp(mp.subVectors(m, mp).dot(db) / db.lengthSq(), 0.2, 1.5);
+    fresh = false; db.copy(m).multiplyScalar(-1 / k); b.add(db); mp.copy(m);
+  }
+  return bestM < 30 && bestV < 6 ? { aimE: lzE.clone().add(best), miss: bestM } : { fail: `${(bestM / 1000).toFixed(1)} km off, touchdown ${bestV.toFixed(0)} m/s` };
+}
+const _vr = new Float64Array(3), _vv = new Float64Array(3), _dq2 = new THREE.Quaternion(), _dimp = new THREE.Vector3();
+function vacImpact(D, R, out) {   // Earth-fixed point where the drag-free conic from D's state comes down to radius R (null: it does not)
+  const r = D.r, v = D.v, o = elements(r, v); if (o.e >= 1 || o.pe + RE > R) return null;
+  let lo = r[0] * v[0] + r[1] * v[1] + r[2] * v[2] > 0 ? o.tAp : 0, hi = o.tPe;
+  for (let k = 0; k < 30; k++) { const t = (lo + hi) / 2; _vr.set(r); _vv.set(v); keplerStep(_vr, _vv, t); if (Math.hypot(_vr[0], _vr[1], _vr[2]) > R) lo = t; else hi = t; }
+  _vr.set(r); _vv.set(v); keplerStep(_vr, _vv, hi);
+  return out.set(_vr[0], _vr[1], _vr[2]).applyQuaternion(_dq2.setFromAxisAngle(Y_AXIS, -OMEGA * (D.t + hi)));
+}
+function rtlsDone(D, res) {   // solver finished: fly the plan, or go for the droneship
+  D.gen = null;
+  if (res && !res.fail) { D.bb = res; D.rtls = true; return note(`Boostback planned: touchdown predicted ${res.miss.toFixed(0)} m from the centre of Landing Zone 1`); }
+  D.tgtE = null; D.rtls = false; D.phase = 'coast';
+  const P = droneAhead(D);
+  if (P.touchE && P.water) { D.bargeE = P.touchE.setLength(RE); D.barge = BARGE.clone(); D.bargeQ = new THREE.Quaternion().setFromUnitVectors(Y_AXIS, _de.copy(D.bargeE).normalize()); scene.add(D.barge); }
+  note(`Return to the launch site is out of reach${res?.fail ? ` (${res.fail})` : ''} — ${D.barge ? 'droneship instead' : 'no landing site'}`);
 }
 function droneStep(D, quiet) {   // one 1/60 s step
   const r = D.r, v = D.v, rm = Math.hypot(r[0], r[1], r[2]), alt = rm - RE, rho = atmosphere(alt), p = P0 * rho / RHO0, g = MU / (rm * rm);
@@ -915,34 +967,54 @@ function droneStep(D, quiet) {   // one 1/60 s step
     _de.set(r[0], r[1], r[2]).applyQuaternion(_dq.setFromAxisAngle(Y_AXIS, -OMEGA * D.t));
     const l = _de.length(), th = terrainH(_de.x / l, _de.y / l, _de.z / l); water = th <= 0;
     let near = quiet;
-    if (D.bargeE) { _dn.copy(_de).setLength(RE).sub(D.bargeE); const dist = _dn.length(); near = dist < 2000; onBarge = dist < BARGE_R;
-      _dn.applyQuaternion(_dq.invert()); off = _dn.addScaledVector(up, -_dn.dot(up)); }
-    h = alt - (water ? (near ? BARGE_DECK : 0) : th) - D.hb;
+    const tg = D.tgtE || D.bargeE;
+    if (tg) { _doff.copy(_de).setLength(tg.length()).sub(tg); const dist = _doff.length(); near = dist < 2000; onBarge = dist < BARGE_R; D.miss = dist;
+      if (!D.noDivert) { _doff.applyQuaternion(_dq.invert()); off = _doff.addScaledVector(up, -_doff.dot(up)); } }
+    h = alt - (water ? (near && D.bargeE ? BARGE_DECK : 0) : alt < 3000 ? groundUnder(_de) : th) - D.hb;
     if (h <= 0) {   // touchdown
       const tilt = D.axis.angleTo(up);
-      D.touchE = _de.clone(); D.water = water;
+      D.touchE = _de.clone(); D.water = water; D.vTouch = us;
       if (quiet) { D.phase = 'done'; return; }
       if (water && !onBarge) return droneEnd(D, 'Booster missed the droneship — lost at sea');
       if (us > 6 || tilt > 0.26) return droneEnd(D, `Booster crashed at ${us.toFixed(0)} m/s`);
       D.phase = 'landed'; D.thr = 0; D.fixE = _de.addScaledVector(_de.clone().normalize(), -h).clone(); D.axisE = D.axis.clone().applyQuaternion(_dq.setFromAxisAngle(Y_AXIS, -OMEGA * D.t));
       if (D.flight && D.flight === vessel.flight) careerPay(0.9 * D.cost, 'booster recovered');
-      return note(water ? 'The booster landed on the droneship' : 'The booster landed');
+      return note(water ? 'The booster landed on the droneship' : D.rtls ? `The booster landed on LZ-1, ${D.miss.toFixed(1)} m from the centre` : 'The booster landed');
     }
   }
   const say = t => { if (!quiet) note(t); };
   let nOn = 0, thr = 0;
+  if (D.phase === 'wait') { LG.dir.copy(D.axis); if (D.t >= D.waitT) D.phase = D.bb ? 'flip' : 'coast'; }   // cold gas holds attitude
+  if (D.phase === 'flip' || D.phase === 'boost') {   // boostback guidance: push the drag-free impact point onto the aim point (three engines)
+    if (D.phase === 'flip' ? D.tb++ % 6 === 0 : true) {   // horizontal line from the impact point to the aim, in ECI
+      const I = vacImpact(D, D.bb.aimE.length(), _dimp);
+      if (I) { D.go.copy(D.bb.aimE).sub(I).applyQuaternion(_dq.setFromAxisAngle(Y_AXIS, OMEGA * D.t)); D.go.addScaledVector(up, -D.go.dot(up)); const L = D.go.length(); D.go.divideScalar(Math.max(L, 1e-6));
+        if (D.phase === 'boost') D.goV = (D.goL - L) / DDT; D.goL = L; }
+    }
+    if (D.phase === 'flip') { LG.dir.copy(D.go); if (D.axis.angleTo(LG.dir) < 10 * D2R) { D.phase = 'boost'; D.go0.copy(D.go); say('Booster: boostback burn'); } }
+    else if (D.go.dot(D.go0) < 0 || D.prop <= 2 * D.landRes) D.phase = 'coast';   // impact point reached the aim (or no propellant to spare)
+    else {
+      D.go0.copy(D.go); LG.dir.copy(D.go); nOn = D.nE; thr = clamp(D.goL / 8000, D.minThr, 1);   // throttle back over the last few km
+      const step = D.goV * DDT;   // cut-off inside this step: the engines burn only the part of it still needed
+      if (step > 0 && D.goL < step) { thr *= D.goL / step; D.phase = 'coast'; }
+    }
+  }
   if (D.phase === 'coast') {
     LG.dir.copy(u).multiplyScalar(-1 / Math.max(us, 1e-6));   // flip engines-first with cold-gas thrusters
-    if (alt < 70e3 && u.dot(up) < 0) { if (us > 1200 && D.prop > 2 * D.landRes) { D.phase = 'entry'; D.entryV = us; say('Booster: entry burn'); } else D.phase = 'aero'; }
+    if (alt < 70e3 && u.dot(up) < 0) { if (us > 900 && D.prop > 2 * D.landRes) { D.phase = 'entry'; D.entryV = us; say('Booster: entry burn'); } else D.phase = 'aero'; }
   }
   if (D.phase === 'entry') {   // three engines slow it before the thick air
-    LG.dir.copy(u).multiplyScalar(-1 / us); nOn = D.nE; thr = 1;
-    if (us < Math.max(D.entryV - 450, 1000) || D.prop <= D.landRes) D.phase = 'aero';
+    LG.dir.copy(u).multiplyScalar(-1 / us); if (D.axis.angleTo(LG.dir) < 10 * D2R) { nOn = D.nE; thr = 1; }   // light only once turned retrograde
+    // at least 450 m/s off; propellant beyond the landing's needs is burnt here (a light booster lands on one engine)
+    if (D.prop <= 2 * D.landRes || us < 350 || us < Math.max(D.entryV - 450, 1000) && D.prop <= 4 * D.landRes) D.phase = 'aero';
   }
   if (D.phase === 'aero' || D.phase === 'land') {
-    landGuide(D.st, up, u, h, D.nL * f1 / m, D.nL * f1 * D.minThr / m, g, off, 0.5 * D.cda / m, alt - h);
+    // too heavy for the centre engine alone: three, down to where the centre engine can finish the stop by itself
+    const vd = -u.dot(up), a1 = 0.8 * D.nL * f1 / m - g, nl = D.n < 3 || D.nL >= 3 ? D.nL : D.phase === 'land' && D.nl3 ? (a1 > 0 && vd * vd / (2 * a1) < h - 20 ? D.nL : 3) : D.nL * f1 < 1.8 * m * g ? 3 : D.nL;
+    D.nl3 = nl === 3 && D.nL !== 3;
+    landGuide(D.st, up, u, h, nl * f1 / m, nl * f1 * D.minThr / m, g, off, 0.5 * D.cda / m, alt - h);
     if (D.st.burn && D.phase === 'aero') { D.phase = 'land'; say('Booster: landing burn'); }
-    nOn = D.nL; thr = LG.thr;
+    nOn = nl; thr = LG.thr;
   }
   // attitude: turn toward the wanted axis at a finite rate (gimbal and grid fins while burning, cold gas otherwise)
   const ang = D.axis.angleTo(LG.dir), rate = (thr > 0 ? 15 : 8) * D2R * DDT;
@@ -966,6 +1038,12 @@ function dronesTick(sdt) {
   for (const D of DRONES) {
     if (D.phase === 'landed' || D.phase === 'lost') continue;
     D.acc += sdt;
+    if (D.gen) {   // boostback solver in slices: RTLS_RATE steps per sim second, all of it before the wait ends
+      D.budget += sdt * RTLS_RATE; let r = { done: false };
+      while (D.budget > 0 && !(r = D.gen.next()).done) D.budget -= 2000;
+      if (!r.done && D.t + D.acc >= D.waitT) do r = D.gen.next(); while (!r.done);
+      if (r.done) rtlsDone(D, r.value);
+    }
     for (let k = 0; D.acc >= DDT && k < 4000; k++) { D.acc -= DDT; droneStep(D, false); if (D.phase === 'landed' || D.phase === 'lost') break; }
   }
 }
@@ -1389,6 +1467,10 @@ function assistUpdate() {   // 10 Hz of sim time
   if (A.bs?.s !== vessel.stageIdx) {   // the stage that drops next: if it can fly home, keep its landing propellant
     const b = boosterSpec(nextDropParts()); A.bs = { s: vessel.stageIdx, b, res: b ? b.dry * (Math.exp(BOOST_DV / (b.ispSL * G0)) - 1) : 0 };
   }
+  if (A.bs.b && MIS.active?.c.type === 'rtls' && !MIS.active.done) {   // flying back: also cancel the downrange speed and return (~1.5 vh + 1000 m/s)
+    const vx = v[0] - OMEGA * r[2], vy = v[1], vz = v[2] + OMEGA * r[0], vu = vx * up.x + vy * up.y + vz * up.z, vh = Math.sqrt(Math.max(vx * vx + vy * vy + vz * vz - vu * vu, 0));
+    A.bs.res = A.bs.b.dry * (Math.exp((BOOST_DV + 1.5 * vh + 1000) / (A.bs.b.ispVac * G0)) - 1);
+  }
   if (A.bs.b && A.bs.b.engs.some(e => e.lit)) {
     let prop = 0; for (const p of A.bs.b.tanks) prop += p.m - p.dry;
     if (prop <= A.bs.res) { for (const e of A.bs.b.engs) e.lit = false; note(`MECO — the booster keeps ${(prop / 1000).toFixed(1)} t for its landing`); }
@@ -1449,7 +1531,7 @@ function assistUpdate() {   // 10 Hz of sim time
 // =============================================================== player (on foot)
 const P = { x: -12, feet: 12, z: 14, vy: 0, yaw: -0.71, pitch: 0.45 };
 let myPad = 0;   // host flies from pad A, the joining player from pad B
-function travel(t) {   // fast travel 1-6 (1, 2 = your own pad)
+function travel(t) {   // fast travel 1-7 (1, 2 = your own pad)
   const T = t <= 2 ? C.pads[myPad].tp[t - 1] : C.teleports[t - 1];
   Object.assign(P, { x: T[0], feet: T[1], z: T[2], yaw: T[3], vy: 0, pitch: 0 });
 }
@@ -1571,7 +1653,7 @@ function keyAction(e) {   // a key press: from the keyboard, or { code, key } fr
     if (e.code === 'KeyP') boardToggle();
     if (e.code === 'KeyF') interact();
     if (e.code === 'KeyN') netPrompt();
-    const t = +e.key; if (t >= 1 && t <= 6) travel(t);
+    const t = +e.key; if (t >= 1 && t <= 7) travel(t);
     return;
   }
   if (e.code === 'Space') stage();
@@ -1605,7 +1687,7 @@ const TOUCH_BTN = {
   map: [['Flight', 'KeyM'], ['Node', 'KeyY'], ['Pro +', 'KeyU', 1], ['Pro −', 'KeyJ', 1], ['Nrm +', 'KeyI', 1], ['Nrm −', 'KeyK', 1], ['Rad +', 'KeyO', 1], ['Rad −', 'KeyL', 1],
     ['To node', 'Digit4'], ['Stage', 'Space'], ['Thr +', 'ShiftLeft', 1], ['Thr −', 'KeyC', 1], ['Cut', 'KeyX'], ['Warp −', 'Comma'], ['Warp +', 'Period']],
   build: [['Exit', 'KeyF'], ['Remove', 'KeyX'], ['Symmetry', 'KeyZ'], ['Up', 'Space', 1], ['Down', 'KeyC', 1]],
-  travel: [['Pad', 'Digit1'], ['Crew arm', 'Digit2'], ['Hangar', 'Digit3'], ['VAB top', 'Digit4'], ['Bunker', 'Digit5'], ['Beach', 'Digit6']]
+  travel: [['Pad', 'Digit1'], ['Crew arm', 'Digit2'], ['Hangar', 'Digit3'], ['VAB top', 'Digit4'], ['Bunker', 'Digit5'], ['Beach', 'Digit6'], ['LZ-1', 'Digit7']]
 };
 function touchShow() {
   if (TOUCH.el) return;
@@ -1847,7 +1929,7 @@ function quickload() {
 // splashed intact (revert / new launch) refurbishes it: 90 % of the hardware back; a booster that lands on its own pays
 // back the same. Contracts pay once each (60 % for completion + 40 % by accuracy). Quickload never pays twice: every
 // flight has an id, recovered once.
-const CAR_KEY = 'fmttm.career.v1', CAR_START = 250e6, PAY = { orbit: 60e6, gto: 120e6, hop: 8e6, karman: 15e6, splash: 50e6 };
+const CAR_KEY = 'fmttm.career.v1', CAR_START = 250e6, PAY = { orbit: 60e6, gto: 120e6, hop: 8e6, karman: 15e6, splash: 50e6, rtls: 30e6 };
 const CAR = (() => { let c = null; try { c = JSON.parse(localStorage.getItem(CAR_KEY)); } catch { }
   return c && Number.isFinite(c.funds) && Array.isArray(c.done) && Array.isArray(c.rec) ? c : { on: false, funds: CAR_START, n: 0, done: [], rec: [] }; })();
 function careerSave() { CAR.done = CAR.done.slice(-200); CAR.rec = CAR.rec.slice(-200); try { localStorage.setItem(CAR_KEY, JSON.stringify(CAR)); } catch { } }
@@ -1911,6 +1993,7 @@ function contracts() {   // today's four offers
     { type: 'hop', h: km(1, 8, 0.5), tol: 150 },
     { type: 'karman', h: km(100, 150, 5) },
     { type: 'splash', pt, tol: 25e3 },
+    { type: 'rtls', tol: 40 },
   ].filter(c => c.type !== 'splash' || c.pt);
   const first = all.shift(), list = [first];
   while (list.length < 4 && all.length) list.push(all.splice(Math.floor(R() * all.length), 1)[0]);
@@ -1928,6 +2011,7 @@ function contractTitle(c) {
     case 'gto': return 'Geostationary transfer: apoapsis 35,786 km (±1,000 km), periapsis above 180 km';
     case 'hop': return `Hop: climb above ${(c.h / 1e3).toFixed(1)} km, land on legs within ${c.tol} m of your pad`;
     case 'karman': return `Sounding: above ${(c.h / 1e3).toFixed(0)} km, then recover the vehicle intact`;
+    case 'rtls': return 'Return to launch site: fly a recoverable first stage back to Landing Zone 1 (boostback), within 40 m of the centre';
     case 'splash': return `Splashdown within ${c.tol / 1e3} km of the recovery ship at ${latLon(c.pt, 1)}`;
   }
 }
@@ -2017,6 +2101,11 @@ function missionCheck() {   // 10 Hz: progress of the accepted contract; scores 
   } else if (c.type === 'karman') {
     line = `max ${fmtD(vessel.maxAlt)} / ${fmtD(c.h)}`; acc = Math.min(1, c.h / Math.max(vessel.maxAlt, 1));
     ok = (st === 'landed' || st === 'splashed') && vessel.maxAlt >= c.h;
+  } else if (c.type === 'rtls') {
+    const D = DRONES.find(d => d.rtls); if (!D) return 'no booster flying back yet (recoverable first stage, ascent assist)';
+    if (D.phase === 'lost') return 'failed: booster lost';
+    line = D.phase === 'landed' ? `booster down ${D.miss.toFixed(1)} m from the centre` : `booster: ${D.phase}${D.miss ? `, ${(D.miss / 1000).toFixed(2)} km to LZ-1` : ''}`;
+    acc = Math.max(0, 1 - D.miss / c.tol); ok = D.phase === 'landed' && D.miss < c.tol;
   } else if (c.type === 'splash') {
     const d = st === 'splashed' ? _e.set(r[0], r[1], r[2]).applyQuaternion(earthQi).setLength(RE).distanceTo(c.pt) : IMP.ok ? _e.copy(IMP.e).setLength(RE).distanceTo(c.pt) : NaN;
     line = isFinite(d) ? `${st === 'splashed' ? 'down' : 'impact'} ${(d / 1000).toFixed(1)} km from the ship` : 'no impact predicted yet';
@@ -2395,7 +2484,7 @@ function xrInput(dt) {
     if (xedge('A', bt(Rg, 4))) liftKey(true);
     if (xedge('B', bt(Rg, 5))) liftKey(false);
     if (xedge('X', bt(L, 4))) board();
-    if (xedge('Y', bt(L, 5))) { XR.tp = (XR.tp || 0) % 6 + 1; travel(XR.tp); }
+    if (xedge('Y', bt(L, 5))) { XR.tp = (XR.tp || 0) % 7 + 1; travel(XR.tp); }
     return;
   }
   XR.prev.rt = bt(Rg, 0); XR.prev.snap = Math.abs(rx) > 0.7;   // a trigger held while boarding must not count as a press later
@@ -2990,7 +3079,7 @@ renderer.setAnimationLoop(t => {
   renderer.render(scene, camera);
 });
 
-if (TEST) window.__sim = { vessel, C, P, ORB, elements, CAR, craftCost, careerSave, FAIL, failLine, MIS, WX, IMP, contracts, missionAccept, windAt, predictImpact, boardToggle, contractWindow, missionCheck, raanOf, stage, board, keys, debris, get simT() { return simT; },
+if (TEST) window.__sim = { vessel, C, P, surfaceBelow, droneAhead, ORB, elements, CAR, craftCost, careerSave, FAIL, failLine, MIS, WX, IMP, contracts, missionAccept, windAt, predictImpact, boardToggle, contractWindow, missionCheck, raanOf, stage, board, keys, debris, get simT() { return simT; },
   assist() { vessel.assist = null; toggleAssist(); },
   run(sec) { const n = Math.round(sec / DT); for (let i = 0; i < n; i++) { simT += DT; updateEarth(); step(DT); dronesTick(DT); assistT += DT; if (assistT >= 0.1) { assistT = 0; assistUpdate(); } } }, DRONES, WATCH, toggleAssist,
   coast(sec) { keplerStep(vessel.r, vessel.v, sec); simT += sec; updateEarth(); },
