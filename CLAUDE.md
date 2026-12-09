@@ -22,7 +22,7 @@ Game bible (shared doc): https://claude.ai/artifact/UwCz7M7ctDbXDHkKhfQNKF
 - Texturing/art pass happens ONLY after the user approves the grey-box in-game.
 
 ## Deliverable
-- One `index.html` for code. Data assets only in `assets/`, each built by a script in `tools/` from a cited public source (user approved, Dec 9). No placeholder stubs or TODOs.
+- Code lives in `dev.html` (edit this; serve over http to develop). `python3 tools/bundle.py` builds `index.html`: the complete game in one file, assets embedded as data URLs (user: must work anywhere, no server). Always rebuild and commit both. Data assets only in `assets/`, each built by a script in `tools/` from a cited public source (user approved, Dec 9). No placeholder stubs or TODOs.
 - Three.js r187 via CDN ES modules (`importmap`), `BufferGeometryUtils.mergeGeometries`, `VRButton`.
 - Controls: PC (WASD + mouse, pointer lock) and WebXR VR (controller ray UI, teleport + smooth locomotion).
 
