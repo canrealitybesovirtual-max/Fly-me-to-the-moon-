@@ -33,8 +33,9 @@ On foot: WASD walk, Shift run, mouse look, E/Q elevator up/down (or call),
 F interact (hangar console: design + launch · crew-arm hatch: board), 1-6 fast travel, B board now.
 Hangar: click a part, then a node (or a hull side for radial parts); right-drag look, WASD/Space/C fly.
 Flight: Space stage, Shift/C throttle, Z full, X cut, WASD pitch/yaw, Q/E roll,
-T SAS, 1 hold / 2 prograde / 3 retrograde, R RCS, G ascent assist (pad to 200 km orbit),
-, . time warp, / 1x, Backspace revert to pad, F leave vessel (when landed at the site).</div></div>
+T SAS, 1 hold / 2 prograde / 3 retrograde / 4 node, R RCS, G ascent assist (pad to 200 km orbit),
+, . time warp, / 1x, M map, Y node (Ap / Pe), U/J I/K O/L node Δv, F5 / F9 quicksave / load,
+Backspace revert to pad, F leave vessel (when landed at the site).</div></div>
 <div id="help"><div><h1>Controls</h1>ON FOOT
   WASD walk · Shift run · mouse look · E elevator up / call · Q elevator down
   F interact: hangar console (VAB floor, fast travel 3) · crew-arm hatch · bunker console · B board from anywhere
@@ -49,14 +50,17 @@ FLIGHT
   Shift / C throttle up / down · Z full · X cut
   W/S pitch · A/D yaw · Q/E roll · T SAS on/off · 1 hold · 2 prograde · 3 retrograde
   R RCS · G ascent assist (to ~200 km circular, auto-staging; any steering input takes over)
-  mouse orbit camera · wheel zoom · , . warp down/up · / 1x
+  mouse orbit camera · wheel zoom · , . warp down/up · / 1x (on-rails warp stops 30 s before a node burn)
+  M map view (drag orbit, wheel zoom) · Y node at Ap → Pe → off · U/J prograde · I/K normal · O/L radial (hold)
+  4 SAS points at the node (needs RCS or thrust in vacuum) · burn until Δv left reaches 0 · F5 quicksave · F9 quickload
+  heat: blunt heat shield first; the HUD shows the hottest part against its limit and the ablator left
   Backspace revert to pad · F leave vessel (landed at the site)
 MULTIPLAYER (PC + VR together): N host / join with a 4-digit code. The host sets the clock;
   time warp is the lowest any player allows. Each player flies from their own pad (host A, joiner B).
 VR (Quest controllers)
   on foot: left stick walk (left grip run), right stick snap turn, right trigger board, A/B elevator, X board now, Y fast travel
   flight: left stick pitch/yaw, right stick roll + throttle, right grip + stick orbit camera, left grip + stick zoom
-          A stage, B SAS, X ascent assist, Y leave vessel; stick clicks: left warp up, right warp down
+          A stage, B SAS, X ascent assist, Y leave vessel; stick clicks: left warp up, right warp down; both grips map
   hangar: panel on the left hand, right trigger = click / drag, left stick fly, right stick turn + up/down,
           A remove part, B symmetry, X size, Y exit
 H close</div></div>
@@ -658,7 +662,9 @@ function resetVessel() {
   Object.assign(vessel, { craft: cc, parts: cc.parts, chunks: cc.chunks, stageIdx: 0, status: 'pad', throttle: 1, sas: 'hold', sasOn: true, rcsOn: false,
     releaseT: -1, msgDestroy: '', gBreak: 0, maxQ: 0, gNow: 0, q_dyn: 0, alpha: 0, thrust: 0, assist: null, chuteCdA: 0, gen: 0 });
   vessel.pool = {}; vessel.pool0 = {}; vessel.mono = {}; vessel.monoT = {};
+  vessel.dvAcc = new THREE.Vector3();
   for (const p of vessel.parts) {
+    p.T = 300; p.abl0 = p.abl = p.tp.shield ? (p.tp.kind === 'shield' ? 0.5 : 0.1) * p.dry : 0;   // skin temperature (K), ablator (kg)
     if (p.prop) { const k = p.g + ':' + p.tp.ptype; vessel.pool[k] = (vessel.pool[k] || 0) + p.prop; vessel.pool0[k] = vessel.pool[k]; }
     if (p.mono0) { vessel.mono[p.g] = (vessel.mono[p.g] || 0) + p.mono0; vessel.monoT[p.g] = vessel.mono[p.g]; }
   }
@@ -717,6 +723,8 @@ function craftProps() {   // geometry-dependent values: recomputed when parts ch
   Object.assign(vessel, { ymin, ymax, R, cdaF: (top?.p.tp.nose ? 0.35 : 0.8) * front, cdaB: (bot?.p.tp.shield ? 1.3 : 1.0) * front, sideW: sw, crew, control, draw, leg,
     gLimit: (crew ? 9 : 15) + Math.min(6, struts), noseY: ymax, noseA: Math.PI * R * R });   // G limit: crew tolerance, or structure if uncrewed
   vessel.cop.set(swx / sw, swy / sw, swz / sw);
+  const shells = new Set(vessel.parts.filter(q => q.tp.shell).map(q => q.g));
+  vessel.covered = q => q.inFairing !== undefined && shells.has(q.inFairing);   // inside a fairing that is still on
   vessel.fins = vessel.parts.filter(p => p.tp.fin && !(p.inFairing !== undefined));
   vessel.chutes = vessel.parts.filter(p => p.tp.chute);
   vessel.solar = vessel.parts.filter(p => p.tp.solar);
@@ -727,6 +735,8 @@ function stageActions(s) { return vessel.parts.filter(p => p.st === s); }
 function stage() {
   if (vessel.status === 'destroyed' || vessel.stageIdx >= vessel.craft.nStages) return;
   const acts = stageActions(vessel.stageIdx), drop = new Set();
+  if (vessel.control && !vessel.dropOk && dropsCommand(acts)) { vessel.dropOk = true; return note('This stage drops your only command part — stage again to confirm'); }
+  vessel.dropOk = false;
   for (const p of acts) {
     const t = p.tp;
     if (t.eng) p.lit = true;
@@ -738,6 +748,12 @@ function stage() {
   if (vessel.status === 'pad' && acts.some(p => p.tp.eng)) { vessel.releaseT = simT + 2.5; note('Ignition — clamps release in 2.5 s'); }
   vessel.stageIdx++;
   craftProps();
+}
+
+function dropsCommand(acts) {   // would the decouplers / fairings in this stage leave the vessel with no command part?
+  const set = new Set(); for (const p of acts) if (p.tp.act === 'decouple') set.add(p.g);
+  let grew = true; while (grew) { grew = false; vessel.chunks.forEach((c, i) => { if (!set.has(i) && set.has(c.parent)) { set.add(i); grew = true; } }); }
+  return set.size > 0 && !vessel.parts.some(p => p.tp.control && !set.has(p.g));
 }
 
 // =============================================================== debris (staged parts, on rails)
@@ -798,7 +814,7 @@ function keplerStep(r, v, dt) {   // universal-variable propagation, in place (e
   const vx = fd * r[0] + gd * v[0], vy = fd * r[1] + gd * v[1], vz = fd * r[2] + gd * v[2];
   r[0] = nx; r[1] = ny; r[2] = nz; v[0] = vx; v[1] = vy; v[2] = vz;
 }
-const ORB = { ap: 0, pe: 0, inc: 0, e: 0, a: 0, tAp: 0, period: 0 };
+const ORB = { ap: 0, pe: 0, inc: 0, e: 0, a: 0, tAp: 0, tPe: 0, period: 0 };
 function elements(r, v) {
   const rx = r[0], ry = r[1], rz = r[2], vx = v[0], vy = v[1], vz = v[2], rm = Math.hypot(rx, ry, rz);
   const hx = ry * vz - rz * vy, hy = rz * vx - rx * vz, hz = rx * vy - ry * vx, h = Math.hypot(hx, hy, hz);
@@ -809,8 +825,8 @@ function elements(r, v) {
   if (e < 1 && e > 1e-7) {
     let nu = Math.acos(clamp((ex * rx + ey * ry + ez * rz) / (e * rm), -1, 1)); if (rx * vx + ry * vy + rz * vz < 0) nu = 2 * Math.PI - nu;
     const E = 2 * Math.atan(Math.sqrt((1 - e) / (1 + e)) * Math.tan(nu / 2)), M = E - e * Math.sin(E), n = Math.sqrt(MU / (a * a * a));
-    ORB.period = 2 * Math.PI / n; ORB.tAp = (((Math.PI - M) % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI) / n;
-  } else { ORB.period = e < 1 ? 2 * Math.PI * Math.sqrt(a * a * a / MU) : Infinity; ORB.tAp = Infinity; }
+    ORB.period = 2 * Math.PI / n; ORB.tAp = (((Math.PI - M) % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI) / n; ORB.tPe = (2 * Math.PI - M) / n;
+  } else { ORB.period = e < 1 ? 2 * Math.PI * Math.sqrt(a * a * a / MU) : Infinity; ORB.tAp = ORB.tPe = Infinity; }
   return ORB;
 }
 
@@ -850,12 +866,50 @@ const _w = new THREE.Vector3(), _wd = new THREE.Vector3(), _tq = new THREE.Vecto
 function sasTarget(out) {   // ECI direction for the current SAS mode, or null for hold
   const mode = vessel.assist ? 'assist' : vessel.sas;
   if (mode === 'assist') return out.copy(vessel.assist.dir);
+  if (mode === 'node') return NODE.on && nodeLeft(out).lengthSq() > 0.01 ? out.normalize() : null;
   if (mode === 'pro' || mode === 'retro') {
     const r = vessel.r, v = vessel.v, h = Math.hypot(r[0], r[1], r[2]) - RE, s = mode === 'pro' ? 1 : -1;
     if (h < 40e3) out.set(v[0] - OMEGA * r[2], v[1], v[2] + OMEGA * r[0]); else out.set(v[0], v[1], v[2]);
     return out.lengthSq() > 1 ? out.normalize().multiplyScalar(s) : null;
   }
   return null;
+}
+// ---- re-entry heating, per part. Sutton-Graves stagnation flux q = k sqrt(rho / Rn) u^3 (k = 1.7415e-4, Earth air) on the
+// leading end (pointed noses average 15 % of it over their face, blunt ends 50 %), a windward strip on every side that grows
+// with the angle of attack, re-radiation from the whole skin (emissivity 0.8). Parts in the wake of a blunt leading end
+// (heat shield, engine base) take a fifth of the side flux. Ablative shields hold 2200 K and spend ablator (30 MJ/kg) on the
+// excess; with the ablator gone they fail like structure. Skin heat capacity: 12 kJ/K per m² (about 5 mm of aluminium).
+const SG_K = 1.7415e-4, SIGMA = 5.670e-8, EMIS = 0.8, T_SHIELD = 2200, Q_ABL = 30e6;
+const T_MAX = { struct: 850, tank: 850, engine: 1600, crew: 1100, inter: 700 };
+const _fb = new THREE.Vector3(), _qi = new THREE.Quaternion();
+const partTMax = p => p.face && p.abl > 0 ? 3000 : p.tp.shell ? 850 : T_MAX[p.tp.mat] || 850;   // p.face: its heat shield faces the flow
+function heating(rho, ux, uy, uz, u, alt, dt) {
+  const fb = _fb.set(ux, uy, uz).divideScalar(Math.max(u, 1e-6)).applyQuaternion(_qi.copy(vessel.q).invert());   // motion through the air, body frame
+  const nose = fb.y >= 0, sinA = Math.sqrt(Math.max(0, 1 - fb.y * fb.y)), Tamb = alt < 11e3 ? 288 - 6.5e-3 * Math.max(alt, 0) : 216;
+  let lead = null, best = -Infinity;
+  for (const p of vessel.parts) {   // leading end: the outermost uncovered stack part along the motion
+    if (p.tp.radial || Math.hypot(p.x, p.z) > 0.1 || vessel.covered(p)) continue;
+    const e = nose ? p.y + p.h : -p.y; if (e > best) { best = e; lead = p; }
+  }
+  const hot = u > 200 && rho > 0, u3 = u * u * u, bluntLead = lead && !(nose && lead.tp.nose);
+  vessel.hot = null;
+  for (const p of vessel.parts) {
+    if (vessel.covered(p)) { p.T += (Tamb - p.T) * Math.min(1, dt / 600); continue; }
+    p.face = p === lead && p.tp.shield && (p.tp.kind === 'shield' || !nose);
+    // a shield facing the flow is its own thermal node (PICA-class, ~23 kJ/K per m²); everything else is the whole skin
+    const A = Math.PI * p.d * p.d / 4, Arad = p.face ? A : Math.PI * p.d * p.h + A, C = (p.face ? 23e3 : 12e3) * Arad;
+    let Qin = 0;
+    if (hot) {
+      if (p === lead) { const blunt = bluntLead; Qin = SG_K * Math.sqrt(rho / (blunt ? p.d : 0.25 * p.d)) * u3 * A * Math.abs(fb.y) * (blunt ? 0.5 : 0.15); }
+      const wake = bluntLead && p !== lead && sinA < 0.42 && Math.hypot(p.cx, p.cz) + p.d / 2 <= lead.d / 2 + 0.05;
+      Qin += SG_K * Math.sqrt(rho / (p.d / 2)) * u3 * 0.05 * sinA * p.d * p.h * (wake ? 0.2 : 1);
+    }
+    const Qout = EMIS * SIGMA * (p.T ** 4 - Tamb ** 4) * Arad;
+    p.T += (Qin - Qout) * dt / C;
+    if (p.face && p.abl > 0 && p.T > T_SHIELD) { p.abl = Math.max(0, p.abl - (p.T - T_SHIELD) * C / Q_ABL); p.T = T_SHIELD; }
+    if (!vessel.hot || p.T / partTMax(p) > vessel.hot.T / partTMax(vessel.hot)) vessel.hot = p;
+    if (p.T > partTMax(p)) return destroy(`${p.tp.name || 'Fairing'} burned through (${p.T.toFixed(0)} K)`);
+  }
 }
 function attitude(dt, tqPY, tqR, sasOk) {   // body frame: X yaw axis, Y roll (nose), Z pitch; aero / off-axis torque in vessel.tqExt
   const Ix = vessel.Ix, Iy = vessel.Iy, Iz = vessel.Iz, w = vessel.w, manual = IN.pitch || IN.yaw || IN.roll;
@@ -977,7 +1031,10 @@ function step(dt) {
   // engineering-mode structural failures (struts raise the G limit)
   vessel.gBreak = vessel.gNow > vessel.gLimit ? vessel.gBreak + dt : 0;
   if (vessel.gBreak > 0.1) return destroy(`${vessel.crew ? 'Crew G limit' : 'Structural failure'} at ${vessel.gNow.toFixed(1)} G (limit ${vessel.gLimit} G)`);
-  if (qd > 15e3 && vessel.alpha > 15 * D2R) return destroy(`Aerodynamic break-up (q ${(qd / 1000).toFixed(0)} kPa, AoA ${(vessel.alpha / D2R).toFixed(0)}°)`);
+  const aLoad = Math.min(vessel.alpha, Math.PI - vessel.alpha);   // crossflow load: nose-first or tail-first alike (capsules fly shield-first)
+  if (qd > 15e3 && aLoad > 15 * D2R) return destroy(`Aerodynamic break-up (q ${(qd / 1000).toFixed(0)} kPa, ${(aLoad / D2R).toFixed(0)}° off the airflow)`);
+  heating(rho, ux, uy, uz, u, rn - RE, dt); if (vessel.status !== 'flight') return;
+  if (F > 0) { vessel.dvAcc.addScaledVector(PH.axis, F / vessel.m * dt); nodeTick(); }   // thrust Δv so far (manoeuvre node bookkeeping)
   if (rn - RE < 4000) groundContact(u, ux, uy, uz);
 }
 
@@ -996,7 +1053,7 @@ function groundContact(u, ux, uy, uz) {
     const tilt = Math.acos(clamp(PH.axis.dot(_d.set(r[0], r[1], r[2]).divideScalar(rn)), -1, 1)), legs = vessel.leg > 0;
     if (water && u < 12) { land('splashed', -over); note('Splashdown'); }
     else if (!water && u < (legs ? 6 : 4) && tilt < (legs ? 0.45 : 0.26) && end === vessel.ymin) { land('landed', -over); note('Touchdown'); }
-    else destroy(`Impact at ${u.toFixed(0)} m/s`);
+    else destroy(`Impact at ${u.toFixed(0)} m/s${water ? '' : ` on land (needs < ${legs ? 6 : 4} m/s${legs ? '' : ', legs, or water'})`}`);
     return;
   }
 }
@@ -1140,9 +1197,10 @@ addEventListener('mousemove', e => {
   }
   if (document.pointerLockElement !== renderer.domElement) return;
   if (mode === 'foot') { P.yaw -= e.movementX * 0.0022; P.pitch = clamp(P.pitch - e.movementY * 0.0022, -1.5, 1.5); }
+  else if (MAP.on) { MAP.yaw -= e.movementX * 0.004; MAP.pitch = clamp(MAP.pitch + e.movementY * 0.004, -1.5, 1.5); }
   else { camYaw -= e.movementX * 0.004; camPitch = clamp(camPitch + e.movementY * 0.004, -1.5, 1.5); }
 });
-addEventListener('wheel', e => { if (mode === 'flight') camDist = clamp(camDist * Math.exp(e.deltaY * 0.001), 15, 4e7); });
+addEventListener('wheel', e => { if (mode !== 'flight') return; if (MAP.on) MAP.dist = clamp(MAP.dist * Math.exp(e.deltaY * 0.001), 1.6 * RE, 80 * RE); else camDist = clamp(camDist * Math.exp(e.deltaY * 0.001), 15, 4e7); });
 function board() { mode = 'flight'; camYaw = 0.6; camPitch = 0.2; camDist = clamp(1.6 * (vessel.ymax - vessel.ymin), 30, 400); note('Flight — Space to ignite, G for ascent assist'); }
 function leave() {
   if (vessel.status !== 'pad' && vessel.status !== 'landed') return note('Leaving the vessel needs EVA (pass 4)');
@@ -1156,7 +1214,7 @@ function leave() {
   P.vy = 0;
 }
 addEventListener('keydown', e => {
-  if (e.code === 'Tab' || e.code === 'Backspace' || e.code === 'Space') e.preventDefault();
+  if (e.code === 'Tab' || e.code === 'Backspace' || e.code === 'Space' || e.code === 'F5' || e.code === 'F9') e.preventDefault();
   if (e.repeat) return;
   keys.add(e.code); keyAction(e);
 });
@@ -1172,6 +1230,7 @@ function keyAction(e) {   // a key press: from the keyboard, or { code, key } fr
     const t = +e.key; if (t >= 1 && t <= 4) { ED.tab = t - 1; edPanelDraw(); }
     return;
   }
+  if (e.code === 'F9') return quickload();
   if (mode === 'foot') {
     if (e.code === 'KeyE') liftKey(true);
     if (e.code === 'KeyQ') liftKey(false);
@@ -1186,10 +1245,15 @@ function keyAction(e) {   // a key press: from the keyboard, or { code, key } fr
   if (e.code === 'KeyX') vessel.throttle = 0;
   if (e.code === 'KeyT') { vessel.sasOn = !vessel.sasOn; note('SAS ' + (vessel.sasOn ? 'on' : 'off')); }
   if (e.code === 'KeyR') { vessel.rcsOn = !vessel.rcsOn; note('RCS ' + (vessel.rcsOn ? 'on' : 'off')); }
+  if (/^Digit[1-4]$/.test(e.code) && !vessel.rcsOn && vessel.status === 'flight' && vessel.thrust === 0 && Math.hypot(...vessel.r) - RE > ATM_TOP) note('RCS is off — in vacuum without thrust only RCS can turn the ship (R)');
   if (e.code === 'Digit1') { vessel.sas = 'hold'; vessel.sasOn = true; }
   if (e.code === 'Digit2') { vessel.sas = 'pro'; vessel.sasOn = true; }
   if (e.code === 'Digit3') { vessel.sas = 'retro'; vessel.sasOn = true; }
   if (e.code === 'KeyG') toggleAssist();
+  if (e.code === 'Digit4') { if (!NODE.on) note('No node — Y to place one'); else { vessel.sas = 'node'; vessel.sasOn = true; } }
+  if (e.code === 'KeyM') mapToggle();
+  if (e.code === 'KeyY') nodeCycle();
+  if (e.code === 'F5') quicksave();
   if (e.code === 'KeyN') netPrompt();
   if (e.code === 'Backspace') { resetVessel(); note('Reverted to the pad'); }
   if (e.code === 'KeyF') leave();
@@ -1202,7 +1266,9 @@ const TOUCH = { on: false, x: 0, z: 0, run: false, el: null, stick: null, knob: 
 const TOUCH_BTN = {
   foot: [['Use', 'KeyF'], ['Board', 'KeyB'], ['Lift ▲', 'KeyE'], ['Lift ▼', 'KeyQ'], ['Travel', 'travel'], ['Multi', 'KeyN']],
   flight: [['Stage', 'Space'], ['Assist', 'KeyG'], ['Thr +', 'ShiftLeft', 1], ['Thr −', 'KeyC', 1], ['Full', 'KeyZ'], ['Cut', 'KeyX'], ['Roll ◀', 'KeyQ', 1], ['Roll ▶', 'KeyE', 1],
-    ['SAS', 'KeyT'], ['Prograde', 'Digit2'], ['Retro', 'Digit3'], ['RCS', 'KeyR'], ['Warp −', 'Comma'], ['Warp +', 'Period'], ['Revert', 'Backspace'], ['Exit', 'KeyF']],
+    ['SAS', 'KeyT'], ['Prograde', 'Digit2'], ['Retro', 'Digit3'], ['RCS', 'KeyR'], ['Warp −', 'Comma'], ['Warp +', 'Period'], ['Map', 'KeyM'], ['Save', 'F5'], ['Load', 'F9'], ['Revert', 'Backspace'], ['Exit', 'KeyF']],
+  map: [['Flight', 'KeyM'], ['Node', 'KeyY'], ['Pro +', 'KeyU', 1], ['Pro −', 'KeyJ', 1], ['Nrm +', 'KeyI', 1], ['Nrm −', 'KeyK', 1], ['Rad +', 'KeyO', 1], ['Rad −', 'KeyL', 1],
+    ['To node', 'Digit4'], ['Stage', 'Space'], ['Thr +', 'ShiftLeft', 1], ['Thr −', 'KeyC', 1], ['Cut', 'KeyX'], ['Warp −', 'Comma'], ['Warp +', 'Period']],
   build: [['Exit', 'KeyF'], ['Remove', 'KeyX'], ['Symmetry', 'KeyZ'], ['Up', 'Space', 1], ['Down', 'KeyC', 1]],
   travel: [['Pad', 'Digit1'], ['Crew arm', 'Digit2'], ['Hangar', 'Digit3'], ['VAB top', 'Digit4'], ['Bunker', 'Digit5'], ['Beach', 'Digit6']]
 };
@@ -1236,7 +1302,7 @@ function touchShow() {
   touchButtons();
 }
 function touchButtons() {   // rebuilt when the mode changes
-  const set = TOUCH.travel && mode === 'foot' ? 'travel' : mode; TOUCH.mode = set; TOUCH.pad.textContent = '';
+  const set = touchSet(); TOUCH.mode = set; TOUCH.pad.textContent = '';
   TOUCH.el.classList.toggle('b', mode === 'build');   // hangar: the stick moves right, off the parts panel
   for (const [label, code, hold] of TOUCH_BTN[set] || []) {
     const b = document.createElement('button'); b.textContent = label; TOUCH.pad.append(b);
@@ -1268,12 +1334,13 @@ renderer.domElement.addEventListener('pointermove', e => {
   const dx = e.clientX - t.x, dy = e.clientY - t.y; t.x = e.clientX; t.y = e.clientY;
   if (TOUCH.look.size === 2 && mode === 'flight') {   // pinch: camera distance
     const [a, b] = [...TOUCH.look.values()], d = Math.hypot(a.x - b.x, a.y - b.y);
-    if (TOUCH.pinch) camDist = clamp(camDist * TOUCH.pinch / d, 15, 4e7); TOUCH.pinch = d; return;
+    if (TOUCH.pinch) { if (MAP.on) MAP.dist = clamp(MAP.dist * TOUCH.pinch / d, 1.6 * RE, 80 * RE); else camDist = clamp(camDist * TOUCH.pinch / d, 15, 4e7); } TOUCH.pinch = d; return;
   }
   if (t.kind === 'press') { ED.ndc.set(e.clientX / innerWidth * 2 - 1, 1 - e.clientY / innerHeight * 2); return; }
   if (t.kind === 'panel') { if (Math.hypot(e.clientX - t.x0, e.clientY - t.y0) > 12) ED.scroll -= dy * 2 * 0.6 * Math.tan(camera.fov * D2R / 2) / innerHeight; return; }
   if (mode === 'foot') { P.yaw -= dx * 0.005; P.pitch = clamp(P.pitch - dy * 0.005, -1.5, 1.5); }
   else if (mode === 'build') { ED.cam.yaw -= dx * 0.005; ED.cam.pitch = clamp(ED.cam.pitch - dy * 0.005, -1.5, 1.5); }
+  else if (MAP.on) { MAP.yaw -= dx * 0.008; MAP.pitch = clamp(MAP.pitch + dy * 0.008, -1.5, 1.5); }
   else { camYaw -= dx * 0.008; camPitch = clamp(camPitch + dy * 0.008, -1.5, 1.5); }
 });
 function touchEnd(e) {
@@ -1285,7 +1352,8 @@ function touchEnd(e) {
   }
 }
 renderer.domElement.addEventListener('pointerup', touchEnd); renderer.domElement.addEventListener('pointercancel', touchEnd);
-function touchUpdate() { if (TOUCH.el && TOUCH.mode !== (TOUCH.travel && mode === 'foot' ? 'travel' : mode)) touchButtons(); }
+function touchSet() { return TOUCH.travel && mode === 'foot' ? 'travel' : mode === 'flight' && MAP.on ? 'map' : mode; }
+function touchUpdate() { if (TOUCH.el && TOUCH.mode !== touchSet()) touchButtons(); }
 function toggleAssist() {
   if (vessel.assist) { vessel.assist = null; note('Ascent assist off'); }
   else if (vessel.status === 'pad' || vessel.status === 'flight') { vessel.assist = { phase: 'ascent', dir: new THREE.Vector3(), stageAt: -1 }; vessel.throttle = 1; note('Ascent assist: 200 km circular'); }
@@ -1296,9 +1364,129 @@ function readFlightInput(dt) {
   IN.roll = (keys.has('KeyQ') ? 1 : 0) + (keys.has('KeyE') ? -1 : 0);
   if (keys.has('ShiftLeft') || keys.has('ShiftRight')) vessel.throttle = Math.min(1, vessel.throttle + 0.5 * dt);
   if (keys.has('KeyC')) vessel.throttle = Math.max(0, vessel.throttle - 0.5 * dt);
+  nodeInput(dt);
 }
 
-// =============================================================== simulation driver
+// =============================================================== map view + manoeuvre node
+// M: the whole Earth with the orbit (and the planned orbit after the node), Ap / Pe markers, the vessel, the node.
+// Node: Y puts it at the next apoapsis / periapsis (again: the other, then off); U/J prograde, I/K normal, O/L radial (hold:
+// faster). The node keeps its Δv fixed in space; thrust already applied is subtracted, so the remaining Δv and the burn
+// direction (SAS 4) stay right while you burn. Time warp stops 30 s before the burn should start.
+const MAP = { on: false, yaw: 0, pitch: 0.4, dist: 4 * RE, root: new THREE.Group(), cur: null, plan: null, marks: {}, t: 0 };
+const NODE = { on: false, at: '', t: 0, dv: new THREE.Vector3(), dvE: new THREE.Vector3(), acc0: new THREE.Vector3(), held: 0 };
+const ORB_N = 361, _rn = new Float64Array(3), _vn = new Float64Array(3);
+{
+  const line = c => { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(ORB_N * 3), 3));
+    const l = new THREE.Line(g, new THREE.LineBasicMaterial({ color: c })); l.frustumCulled = false; MAP.root.add(l); return l; };
+  MAP.cur = line(0xe8e8e8); MAP.plan = line(0x8a8a8a);
+  for (const [k, c] of [['ap', 0xffffff], ['pe', 0xb0b0b0], ['ship', 0xffffff], ['node', 0x8a8a8a]]) {
+    const m = new THREE.Mesh(k === 'ship' ? new THREE.OctahedronGeometry(1) : new THREE.SphereGeometry(1, 12, 8), new THREE.MeshBasicMaterial({ color: c }));
+    MAP.marks[k] = m; MAP.root.add(m);
+  }
+  MAP.root.visible = false; scene.add(MAP.root);
+}
+function orbitLine(line, r, v, ap, pe) {   // conic through r, v in ECI (absolute, float32 is fine at map scale); markers at Ap / Pe
+  const rx = r[0], ry = r[1], rz = r[2], vx = v[0], vy = v[1], vz = v[2], rm = Math.hypot(rx, ry, rz);
+  const H = _a.set(ry * vz - rz * vy, rz * vx - rx * vz, rx * vy - ry * vx), h2 = H.lengthSq();
+  const E = _b.set((vy * H.z - vz * H.y) / MU - rx / rm, (vz * H.x - vx * H.z) / MU - ry / rm, (vx * H.y - vy * H.x) / MU - rz / rm), e = E.length();
+  const Pd = e > 1e-6 ? _c.copy(E).divideScalar(e) : _c.set(rx / rm, ry / rm, rz / rm), Qd = _d.copy(H).normalize().cross(Pd), p = h2 / MU;
+  const lim = e < 1 ? Math.PI : Math.acos(-1 / e) - 0.02, pos = line.geometry.attributes.position.array;
+  for (let i = 0; i < ORB_N; i++) {
+    const nu = -lim + 2 * lim * i / (ORB_N - 1), rr = Math.min(p / (1 + e * Math.cos(nu)), 2e9);
+    pos[i * 3] = rr * (Math.cos(nu) * Pd.x + Math.sin(nu) * Qd.x); pos[i * 3 + 1] = rr * (Math.cos(nu) * Pd.y + Math.sin(nu) * Qd.y); pos[i * 3 + 2] = rr * (Math.cos(nu) * Pd.z + Math.sin(nu) * Qd.z);
+  }
+  line.geometry.attributes.position.needsUpdate = true;
+  if (ap) { ap.visible = e < 1; ap.position.copy(Pd).multiplyScalar(-p / (1 - e)); }
+  if (pe) { pe.visible = true; pe.position.copy(Pd).multiplyScalar(p / (1 + e)); }
+}
+function nodeState() {   // current orbit carried to the node time -> _rn, _vn
+  for (let i = 0; i < 3; i++) { _rn[i] = vessel.r[i]; _vn[i] = vessel.v[i]; }
+  if (NODE.t > simT) keplerStep(_rn, _vn, NODE.t - simT);
+}
+function nodeBasis(rr, vv, dv, out) {   // prograde / normal / radial-out at (rr, vv) -> ECI vector
+  const pro = _c.set(vv[0], vv[1], vv[2]).normalize(), nrm = _d.set(rr[1] * vv[2] - rr[2] * vv[1], rr[2] * vv[0] - rr[0] * vv[2], rr[0] * vv[1] - rr[1] * vv[0]).normalize();
+  out.copy(pro).multiplyScalar(dv.x).addScaledVector(nrm, dv.y);
+  return out.addScaledVector(_c.cross(nrm), -dv.z);   // pro x nrm = radial in, so minus = radial out
+}
+function nodeLeft(out) { return out.copy(NODE.dvE).sub(_b.copy(vessel.dvAcc).sub(NODE.acc0)); }   // Δv still to burn (ECI)
+function nodeSet() {   // (re)fix the node's Δv in space from its components on the orbit at the node
+  nodeState(); nodeBasis(_rn, _vn, NODE.dv, NODE.dvE); NODE.acc0.copy(vessel.dvAcc);
+}
+function nodeCycle() {
+  if (vessel.status !== 'flight') return note('Manoeuvre nodes need a flight (off the pad)');
+  const o = elements(vessel.r, vessel.v), next = { '': 'ap', ap: 'pe', pe: '' }[NODE.at];
+  NODE.at = next; NODE.on = !!next;
+  if (!next) { if (vessel.sas === 'node') vessel.sas = 'hold'; return note('Node removed'); }
+  const dt = next === 'ap' ? o.tAp : o.tPe;
+  if (!isFinite(dt)) { NODE.on = false; NODE.at = ''; return note('No ' + (next === 'ap' ? 'apoapsis' : 'periapsis') + ' ahead on this path'); }
+  NODE.t = simT + dt; NODE.dv.set(0, 0, 0); nodeSet(); note('Node at ' + (next === 'ap' ? 'apoapsis' : 'periapsis') + ' — U/J prograde, I/K normal, O/L radial, 4 points SAS at it');
+}
+function nodeInput(dt) {   // held keys / touch buttons change the node's Δv; rate grows the longer you hold
+  if (!NODE.on) return;
+  const ax = (keys.has('KeyU') ? 1 : 0) - (keys.has('KeyJ') ? 1 : 0), ay = (keys.has('KeyI') ? 1 : 0) - (keys.has('KeyK') ? 1 : 0), az = (keys.has('KeyO') ? 1 : 0) - (keys.has('KeyL') ? 1 : 0);
+  if (!ax && !ay && !az) { NODE.held = 0; return; }
+  NODE.held += dt; const k = Math.min(500, 2 + 40 * NODE.held * NODE.held) * dt;
+  NODE.dv.x += ax * k; NODE.dv.y += ay * k; NODE.dv.z += az * k; nodeSet();
+}
+function burnTime(dv) {   // rocket equation at full vacuum thrust of the lit engines (or the next stage that lights any)
+  let F = 0, md = 0; const add = q => { F += q.eng.thrVac; md += q.eng.thrVac / (q.eng.ispVac * G0); };
+  for (const q of vessel.parts) if (q.eng && q.lit && vessel.pool[q.g + ':' + q.eng.fuel] > 0) add(q);
+  if (!F) { const s = Math.min(...vessel.parts.filter(q => q.eng && !q.lit).map(q => q.st)); for (const q of vessel.parts) if (q.eng && !q.lit && q.st === s) add(q); }
+  if (!F) return Infinity;
+  const ve = F / md; return vessel.m * ve / F * (1 - Math.exp(-dv / ve));
+}
+function nodeTick() {   // 10 Hz: retire a finished node
+  if (!NODE.on) return;
+  const left = nodeLeft(_a), dl = left.length();
+  if (dl < 0.3 || left.dot(NODE.dvE) < 0 || simT > NODE.t + burnTime(NODE.dvE.length()) + 120) { NODE.on = false; NODE.at = ''; if (vessel.sas === 'node') vessel.sas = 'hold'; note('Node done — ' + dl.toFixed(1) + ' m/s left'); }
+}
+function mapToggle() {
+  if (mode !== 'flight') return;
+  MAP.on = !MAP.on;
+  if (MAP.on) { const r = vessel.r, rm = Math.hypot(r[0], r[1], r[2]); MAP.yaw = Math.atan2(r[0], r[2]); MAP.pitch = clamp(Math.asin(r[1] / rm) + 0.35, -1.4, 1.4); MAP.dist = Math.max(4 * RE, 2.6 * rm); }
+  note(MAP.on ? 'Map — drag to turn, wheel / pinch to zoom, M back' : 'Flight view');
+}
+function mapUpdate() {   // every frame in map view: lines at 10 Hz, markers sized to stay visible
+  MAP.root.visible = MAP.on && mode === 'flight'; if (!MAP.root.visible) return;
+  MAP.root.position.set(-origin.x, -origin.y, -origin.z);
+  if ((MAP.t -= 1) <= 0) {
+    MAP.t = 6;
+    const r = vessel.r, v = vessel.v;
+    orbitLine(MAP.cur, r, v, MAP.marks.ap, MAP.marks.pe);
+    MAP.plan.visible = MAP.marks.node.visible = NODE.on;
+    if (NODE.on) { nodeState(); nodeLeft(_a); for (let i = 0; i < 3; i++) _vn[i] += _a.getComponent(i); orbitLine(MAP.plan, _rn, _vn, null, null); MAP.marks.node.position.set(_rn[0], _rn[1], _rn[2]); }
+  }
+  MAP.marks.ship.position.set(vessel.r[0], vessel.r[1], vessel.r[2]);
+  for (const k in MAP.marks) { const m = MAP.marks[k]; m.scale.setScalar(Math.max(2e3, 0.006 * _a.copy(m.position).sub(camECI).length())); }
+}
+
+// =============================================================== quicksave / quickload (F5 / F9): the whole flight
+const QS_KEY = 'fmttm.quicksave.v1';
+function quicksave() {
+  if (mode !== 'flight' || vessel.status === 'destroyed') return note('Quicksave works in flight');
+  const all = vessel.craft.parts, on = new Set(vessel.parts.map(p => p.g));
+  const S = { ver: 1, simT, craft: LAUNCH_CRAFT, myPad, gs: [...on], stageIdx: vessel.stageIdx, status: vessel.status, r: [...vessel.r], v: [...vessel.v], q: vessel.q.toArray(),
+    w: vessel.w.toArray(), ecef: vessel.ecef.toArray(), qE: vessel.qE.toArray(), throttle: vessel.throttle, sas: vessel.sas, sasOn: vessel.sasOn, rcsOn: vessel.rcsOn,
+    pool: vessel.pool, mono: vessel.mono, ec: vessel.ec, maxQ: vessel.maxQ, releaseT: vessel.releaseT,
+    ps: all.map(p => [p.lit ? 1 : 0, p.state || '', p.fill || 0, p.T, p.abl]) };
+  try { localStorage.setItem(QS_KEY, JSON.stringify(S)); note('Quicksaved — F9 to load'); } catch { note('Quicksave failed: storage full'); }
+}
+function quickload() {
+  if (NET.live) return note('Quickload is off in multiplayer (the host owns the clock)');
+  let S; try { S = JSON.parse(localStorage.getItem(QS_KEY)); } catch { S = null; }
+  if (!S || S.ver !== 1 || !craftValid(S.craft) || !Number.isFinite(S.simT)) return note('No quicksave yet — F5 in flight');
+  LAUNCH_CRAFT = S.craft; myPad = S.myPad || 0; simT = S.simT; updateEarth();
+  for (const d of debris) { scene.remove(d.root); d.root.traverse(o => o.geometry?.dispose()); } debris.length = 0;
+  resetVessel();
+  const keep = new Set(S.gs);
+  for (const g in vessel.groups) if (!keep.has(+g)) { vessel.inner.remove(vessel.groups[g]); vessel.groups[g].traverse(o => o.geometry?.dispose()); delete vessel.groups[g]; }
+  vessel.parts = vessel.parts.filter(p => keep.has(p.g));
+  vessel.craft.parts.forEach((p, i) => { const a = S.ps[i]; if (!a) return; p.lit = !!a[0]; p.state = a[1]; p.fill = a[2]; p.T = a[3]; p.abl = a[4]; });
+  Object.assign(vessel, { stageIdx: S.stageIdx, status: S.status, throttle: S.throttle, sas: S.sas, sasOn: S.sasOn, rcsOn: S.rcsOn, pool: S.pool, mono: S.mono, ec: S.ec, maxQ: S.maxQ, releaseT: S.releaseT });
+  vessel.r.set(S.r); vessel.v.set(S.v); vessel.q.fromArray(S.q); vessel.w.fromArray(S.w); vessel.ecef.fromArray(S.ecef); vessel.qE.fromArray(S.qE);
+  craftProps(); if (vessel.status !== 'flight') attachToEarth();
+  NODE.on = false; NODE.at = ''; mode = 'flight'; note('Quickloaded');
+}
 // =============================================================== multiplayer: one protocol for PC and VR
 // Peer to peer (PeerJS / WebRTC). The host owns the clock and the time warp; each player flies their own vessel.
 // Everything sent is device-independent: site-local poses for people, ECI / Earth-fixed states for vessels.
@@ -1651,8 +1839,11 @@ function xrInput(dt) {
     return;
   }
   const orbit = bt(Rg, 1), zoom = bt(L, 1);
+  if (xedge('map', orbit && zoom)) mapToggle();
   IN.pitch = IN.pitch || ly; IN.yaw = IN.yaw || lx;
-  if (orbit) { camYaw -= rx * 1.5 * dt; camPitch = clamp(camPitch + ry * 1.5 * dt, -1.5, 1.5); }
+  if (orbit && MAP.on) { MAP.yaw -= rx * 1.5 * dt; MAP.pitch = clamp(MAP.pitch + ry * 1.5 * dt, -1.5, 1.5); }
+  else if (zoom && MAP.on) MAP.dist = clamp(MAP.dist * Math.exp(ry * 2 * dt), 1.6 * RE, 80 * RE);
+  else if (orbit) { camYaw -= rx * 1.5 * dt; camPitch = clamp(camPitch + ry * 1.5 * dt, -1.5, 1.5); }
   else if (zoom) camDist = clamp(camDist * Math.exp(ry * 2 * dt), 15, 4e7);
   else { IN.roll = IN.roll || -rx; vessel.throttle = clamp(vessel.throttle - ry * 0.5 * dt, 0, 1); }
   if (xedge('A', bt(Rg, 4))) stage();
@@ -2023,6 +2214,10 @@ function simulate(fdt) {
   const attached = st === 'pad' || st === 'landed' || st === 'splashed' || st === 'destroyed';
   if (warp > PHYS_WARP_MAX && attached) { simT += sdt; updateEarth(); if (st !== 'destroyed') attachToEarth(); }
   else if (warp > PHYS_WARP_MAX) {   // coast on rails (analytic Kepler); attitude frozen
+    if (NODE.on) {   // stop 30 s before the burn should start (half the burn before the node)
+      const tStop = NODE.t - burnTime(nodeLeft(_a).length()) / 2 - 30;
+      if (simT < tStop && simT + sdt >= tStop) { sdt = tStop - simT; warpIdx = 0; note('Warp stopped — node burn in 30 s'); }
+    }
     keplerStep(r, vessel.v, sdt); vessel.w.set(0, 0, 0); simT += sdt; updateEarth();
     vessel.thrust = 0; vessel.gNow = 0; vessel.q_dyn = 0;
     if (Math.hypot(r[0], r[1], r[2]) - RE < ATM_TOP) { warpIdx = Math.min(warpIdx, 3); note('Entering atmosphere — warp 4×'); }
@@ -2057,6 +2252,9 @@ function place() {
     _a.set(B ? c.x : P.x, B ? c.y - (xr ? 1.6 : 0) : P.feet + (xr ? 0 : 1.68), B ? c.z : P.z).applyQuaternion(complexQ); camECI.copy(SITE_O).applyQuaternion(earthQ).add(_a);
     _q.setFromEuler(_eul.set(xr ? 0 : B ? c.pitch : P.pitch, B ? c.yaw : P.yaw, 0, 'YXZ'));
     (xr ? rig : camera).quaternion.copy(complexQ).multiply(_q);
+  } else if (MAP.on) {   // map: orbit the Earth's centre, north up
+    camECI.set(Math.cos(MAP.pitch) * Math.sin(MAP.yaw), Math.sin(MAP.pitch), Math.cos(MAP.pitch) * Math.cos(MAP.yaw)).multiplyScalar(MAP.dist);
+    camera.up.set(0, 1, 0);
   } else {
     const r = vessel.r; _b.set(r[0], r[1], r[2]).normalize();               // radial up at the vessel
     const east = _c.set(0, 1, 0).cross(_b).normalize(), south = _d.copy(east).cross(_b);
@@ -2067,10 +2265,11 @@ function place() {
   if (camECI.distanceTo(origin) > 2000) origin.copy(camECI);
   if (xr) {
     rig.position.copy(camECI).sub(origin);
-    if (mode === 'flight') { _a.set(vessel.r[0] - origin.x, vessel.r[1] - origin.y, vessel.r[2] - origin.z); rig.quaternion.setFromRotationMatrix(_m4.lookAt(rig.position, _a, camera.up)); }
+    if (mode === 'flight') { if (MAP.on) _a.copy(origin).negate(); else _a.set(vessel.r[0] - origin.x, vessel.r[1] - origin.y, vessel.r[2] - origin.z); rig.quaternion.setFromRotationMatrix(_m4.lookAt(rig.position, _a, camera.up)); }
   } else {
     camera.position.copy(camECI).sub(origin);
-    if (mode === 'flight') camera.lookAt(vessel.r[0] - origin.x, vessel.r[1] - origin.y, vessel.r[2] - origin.z);
+    if (mode === 'flight' && MAP.on) camera.lookAt(-origin.x, -origin.y, -origin.z);
+    else if (mode === 'flight') camera.lookAt(vessel.r[0] - origin.x, vessel.r[1] - origin.y, vessel.r[2] - origin.z);
   }
   // vessel
   vessel.root.position.set(vessel.r[0] - origin.x, vessel.r[1] - origin.y, vessel.r[2] - origin.z); vessel.root.quaternion.copy(vessel.q);
@@ -2087,6 +2286,7 @@ function place() {
     ch.canopy.position.set(ch.cx, ch.y + ch.h + 1.4 * rf + 2, ch.cz); ch.canopy.scale.set(r, 0.6 * r, r);
   }
   for (const d of debris) { d.root.position.set(d.r[0] - origin.x, d.r[1] - origin.y, d.r[2] - origin.z); d.root.quaternion.copy(d.q); }
+  mapUpdate();
   // Earth
   farEarth.position.set(-origin.x, -origin.y, -origin.z); farEarth.quaternion.copy(earthQ);
   _a.copy(camECI).applyQuaternion(earthQi); const cr = _a.length(), cAlt = cr - RE;
@@ -2149,7 +2349,7 @@ surface spd  ${Math.hypot(ux, uy, uz).toFixed(1)} m/s
 Ap ${o.ap === Infinity ? 'escape' : fmtD(o.ap)}   Pe ${fmtD(o.pe)}
 T-Ap ${fmtT(o.tAp)}  incl ${o.inc.toFixed(2)}°
 dyn press    ${(vessel.q_dyn / 1000).toFixed(1)} kPa (max ${(vessel.maxQ / 1000).toFixed(1)})
-AoA ${(vessel.alpha / D2R).toFixed(1)}°   G ${vessel.gNow.toFixed(2)}`;
+AoA ${(vessel.alpha / D2R).toFixed(1)}°   G ${vessel.gNow.toFixed(2)}${heatLine()}${nodeLine()}`;
   hud2.textContent =
 `mass ${(vessel.m / 1000).toFixed(1)} t   thr ${(vessel.throttle * 100).toFixed(0)} %
 thrust ${(F / 1000).toFixed(0)} kN   TWR ${twr.toFixed(2)}
@@ -2162,6 +2362,16 @@ next stage ${vessel.stageIdx + 1}/${vessel.craft.nStages}: ${next.join(', ') || 
   if (renderer.xr.isPresenting) xrHud(hud.textContent + '\n' + hud2.textContent + '\n' + (msgT ? msgEl.textContent : ''));
 }
 
+function heatLine() {   // hottest part against its limit (shown once anything warms up)
+  const p = vessel.hot; if (!p || p.T < 400) return '';
+  const sh = vessel.parts.find(q => q.tp.shield);
+  return `\nheat ${p.T.toFixed(0)} / ${partTMax(p)} K  ${(p.tp.name || 'fairing').split(' (')[0]}${sh ? `  ablator ${(100 * sh.abl / sh.abl0).toFixed(0)} %` : ''}`;
+}
+function nodeLine() {
+  if (!NODE.on) return '';
+  const dl = nodeLeft(_a).length(), bt = burnTime(dl), tn = NODE.t - simT;
+  return `\nNODE ${tn >= 0 ? 'in ' + fmtT(tn) : fmtT(-tn) + ' ago'}  Δv ${dl.toFixed(1)} m/s\nburn ${isFinite(bt) ? bt.toFixed(0) + ' s, start at T−' + fmtT(tn - bt / 2) : '— (no engine)'}`;
+}
 // =============================================================== boot + loop
 complexRoot = buildComplex();
 updateEarth(); edInit(); resetVessel();
@@ -2189,7 +2399,7 @@ if (TEST) window.__sim = { vessel, C, P, ORB, elements, stage, board, keys, debr
   coast(sec) { keplerStep(vessel.r, vessel.v, sec); simT += sec; updateEarth(); },
   walk(code, sec) { keys.add(code); const n = Math.round(sec * 60); for (let i = 0; i < n; i++) updateFoot(1 / 60); keys.delete(code); },
   liftKey, surfaceBelow, mode: () => mode, ED, PRESETS, compileCraft, dvSim, poolsOf, edEnter, edExit, edLaunch, edPress, edRelease, edDelete, edNodes, edPointer, interact,
-  setCraft(c) { LAUNCH_CRAFT = c; resetVessel(); }, NET, origin, patches, netHost, netJoin, myPad: () => myPad, warp: () => NET.effW, get av() { return NET.av; }, AVA, makeAvatar, avatarPose, renderer, scene, camera, get rv() { return NET.rv; }, warpIdx: v => warpIdx = v, setCam(p, y, d) { camPitch = p; camYaw = y; camDist = d; } };
+  setCraft(c) { LAUNCH_CRAFT = c; resetVessel(); }, MAP, NODE, nodeCycle, nodeSet, nodeLeft, burnTime, mapToggle, quicksave, quickload, heating, setSimT(t) { simT = t; updateEarth(); }, get board_mode() { return mode; }, NET, origin, patches, netHost, netJoin, myPad: () => myPad, warp: () => NET.effW, get av() { return NET.av; }, AVA, makeAvatar, avatarPose, renderer, scene, camera, get rv() { return NET.rv; }, warpIdx: v => warpIdx = v, setCam(p, y, d) { camPitch = p; camYaw = y; camDist = d; } };
 </script>
 </body>
 </html>

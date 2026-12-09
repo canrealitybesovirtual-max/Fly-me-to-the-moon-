@@ -108,8 +108,8 @@ Fixed in pass 2:
 - Staging confusion → auto staging by stack depth (engines deepest first, decoupler fires with the next ignition, separators / fairings after, chutes last); drag chips for manual; HUD lists what the next stage does; Δv / TWR / burn time per burn from a staged burn-out simulation.
 
 Planned (each later pass must add its part):
-- Pass 2 leftovers: part costs (career budget), a staging warning when a stage drops the only command part.
-- Pass 3: quicksave / quickload of the flight (F5 / F9), not just the craft; manoeuvre nodes; landing assist for boosters; heat on leading parts only.
+- Pass 2 leftover: part costs (career budget).
+- Pass 3 leftover: landing assist for boosters.
 - Replayability: mission board in the bunker with seeded contracts (orbit X with inclination Y, rendezvous with a staged booster, splash inside a recovery box, land a booster on the pad, payload to GTO), score by Δv spent and accuracy, personal records in localStorage; random launch weather (winds aloft, gusts at max-Q) and launch windows; optional failures (engine-out, ignition limits, valve sticks) as an Engineering+ toggle.
 - Interiors / VR (pass 4): long ascents seated in VR need comfort (fixed horizon option, vignette), and a cockpit view of the HUD numbers.
 
@@ -150,3 +150,11 @@ Planned (each later pass must add its part):
 - User: no trees (removed; never add scatter unasked). Terrain flat only at the complex, then gentle hills: `hills()` two fbm bands (4 km, 1.2 km) up to ~130 m, land only, shore-tapered, rising from the levelled footprint to full size ~4 km out. Measured slopes: mean 1.8 deg, max ~10 deg.
 - Phones / tablets (`MOBILE` = coarse pointer, or `?mobile`): left thumb stick (rim = run), right thumb drag look, pinch zoom in flight, per-mode buttons that call `keyAction` (one input path for keys and touch). Hangar: panel 2x size, tap buttons, drag to scroll, chips drag, tap the 3D view to place; stick moves right. Pixel ratio 1.5, fullscreen + landscape on Play, VR button hidden without WebXR.
 - `NET_PROTO` 3: device 'phone' in hello / packets (phones join PC / VR games the same way). Tested headless on an emulated Pixel 7 (touch events): walk, look, buttons, travel, board, hangar tap / scroll; multiplayer, editor mouse test, no page errors.
+
+### Pass 3: map, nodes, re-entry heat, quicksave (done; in-game check needed)
+- Map view (M / Map button / both VR grips): camera round the Earth's centre, north up; conic line + Ap / Pe / ship / node markers sized by distance; drag orbit, wheel / pinch zoom 1.6-80 RE.
+- Manoeuvre node (Y: Ap → Pe → off): Δv prograde / normal / radial (U/J I/K O/L, hold) fixed in ECI at the node; remaining Δv tracks thrust Δv actually flown; SAS 4 points at it (RCS hint in vacuum); rails warp stops 30 s before burn start; burn time from the rocket equation. Predicted orbit drawn live.
+- Re-entry heat: Sutton-Graves on the leading stack part (pointed 15 %, blunt 50 %), windward strip, wake ×0.2, re-radiation ε 0.8; shields facing the flow are their own node with an ablator (holds 2200 K, 30 MJ/kg). Per-material limits; HUD shows the hottest part and ablator %. Break-up uses min(α, π−α) so shield-first flight is legal.
+- Quicksave F5 / quickload F9 (`fmttm.quicksave.v1`): craft, attached chunks, part states, vessel state; refused in multiplayer.
+- Staging guard: a stage that drops the only command part needs a second press.
+- Tested headless: Falcon 206 × 194 km; +100 m/s node at Ap → 546.5 × 206.0 km as planned; quickload 0 m error; deorbit + capsule entry shield 1572 K, 6.9 G, drogue ~12 km, main ~2.6 km; editor, phone, multiplayer and file:// regressions pass, no page errors.
