@@ -36,8 +36,8 @@ On foot: WASD walk, Shift run, mouse look, E/Q elevator up/down (or call),
 F interact (hangar console: design + launch · crew-arm hatch: board · bunker: mission board), 1-7 fast travel, B board now, P missions.
 Hangar: click a part, then a node (or a hull side for radial parts); right-drag look, WASD/Space/C fly.
 Flight: Space stage, Shift/C throttle, Z full, X cut, WASD pitch/yaw, Q/E roll,
-T SAS, 1 hold / 2 prograde / 3 retrograde / 4 node, R RCS, G assist (pad to 200 km orbit; while falling: powered landing), V watch the booster,
-, . time warp, / 1x, M map, Y node (Ap / Pe), U/J I/K O/L node Δv, F5 / F9 quicksave / load,
+T SAS, 1 hold / 2 prograde / 3 retrograde / 4 node / 5 target / 6 kill relative velocity, R RCS (I/K J/L U/O translate), G assist (pad to 200 km orbit; while falling: powered landing), V watch the booster,
+, . time warp, / 1x, M map, Y node (Ap / Pe), in the map U/J I/K O/L node Δv, F5 / F9 quicksave / load,
 Backspace revert to pad, F leave vessel (when landed at the site).</div></div>
 <div id="help"><div><h1>Controls</h1>ON FOOT
   WASD walk · Shift run · mouse look · E elevator up / call · Q elevator down
@@ -52,10 +52,11 @@ FLIGHT
   Space stage (first press ignites, clamps release after 2.5 s if TWR > 1)
   Shift / C throttle up / down · Z full · X cut
   W/S pitch · A/D yaw · Q/E roll · T SAS on/off · 1 hold · 2 prograde · 3 retrograde
+  5 SAS at the rendezvous target · 6 SAS against the velocity relative to it · RCS on: I/K forward / back, J/L left / right, U/O down / up (flight view)
   R RCS · G ascent assist (200 km circular, or the accepted orbit contract: its height and plane; above 200 km it coasts up and circularises;
     auto-staging; any steering input takes over)
 MISSIONS (P on foot, or the bunker's first console): four contracts a day, launch weather (winds aloft; GO / NO-GO advice),
-  launch windows for plane contracts, impact prediction on suborbital paths (map marker), scores and personal records
+  launch windows for plane contracts (rendezvous: the window whose target phase needs the least catching up), impact prediction on suborbital paths (map marker), scores and personal records
   Career budget toggle on the board: vehicles cost money at ignition (hardware + propellant), contracts pay, landed / splashed
     vehicles and boosters that land themselves are refurbished for 90 % (revert to recover); off = sandbox
   Engineering+ failures toggle on the board: engine-outs, hard starts, stuck throttle valves, limited ignitions per engine (HUD ENG+ line); scores ×1.2
@@ -1139,8 +1140,8 @@ function elements(r, v) {
 }
 
 // =============================================================== flight physics (fixed 1/120 s, RK4)
-const IN = { pitch: 0, yaw: 0, roll: 0 };
-const PH = { w: new THREE.Vector3(), F: 0, axis: new THREE.Vector3(), cdaF: 0, cdaB: 0, cdaS: 0, chute: 0 };
+const IN = { pitch: 0, yaw: 0, roll: 0, tf: 0, tr: 0, tu: 0 };   // tf / tr / tu: RCS translation fore / right / up
+const PH = { w: new THREE.Vector3(), T: new THREE.Vector3(), F: 0, axis: new THREE.Vector3(), cdaF: 0, cdaB: 0, cdaS: 0, chute: 0 };
 function atmosphere(h) { return h < ATM_TOP ? RHO0 * Math.exp(-Math.max(h, 0) / HS) : 0; }
 // ---- launch weather: one seeded profile per day (the same for every player): trade wind at the surface, a wind band aloft,
 // turbulence that is a fixed function of time and height (so predictions and both players see the same gusts)
@@ -1172,7 +1173,7 @@ function windECI(r, t, out) {   // wind at ECI position r as an ECI vector (hori
 const acc = new Float64Array(3);
 function accel(rx, ry, rz, vx, vy, vz) {   // writes acc: gravity + thrust + drag (air-relative)
   const r2 = rx * rx + ry * ry + rz * rz, rm = Math.sqrt(r2), g = -MU / (r2 * rm), m = vessel.m;
-  let ax = g * rx + PH.F / m * PH.axis.x, ay = g * ry + PH.F / m * PH.axis.y, az = g * rz + PH.F / m * PH.axis.z;
+  let ax = g * rx + (PH.F * PH.axis.x + PH.T.x) / m, ay = g * ry + (PH.F * PH.axis.y + PH.T.y) / m, az = g * rz + (PH.F * PH.axis.z + PH.T.z) / m;
   const rho = atmosphere(rm - RE);
   if (rho > 0) {
     const ux = vx - OMEGA * rz - PH.w.x, uy = vy - PH.w.y, uz = vz + OMEGA * rx - PH.w.z, u = Math.hypot(ux, uy, uz);
@@ -1202,6 +1203,11 @@ function sasTarget(out) {   // ECI direction for the current SAS mode, or null f
   const mode = vessel.assist ? 'assist' : vessel.sas;
   if (mode === 'assist') return out.copy(vessel.assist.dir);
   if (mode === 'node') return NODE.on && nodeLeft(out).lengthSq() > 0.01 ? out.normalize() : null;
+  if (mode === 'tgt' || mode === 'rrel') {   // at the rendezvous target, or against the velocity relative to it
+    const c = MIS.active?.c; if (c?.type !== 'rdv') return null;
+    tgtAt(c, simT, TGT.r, TGT.v); const a = mode === 'tgt' ? TGT.r : TGT.v, b = mode === 'tgt' ? vessel.r : vessel.v;
+    out.set(a[0] - b[0], a[1] - b[1], a[2] - b[2]); return out.lengthSq() > 1e-4 ? out.normalize() : null;
+  }
   if (mode === 'pro' || mode === 'retro') {
     const r = vessel.r, v = vessel.v, h = Math.hypot(r[0], r[1], r[2]) - RE, s = mode === 'pro' ? 1 : -1;
     if (h < 40e3) out.set(v[0] - OMEGA * r[2], v[1], v[2] + OMEGA * r[0]); else out.set(v[0], v[1], v[2]);
@@ -1400,6 +1406,13 @@ function step(dt) {
     const use = (Math.abs(tq.x) + Math.abs(tq.z)) / Math.max(tPY, 1) + Math.abs(tq.y) / Math.max(tR, 1);
     vessel.mono[e.g] = Math.max(0, vessel.mono[e.g] - Math.min(use, 2) * e.rcs.F * e.rcs.n / 8 / (e.rcs.isp * G0) * dt);
   }
+  PH.T.set(0, 0, 0);
+  const tn = Math.abs(IN.tf) + Math.abs(IN.tr) + Math.abs(IN.tu);
+  if (ctrl && vessel.rcsOn && tn) for (const e of vessel.parts) if (e.rcs && vessel.mono[e.g] > 0) {   // translation: a quarter of the nozzles push each way
+    const f = e.rcs.F * e.rcs.n / 4; PH.T.x += IN.tr * f; PH.T.y += IN.tf * f; PH.T.z -= IN.tu * f;
+    vessel.mono[e.g] = Math.max(0, vessel.mono[e.g] - tn * f / (e.rcs.isp * G0) * dt);
+  }
+  PH.T.applyQuaternion(vessel.q);
   if (chutesUpdate(qd, alt, dt)) craftProps();
   PH.chute = vessel.chuteCdA;
   PH.axis.set(0, 1, 0).applyQuaternion(vessel.q);
@@ -1419,6 +1432,7 @@ function step(dt) {
   heating(rho, ux, uy, uz, u, rn - RE, dt); if (vessel.status !== 'flight') return;
   vessel.maxAlt = Math.max(vessel.maxAlt, rn - RE);
   if (F > 0) { vessel.dvAcc.addScaledVector(PH.axis, F / vessel.m * dt); vessel.dvUsed += F / vessel.m * dt; nodeTick(); }   // thrust Δv so far (manoeuvre node bookkeeping)
+  if (tn) { vessel.dvAcc.addScaledVector(PH.T, dt / vessel.m); vessel.dvUsed += PH.T.length() / vessel.m * dt; }   // RCS translation counts too
   if (rn - RE < 9000) groundContact(Math.hypot(sx, sy, sz), sx, sy, sz);   // ETOPO peaks reach 8.8 km; touchdown speed over the ground
   if (vessel.assist?.phase === 'land') landAssist();
 }
@@ -1661,12 +1675,13 @@ function keyAction(e) {   // a key press: from the keyboard, or { code, key } fr
   if (e.code === 'KeyX') vessel.throttle = 0;
   if (e.code === 'KeyT') { vessel.sasOn = !vessel.sasOn; note('SAS ' + (vessel.sasOn ? 'on' : 'off')); }
   if (e.code === 'KeyR') { vessel.rcsOn = !vessel.rcsOn; note('RCS ' + (vessel.rcsOn ? 'on' : 'off')); }
-  if (/^Digit[1-4]$/.test(e.code) && !vessel.rcsOn && vessel.status === 'flight' && vessel.thrust === 0 && Math.hypot(...vessel.r) - RE > ATM_TOP) note('RCS is off — in vacuum without thrust only RCS can turn the ship (R)');
+  if (/^Digit[1-6]$/.test(e.code) && !vessel.rcsOn && vessel.status === 'flight' && vessel.thrust === 0 && Math.hypot(...vessel.r) - RE > ATM_TOP) note('RCS is off — in vacuum without thrust only RCS can turn the ship (R)');
   if (e.code === 'Digit1') { vessel.sas = 'hold'; vessel.sasOn = true; }
   if (e.code === 'Digit2') { vessel.sas = 'pro'; vessel.sasOn = true; }
   if (e.code === 'Digit3') { vessel.sas = 'retro'; vessel.sasOn = true; }
   if (e.code === 'KeyG') toggleAssist();
   if (e.code === 'Digit4') { if (!NODE.on) note('No node — Y to place one'); else { vessel.sas = 'node'; vessel.sasOn = true; } }
+  if (e.code === 'Digit5' || e.code === 'Digit6') { if (MIS.active?.c.type !== 'rdv') note('No rendezvous target — P: mission board'); else { vessel.sas = e.code === 'Digit5' ? 'tgt' : 'rrel'; vessel.sasOn = true; } }
   if (e.code === 'KeyM') mapToggle();
   if (e.code === 'KeyV') { if (!DRONES.length) note('No booster to watch'); else { WATCH.on = !WATCH.on; note(WATCH.on ? 'Watching the booster — V back' : 'Back to your vessel'); } }
   if (e.code === 'KeyY') nodeCycle();
@@ -1683,7 +1698,7 @@ const TOUCH = { on: false, x: 0, z: 0, run: false, el: null, stick: null, knob: 
 const TOUCH_BTN = {
   foot: [['Use', 'KeyF'], ['Board', 'KeyB'], ['Missions', 'KeyP'], ['Lift ▲', 'KeyE'], ['Lift ▼', 'KeyQ'], ['Travel', 'travel'], ['Multi', 'KeyN']],
   flight: [['Stage', 'Space'], ['Assist', 'KeyG'], ['Thr +', 'ShiftLeft', 1], ['Thr −', 'KeyC', 1], ['Full', 'KeyZ'], ['Cut', 'KeyX'], ['Roll ◀', 'KeyQ', 1], ['Roll ▶', 'KeyE', 1],
-    ['SAS', 'KeyT'], ['Prograde', 'Digit2'], ['Retro', 'Digit3'], ['RCS', 'KeyR'], ['Warp −', 'Comma'], ['Warp +', 'Period'], ['Map', 'KeyM'], ['Booster', 'KeyV'], ['Save', 'F5'], ['Load', 'F9'], ['Revert', 'Backspace'], ['Exit', 'KeyF']],
+    ['SAS', 'KeyT'], ['Prograde', 'Digit2'], ['Retro', 'Digit3'], ['Target', 'Digit5'], ['Kill rel', 'Digit6'], ['RCS', 'KeyR'], ['RCS fwd', 'KeyI', 1], ['RCS back', 'KeyK', 1], ['Warp −', 'Comma'], ['Warp +', 'Period'], ['Map', 'KeyM'], ['Booster', 'KeyV'], ['Save', 'F5'], ['Load', 'F9'], ['Revert', 'Backspace'], ['Exit', 'KeyF']],
   map: [['Flight', 'KeyM'], ['Node', 'KeyY'], ['Pro +', 'KeyU', 1], ['Pro −', 'KeyJ', 1], ['Nrm +', 'KeyI', 1], ['Nrm −', 'KeyK', 1], ['Rad +', 'KeyO', 1], ['Rad −', 'KeyL', 1],
     ['To node', 'Digit4'], ['Stage', 'Space'], ['Thr +', 'ShiftLeft', 1], ['Thr −', 'KeyC', 1], ['Cut', 'KeyX'], ['Warp −', 'Comma'], ['Warp +', 'Period']],
   build: [['Exit', 'KeyF'], ['Remove', 'KeyX'], ['Symmetry', 'KeyZ'], ['Up', 'Space', 1], ['Down', 'KeyC', 1]],
@@ -1787,7 +1802,8 @@ function readFlightInput(dt) {
   IN.roll = (keys.has('KeyQ') ? 1 : 0) + (keys.has('KeyE') ? -1 : 0);
   if (keys.has('ShiftLeft') || keys.has('ShiftRight')) vessel.throttle = Math.min(1, vessel.throttle + 0.5 * dt);
   if (keys.has('KeyC')) vessel.throttle = Math.max(0, vessel.throttle - 0.5 * dt);
-  nodeInput(dt);
+  if (MAP.on) { nodeInput(dt); IN.tf = IN.tr = IN.tu = 0; return; }   // node keys in the map, RCS translation in the flight view
+  IN.tf = (keys.has('KeyI') ? 1 : 0) - (keys.has('KeyK') ? 1 : 0); IN.tr = (keys.has('KeyL') ? 1 : 0) - (keys.has('KeyJ') ? 1 : 0); IN.tu = (keys.has('KeyO') ? 1 : 0) - (keys.has('KeyU') ? 1 : 0);
 }
 
 // =============================================================== map view + manoeuvre node
@@ -1801,7 +1817,7 @@ const ORB_N = 361, _rn = new Float64Array(3), _vn = new Float64Array(3);
 {
   const line = c => { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(ORB_N * 3), 3));
     const l = new THREE.Line(g, new THREE.LineBasicMaterial({ color: c })); l.frustumCulled = false; MAP.root.add(l); return l; };
-  MAP.cur = line(0xe8e8e8); MAP.plan = line(0x8a8a8a);
+  MAP.cur = line(0xe8e8e8); MAP.plan = line(0x8a8a8a); MAP.tgtL = line(0x6e6e6e); MAP.tgtL.visible = false;
   for (const [k, c] of [['ap', 0xffffff], ['pe', 0xb0b0b0], ['ship', 0xffffff], ['node', 0x8a8a8a], ['imp', 0x6a6a6a], ['tgt', 0xd0d0d0]]) {
     const m = new THREE.Mesh(k === 'ship' ? new THREE.OctahedronGeometry(1) : new THREE.SphereGeometry(1, 12, 8), new THREE.MeshBasicMaterial({ color: c }));
     MAP.marks[k] = m; MAP.root.add(m);
@@ -1883,12 +1899,15 @@ function mapUpdate() {   // every frame in map view: lines at 10 Hz, markers siz
     const r = vessel.r, v = vessel.v;
     orbitLine(MAP.cur, r, v, MAP.marks.ap, MAP.marks.pe);
     MAP.plan.visible = MAP.marks.node.visible = NODE.on;
-    MAP.marks.imp.visible = IMP.ok; MAP.marks.tgt.visible = !!MIS.active?.c.pt;
+    const rv = MIS.active?.c.type === 'rdv';
+    MAP.marks.imp.visible = IMP.ok; MAP.marks.tgt.visible = !!MIS.active?.c.pt || rv; MAP.tgtL.visible = rv;
+    if (rv) { tgtAt(MIS.active.c, simT, TGT.r, TGT.v); orbitLine(MAP.tgtL, TGT.r, TGT.v, null, null); }
     if (NODE.on) { nodeState(); nodeLeft(_a); for (let i = 0; i < 3; i++) _vn[i] += _a.getComponent(i); orbitLine(MAP.plan, _rn, _vn, null, null); MAP.marks.node.position.set(_rn[0], _rn[1], _rn[2]); }
   }
   MAP.marks.ship.position.set(vessel.r[0], vessel.r[1], vessel.r[2]);
   if (IMP.ok) MAP.marks.imp.position.copy(IMP.e).applyQuaternion(earthQ);
   if (MIS.active?.c.pt) MAP.marks.tgt.position.copy(MIS.active.c.pt).applyQuaternion(earthQ);
+  else if (MIS.active?.c.type === 'rdv') { tgtAt(MIS.active.c, simT, TGT.r, TGT.v); MAP.marks.tgt.position.set(TGT.r[0], TGT.r[1], TGT.r[2]); }
   for (const k in MAP.marks) { const m = MAP.marks[k]; m.scale.setScalar(Math.max(2e3, 0.006 * _a.copy(m.position).sub(camECI).length())); }
 }
 
@@ -1929,7 +1948,7 @@ function quickload() {
 // splashed intact (revert / new launch) refurbishes it: 90 % of the hardware back; a booster that lands on its own pays
 // back the same. Contracts pay once each (60 % for completion + 40 % by accuracy). Quickload never pays twice: every
 // flight has an id, recovered once.
-const CAR_KEY = 'fmttm.career.v1', CAR_START = 250e6, PAY = { orbit: 60e6, gto: 120e6, hop: 8e6, karman: 15e6, splash: 50e6, rtls: 30e6 };
+const CAR_KEY = 'fmttm.career.v1', CAR_START = 250e6, PAY = { orbit: 60e6, gto: 120e6, hop: 8e6, karman: 15e6, splash: 50e6, rtls: 30e6, rdv: 90e6 };
 const CAR = (() => { let c = null; try { c = JSON.parse(localStorage.getItem(CAR_KEY)); } catch { }
   return c && Number.isFinite(c.funds) && Array.isArray(c.done) && Array.isArray(c.rec) ? c : { on: false, funds: CAR_START, n: 0, done: [], rec: [] }; })();
 function careerSave() { CAR.done = CAR.done.slice(-200); CAR.rec = CAR.rec.slice(-200); try { localStorage.setItem(CAR_KEY, JSON.stringify(CAR)); } catch { } }
@@ -1970,10 +1989,67 @@ function assistPlane(A) {   // the ascent assist's target: the accepted orbit co
   const c = MIS.active?.c, r = vessel.r, rm = Math.hypot(r[0], r[1], r[2]), up = _a.set(r[0], r[1], r[2]).divideScalar(rm);
   A.win = false;
   if (c && (c.type === 'orbit' || c.type === 'gto')) A.alt = c.type === 'orbit' ? c.alt : 200e3;
-  if (c?.type === 'orbit' && c.raan !== null) { A.n.copy(planeNormal(c.inc, c.raan)); A.win = true; return; }
+  if (c?.type === 'rdv') A.alt = rdvPark(c);   // phasing orbit below the target: lower is faster, so it catches up
+  if (c && (c.type === 'orbit' && c.raan !== null || c.type === 'rdv')) { A.n.copy(planeNormal(c.inc, c.raan)); A.win = true; return; }
   const inc = c?.type === 'orbit' ? c.inc : 0, lat = Math.asin(up.y), az = Math.asin(clamp(Math.cos(inc) / Math.cos(lat), -1, 1));   // northeast
   const east = _b.set(up.z, 0, -up.x).normalize(), north = _c.copy(up).cross(east);
   A.n.copy(up).cross(_d.copy(north).multiplyScalar(Math.cos(az)).addScaledVector(east, Math.sin(az))).normalize();
+}
+// ---- rendezvous target: a spent upper stage (Centaur class: 3.05 m × 12.7 m, 2.2 t) left on a circular orbit, tumbling.
+// Its state is the exact circle from the contract's epoch, the same on every client. The HUD gives range, relative speed,
+// the next closest approach and, far out, the phase angle against the one a Hohmann transfer needs. SAS 5 points at it,
+// SAS 6 against the relative velocity; RCS translation (I/K fore-aft, J/L sideways, U/O down-up) trims the last metres.
+const TGT = { r: new Float64Array(3), v: new Float64Array(3), mesh: null, ax: new THREE.Vector3(), ca: Infinity, caT: 0, k: 0 };
+const _sr = new Float64Array(3), _sv = new Float64Array(3);
+function rdvPark(c) { return Math.max(200e3, c.alt - 120e3); }
+function tgtAt(c, t, r, v) {   // ascending node N = (cos Ω, 0, -sin Ω), W = n × N in the plane; u: argument of latitude
+  const a = RE + c.alt, s = Math.sqrt(MU / a), u = c.u0 + s / a * (t - c.t0), cu = Math.cos(u), su = Math.sin(u);
+  const ci = Math.cos(c.inc), si = Math.sin(c.inc), cO = Math.cos(c.raan), sO = Math.sin(c.raan);
+  const Nx = cO, Nz = -sO, Wx = -ci * sO, Wy = si, Wz = -ci * cO;
+  r[0] = a * (Nx * cu + Wx * su); r[1] = a * Wy * su; r[2] = a * (Nz * cu + Wz * su);
+  v[0] = s * (Wx * cu - Nx * su); v[1] = s * Wy * cu; v[2] = s * (Wz * cu - Nz * su);
+}
+function rdvWindow(c) {   // of the next eight plane windows, the one whose target phase needs the least catching up from the phasing orbit
+  const n = planeNormal(c.inc, c.raan), ap = RE + rdvPark(c), at = RE + c.alt, nP = Math.sqrt(MU / ap ** 3), nT = Math.sqrt(MU / at ** 3);
+  const lead = Math.PI - nT * Math.PI * Math.sqrt(((ap + at) / 2) ** 3 / MU);   // target ahead by this at the transfer burn
+  const N = new THREE.Vector3(Math.cos(c.raan), 0, -Math.sin(c.raan)), W = n.clone().cross(N), p = new THREE.Vector3();
+  let best = NaN; c.phT = Infinity;
+  for (let t = simT - 240, k = 0; k < 8; k++) {
+    const w = windowNext(n, t); if (!isFinite(w)) return NaN;
+    siteECI(w, p); const uV = Math.atan2(p.dot(W), p.dot(N)) + 0.3, uT = c.u0 + nT * (w + 600 - c.t0);   // insertion ~10 min, ~1900 km downrange
+    const ph = (((uT - uV - lead) % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI), tc = ph / (nP - nT);
+    if (tc < c.phT) { c.phT = tc; best = w; }
+    t = w + 600;
+  }
+  return best;
+}
+function tgtMesh() {   // grey-box Centaur: tank, aft dome, RL-10 bell, forward adapter ring
+  const g = new THREE.Group();
+  g.add(new THREE.Mesh(new THREE.CylinderGeometry(1.525, 1.525, 9.6, 24), MAT.tank), new THREE.Mesh(new THREE.SphereGeometry(1.525, 24, 8, 0, 2 * Math.PI, Math.PI / 2, Math.PI / 2).translate(0, -4.8, 0), MAT.tank),
+    new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.585, 2.3, 16, 1, true).translate(0, -6.9, 0), MAT.engine), new THREE.Mesh(new THREE.CylinderGeometry(1.4, 1.525, 0.8, 24).translate(0, 5.2, 0), MAT.struct));
+  scene.add(g); return g;
+}
+function tgtDraw() {   // every frame: place the target (hidden beyond 300 km or without the contract)
+  const c = MIS.active?.c, on = c?.type === 'rdv' && mode === 'flight';
+  if (!on) { if (TGT.mesh) TGT.mesh.visible = false; return; }
+  if (!TGT.mesh) TGT.mesh = tgtMesh();
+  tgtAt(c, simT, TGT.r, TGT.v); const r = TGT.r;
+  TGT.mesh.visible = Math.hypot(r[0] - vessel.r[0], r[1] - vessel.r[1], r[2] - vessel.r[2]) < 300e3;
+  TGT.mesh.position.set(r[0] - origin.x, r[1] - origin.y, r[2] - origin.z);
+  TGT.mesh.quaternion.setFromAxisAngle(TGT.ax.fromArray(c.ax).normalize(), c.spin * (simT - c.t0));
+}
+function tgtApproach(c) {   // next closest approach within one vessel orbit (both on conics): 120 samples, then golden section
+  const o = elements(vessel.r, vessel.v); if (o.e >= 1 || o.pe + RE < RE + ATM_TOP) { TGT.ca = Infinity; return; }
+  const T = Math.min(o.period, 4 * 3600), dt = T / 120, dist = t => { _sr.set(vessel.r); _sv.set(vessel.v); keplerStep(_sr, _sv, t); tgtAt(c, simT + t, TGT.r, TGT.v); return Math.hypot(_sr[0] - TGT.r[0], _sr[1] - TGT.r[1], _sr[2] - TGT.r[2]); };
+  let bi = 0, bd = Infinity;
+  _sr.set(vessel.r); _sv.set(vessel.v);
+  for (let i = 0; i <= 120; i++) {
+    if (i) keplerStep(_sr, _sv, dt); tgtAt(c, simT + i * dt, TGT.r, TGT.v);
+    const d = Math.hypot(_sr[0] - TGT.r[0], _sr[1] - TGT.r[1], _sr[2] - TGT.r[2]); if (d < bd) { bd = d; bi = i; }
+  }
+  let lo = Math.max(0, (bi - 1) * dt), hi = (bi + 1) * dt;
+  for (let k = 0; k < 30; k++) { const m1 = hi - 0.618 * (hi - lo), m2 = lo + 0.618 * (hi - lo); if (dist(m1) < dist(m2)) hi = m2; else lo = m1; }
+  TGT.caT = simT + (lo + hi) / 2; TGT.ca = dist((lo + hi) / 2);
 }
 function contracts() {   // today's four offers
   const d = Math.floor(simT / 86400); if (MIS.day === d) return MIS.list; MIS.day = d;
@@ -1994,6 +2070,8 @@ function contracts() {   // today's four offers
     { type: 'karman', h: km(100, 150, 5) },
     { type: 'splash', pt, tol: 25e3 },
     { type: 'rtls', tol: 40 },
+    { type: 'rdv', alt: km(320, 480, 10), inc: pick([28.5, 40, 51.6, 63.4]) * D2R, raan: R() * 2 * Math.PI, u0: R() * 2 * Math.PI, t0: d * 86400, tol: 200,
+      ax: [R() - 0.5, R() - 0.5, R() - 0.5], spin: (0.5 + 2 * R()) * D2R },   // tumble axis and rate (derelicts turn a few °/s)
   ].filter(c => c.type !== 'splash' || c.pt);
   const first = all.shift(), list = [first];
   while (list.length < 4 && all.length) list.push(all.splice(Math.floor(R() * all.length), 1)[0]);
@@ -2012,13 +2090,14 @@ function contractTitle(c) {
     case 'hop': return `Hop: climb above ${(c.h / 1e3).toFixed(1)} km, land on legs within ${c.tol} m of your pad`;
     case 'karman': return `Sounding: above ${(c.h / 1e3).toFixed(0)} km, then recover the vehicle intact`;
     case 'rtls': return 'Return to launch site: fly a recoverable first stage back to Landing Zone 1 (boostback), within 40 m of the centre';
+    case 'rdv': return `Rendezvous: spent upper stage (Centaur class) on a ${(c.alt / 1e3).toFixed(0)} km circular orbit, ${(c.inc / D2R).toFixed(1)}°, node ${(c.raan / D2R).toFixed(1)}°: within ${c.tol} m at under 1 m/s relative`;
     case 'splash': return `Splashdown within ${c.tol / 1e3} km of the recovery ship at ${latLon(c.pt, 1)}`;
   }
 }
 const records = () => { try { return JSON.parse(localStorage.getItem(REC_KEY)) || {}; } catch { return {}; } };
 function contractWindow(c) {   // launch window time for plane contracts (recomputed once passed)
-  if (c.type !== 'orbit' || c.raan === null) return null;
-  if (!(c.win > simT - 300)) c.win = windowNext(planeNormal(c.inc, c.raan), simT - 240);
+  if (c.type !== 'rdv' && (c.type !== 'orbit' || c.raan === null)) return null;
+  if (!(c.win > simT - 300)) c.win = c.type === 'rdv' ? rdvWindow(c) : windowNext(planeNormal(c.inc, c.raan), simT - 240);
   return c.win;
 }
 function boardToggle() {
@@ -2039,7 +2118,7 @@ function boardDraw() {
   add('div', `LAUNCH WEATHER  surface ${sfc.toFixed(0)} m/s from ${from.toFixed(0)}° · strongest aloft ${wmax.toFixed(0)} m/s at ${(hmax / 1000).toFixed(1)} km · ${go ? 'GO' : 'NO-GO (limits: surface 15 m/s, aloft 40 m/s) — you may still fly'}`);
   for (const c of L) {
     const d = add('div', '', 'c'), w = contractWindow(c), r = rec[c.type], act = MIS.active?.c.id === c.id;
-    d.textContent = `${act ? '▶ ' : ''}${c.title}${w !== null ? `\n  window: ${isFinite(w) ? (Math.abs(w - simT) < 120 ? 'OPEN NOW' : 'in ' + fmtT(w - simT)) : 'never from this site'}` : ''}${CAR.on ? `\n  pays up to ${fmtM(c.pay * (FAIL.on ? 1.2 : 1))}${CAR.done.includes(c.id) ? ' (paid)' : ''}` : ''}${r ? `\n  your best: ${r.score} points${r.dv ? `, Δv ${r.dv} m/s` : ''}` : ''}\n`;
+    d.textContent = `${act ? '▶ ' : ''}${c.title}${w !== null ? `\n  window: ${isFinite(w) ? (Math.abs(w - simT) < 120 ? 'OPEN NOW' : 'in ' + fmtT(w - simT)) : 'never from this site'}` : ''}${c.type === 'rdv' && isFinite(w) ? ` · then about ${fmtT(c.phT)} phasing in the ${(rdvPark(c) / 1e3).toFixed(0)} km assist orbit` : ''}${CAR.on ? `\n  pays up to ${fmtM(c.pay * (FAIL.on ? 1.2 : 1))}${CAR.done.includes(c.id) ? ' (paid)' : ''}` : ''}${r ? `\n  your best: ${r.score} points${r.dv ? `, Δv ${r.dv} m/s` : ''}` : ''}\n`;
     const b = document.createElement('button'); b.textContent = act ? 'Accepted' : 'Accept'; b.onclick = () => { missionAccept(c); boardDraw(); }; d.append(b);
     if (w !== null && isFinite(w) && w - simT > 90) {
       const bw = document.createElement('button'); bw.textContent = 'Wait for the window'; bw.style.marginLeft = '8px';
@@ -2106,6 +2185,21 @@ function missionCheck() {   // 10 Hz: progress of the accepted contract; scores 
     if (D.phase === 'lost') return 'failed: booster lost';
     line = D.phase === 'landed' ? `booster down ${D.miss.toFixed(1)} m from the centre` : `booster: ${D.phase}${D.miss ? `, ${(D.miss / 1000).toFixed(2)} km to LZ-1` : ''}`;
     acc = Math.max(0, 1 - D.miss / c.tol); ok = D.phase === 'landed' && D.miss < c.tol;
+  } else if (c.type === 'rdv') {
+    if ((TGT.k = (TGT.k + 1) % 10) === 0) tgtApproach(c);   // 1 Hz
+    tgtAt(c, simT, TGT.r, TGT.v);
+    const dx = TGT.r[0] - r[0], dy = TGT.r[1] - r[1], dz = TGT.r[2] - r[2], d = Math.hypot(dx, dy, dz);
+    const wx = TGT.v[0] - v[0], wy = TGT.v[1] - v[1], wz = TGT.v[2] - v[2], rel = Math.hypot(wx, wy, wz), closing = -(dx * wx + dy * wy + dz * wz) / Math.max(d, 1e-6);
+    const ca = isFinite(TGT.ca) ? ` · closest ${fmtD(TGT.ca)} in ${fmtT(TGT.caT - simT)}` : '';
+    if (d > 20e3) {   // far: phase angle (target ahead +) against what a Hohmann transfer from this radius needs
+      const rm = Math.hypot(r[0], r[1], r[2]), at = RE + c.alt, hx = r[1] * v[2] - r[2] * v[1], hy = r[2] * v[0] - r[0] * v[2], hz = r[0] * v[1] - r[1] * v[0];
+      const cx = r[1] * TGT.r[2] - r[2] * TGT.r[1], cy = r[2] * TGT.r[0] - r[0] * TGT.r[2], cz = r[0] * TGT.r[1] - r[1] * TGT.r[0];
+      const ph = Math.atan2((cx * hx + cy * hy + cz * hz) / Math.hypot(hx, hy, hz), r[0] * TGT.r[0] + r[1] * TGT.r[1] + r[2] * TGT.r[2]);
+      const need = Math.PI - Math.sqrt(MU / at ** 3) * Math.PI * Math.sqrt(((rm + at) / 2) ** 3 / MU);
+      line = `target ${fmtD(d)} · phase ${(ph / D2R).toFixed(1)}° (Hohmann from here: ${(need / D2R).toFixed(1)}°)${ca}`;
+    } else line = `target ${fmtD(d)} · relative ${rel.toFixed(2)} m/s · closing ${closing.toFixed(2)} m/s${ca}`;
+    acc = 0.5 * Math.max(0, 1 - d / c.tol) + 0.5 * Math.max(0, 1 - rel);
+    ok = st === 'flight' && d < c.tol && rel < 1;
   } else if (c.type === 'splash') {
     const d = st === 'splashed' ? _e.set(r[0], r[1], r[2]).applyQuaternion(earthQi).setLength(RE).distanceTo(c.pt) : IMP.ok ? _e.copy(IMP.e).setLength(RE).distanceTo(c.pt) : NaN;
     line = isFinite(d) ? `${st === 'splashed' ? 'down' : 'impact'} ${(d / 1000).toFixed(1)} km from the ship` : 'no impact predicted yet';
@@ -2115,7 +2209,7 @@ function missionCheck() {   // 10 Hz: progress of the accepted contract; scores 
   return line;
 }
 function missionDone(c, acc) {
-  const dvPart = c.type === 'orbit' || c.type === 'gto' ? Math.max(0, 1 - Math.max(0, vessel.dvUsed - (c.type === 'gto' ? 11800 : 9300)) / 4000) : 1;
+  const dvPart = c.type === 'orbit' || c.type === 'gto' || c.type === 'rdv' ? Math.max(0, 1 - Math.max(0, vessel.dvUsed - ({ gto: 11800, rdv: 9700 }[c.type] || 9300)) / 4000) : 1;
   const score = Math.round((700 * acc + 300 * dvPart) * (FAIL.on ? 1.2 : 1)), rec = records(), old = rec[c.type], dv = Math.round(vessel.dvUsed);
   const best = !old || score > old.score;
   if (best) { rec[c.type] = { score, dv, day: Math.floor(simT / 86400) + 1 }; try { localStorage.setItem(REC_KEY, JSON.stringify(rec)); } catch { } }
@@ -2134,7 +2228,7 @@ function impactLine() { return IMP.ok && vessel.status === 'flight' ? `\nIMPACT 
 // Peer to peer (PeerJS / WebRTC). The host owns the clock and the time warp; each player flies their own vessel.
 // Everything sent is device-independent: site-local poses for people, ECI / Earth-fixed states for vessels.
 // A VR player adds two hand poses; a PC player's hands are drawn at the sides.
-const NET_PROTO = 4, NET_PREFIX = 'fmttm-', NET_HZ = 20;
+const NET_PROTO = 5, NET_PREFIX = 'fmttm-', NET_HZ = 20;
 const NET = { peer: null, rel: null, fast: null, host: false, live: false, code: '', status: 'single player',
   remWant: 1000, remCap: 1000, remDev: '', hostT: 0, hostW: 1, hostAt: 0, rtt: 0, txT: 0, lastRx: 0,
   buf: [], vs: null, rv: null, av: null, why: '' };
@@ -2851,7 +2945,7 @@ function warpCap() {   // highest warp this player's situation allows, and why
   const st = vessel.status, r = vessel.r, alt = Math.hypot(r[0], r[1], r[2]) - RE;
   let burning = false;   // on rails engines() is not run, so check what would burn now
   for (const e of vessel.parts) if (e.eng && e.lit && e.out < (e.eng.n || 1) && vessel.pool[e.g + ':' + e.eng.fuel] > 0 && (e.eng.solid || vessel.throttle > 0 || e.stuck >= 0)) { burning = true; break; }
-  const thrusting = vessel.thrust > 0 || vessel.releaseT > 0 || burning;
+  const thrusting = vessel.thrust > 0 || vessel.releaseT > 0 || burning || (vessel.rcsOn && (IN.tf || IN.tr || IN.tu));
   if (mode !== 'flight') return [PHYS_WARP_MAX, mode === 'foot' ? 'on foot' : 'in the hangar'];
   if (dronesFlying()) return [PHYS_WARP_MAX, 'booster landing'];
   if (st === 'flight' && thrusting) return [PHYS_WARP_MAX, 'thrusting'];
@@ -2963,7 +3057,7 @@ function place() {
     ch.canopy.position.set(ch.cx, ch.y + ch.h + 1.4 * rf + 2, ch.cz); ch.canopy.scale.set(r, 0.6 * r, r);
   }
   for (const d of debris) { d.root.position.set(d.r[0] - origin.x, d.r[1] - origin.y, d.r[2] - origin.z); d.root.quaternion.copy(d.q); }
-  dronesPlace();
+  dronesPlace(); tgtDraw();
   mapUpdate();
   // Earth
   farEarth.position.set(-origin.x, -origin.y, -origin.z); farEarth.quaternion.copy(earthQ);
@@ -3079,7 +3173,7 @@ renderer.setAnimationLoop(t => {
   renderer.render(scene, camera);
 });
 
-if (TEST) window.__sim = { vessel, C, P, surfaceBelow, droneAhead, ORB, elements, CAR, craftCost, careerSave, FAIL, failLine, MIS, WX, IMP, contracts, missionAccept, windAt, predictImpact, boardToggle, contractWindow, missionCheck, raanOf, stage, board, keys, debris, get simT() { return simT; },
+if (TEST) window.__sim = { TGT, tgtAt, rdvWindow, rdvPark, IN, vessel, C, P, surfaceBelow, droneAhead, ORB, elements, CAR, craftCost, careerSave, FAIL, failLine, MIS, WX, IMP, contracts, missionAccept, windAt, predictImpact, boardToggle, contractWindow, missionCheck, raanOf, stage, board, keys, debris, get simT() { return simT; },
   assist() { vessel.assist = null; toggleAssist(); },
   run(sec) { const n = Math.round(sec / DT); for (let i = 0; i < n; i++) { simT += DT; updateEarth(); step(DT); dronesTick(DT); assistT += DT; if (assistT >= 0.1) { assistT = 0; assistUpdate(); } } }, DRONES, WATCH, toggleAssist,
   coast(sec) { keplerStep(vessel.r, vessel.v, sec); simT += sec; updateEarth(); },

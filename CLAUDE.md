@@ -108,7 +108,6 @@ Fixed in pass 2:
 - Staging confusion → auto staging by stack depth (engines deepest first, decoupler fires with the next ignition, separators / fairings after, chutes last); drag chips for manual; HUD lists what the next stage does; Δv / TWR / burn time per burn from a staged burn-out simulation.
 
 Planned (each later pass must add its part):
-- Replayability leftovers: a rendezvous contract with a staged booster.
 - Interiors / VR (pass 4): long ascents seated in VR need comfort (fixed horizon option, vignette), and a cockpit view of the HUD numbers.
 
 ## Pass log
@@ -197,3 +196,10 @@ Planned (each later pass must add its part):
 - The ascent assist keeps MECO propellant for RTLS: dry × (e^((900 + 1.5 vh + 1000) / ve) − 1).
 - Fixes found on the way: the entry burn lights only once the booster has turned retrograde (it was thrusting during the flip, 30 km off); landing-burn ignition is checked adaptively (every step near ignition, was every 15 steps = 30 m of scatter); braking credits a third of the present drag (drag falls with v²; a heavy booster crashed at 30 m/s).
 - Tested headless: 5 RTLS runs land 0.0-2.5 m from the centre, prediction = result; forced failure lands on the droneship 0.9 m; Falcon droneship 0.8 m; hopper, plane contract 0.00°, failures, career, t11 entry, multiplayer, editor, mobile, file regressions pass.
+
+### Rendezvous contract (done; in-game check needed)
+- Contract `rdv` (pays 90 M): a spent Centaur-class upper stage (3.05 × 12.7 m, tumbling 0.5-2.5 °/s) on a circular 320-480 km orbit, 28.5-63.4°. Done within 200 m at under 1 m/s relative. Its state is the exact circle from the contract epoch (`tgtAt`), identical on every client.
+- Launch window (`rdvWindow`): of the next eight plane crossings, the one whose target phase needs the least catching up; the board shows the phasing time. The ascent assist flies into the target plane at `rdvPark` = target − 120 km (≥ 200 km): the lower orbit gains on the target.
+- HUD: range, phase angle against the Hohmann phase from the present radius (far), relative and closing speed (near 20 km), next closest approach (1 Hz, 120 conic samples + golden section). Map: target orbit line + marker. Target rendered within 300 km.
+- SAS 5 at the target, SAS 6 against the relative velocity (touch: Target, Kill rel). RCS translation in the flight view (I/K fore-aft, J/L sideways, U/O down-up; touch RCS fwd / back): a quarter of each block's nozzles push each way, monoprop by Isp, counted in Δv; node keys now work in the map only. Translation caps warp like thrust. NET_PROTO 5.
+- Tested headless: assist lands in the target plane to 0.00°; scripted Hohmann from 275 km leaves 2.2 km at the target radius; kill / close / kill with main engine + RCS completes (score 844-877, ~200 kg monoprop). Regressions (errors, editor, mobile, file, fx, multiplayer, entry, droneship 0.8 m, RTLS 999, plane contract, failures, career, hopper) pass.
