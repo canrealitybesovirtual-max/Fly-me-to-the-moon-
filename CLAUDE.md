@@ -108,7 +108,7 @@ Fixed in pass 2:
 - Staging confusion → auto staging by stack depth (engines deepest first, decoupler fires with the next ignition, separators / fairings after, chutes last); drag chips for manual; HUD lists what the next stage does; Δv / TWR / burn time per burn from a staged burn-out simulation.
 
 Planned (each later pass must add its part):
-- Pass 4 left: creative toggles, VR comfort (fixed horizon option, vignette) for long seated ascents.
+- Pass 4 left: VR comfort (fixed horizon option, vignette) for long seated ascents.
 
 ## Pass log
 ### Pass 1 (done; in-game check needed)
@@ -215,3 +215,9 @@ Planned (each later pass must add its part):
 - `EVA` body: own exact conic (`keplerStep`) plus MMU-class jets (15 N per axis, 11.8 kg N2, Isp 65 s, dry 298.2 kg suit + crew + unit: ~24.7 m/s). WASD / Space / C jets (body frame), mouse turns, Q/E roll; jets cap warp. Gas only by the rocket equation; nothing pulls you back.
 - F within 2 m of the hatch: back in unstrapped (airlock / cabin floor / pod seat). Tab helmet / 4 m behind (suit mesh only in the behind view). Touch set 'eva'. No net message (EVA body local), NET_PROTO unchanged. Quicksave refused outside.
 - Tested headless (eva.cjs): strapped F refused, drift 0.2 m/s holds, 3 s back jet = +0.145 m/s and 0.071 kg exactly as predicted, F at 4 m refused, F at 1 m returns, strap in; helmet horizon screenshot.
+
+### Pass 4, step 3: creative toggles (done; in-game check needed)
+- `CRE` (localStorage `fmttm.creative.v1`, buttons on the mission board, live): Infinite fuel (no propellant, monoprop or EVA gas drawn), Indestructible (no G / aero break-up / burn-through / engine-burst loss; parts cap at their temperature limit; any impact sets you down landed or splashed), Zero-G (your vessel and EVA only: no gravity, warp capped to physics, EVA drifts straight), Hangar jetpack (on foot: Space up, C down, neither hovers; thrust 0-1.6 g, 4 m/s climb / sink, ceiling 250 m), Instant orbit warp (9: one rails coast to 60 s before the next Ap / Pe / node stop, clipped at the air; single player).
+- Fuel / indestructible / zero-G mark `vessel.creative` (in quicksave): contracts then report "not scored"; career refuses them (and career cannot start with them on). Jetpack and warp change no physics. No protocol change (own vessel only).
+- Tested headless (cre.cjs): jetpack 3 s climb 11.5 -> 22.2 m, hover holds, C lands and the pack idles, off = no lift; fuel pool unchanged after 25 s at full thrust; indestructible falls from ~900 m and lands at 146 m/s; zero-G 10 s in orbit Δv 0; jump lands 59.6 s before apoapsis; board on PC and phone.
+
