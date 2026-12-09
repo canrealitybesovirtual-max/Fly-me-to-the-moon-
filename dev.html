@@ -35,7 +35,7 @@ Crew figure: "Cooper" by Julien Hondaa, CC BY-SA 4.0 (adapted: rigged, grey). Mo
 On foot: WASD walk, Shift run, mouse look, E/Q elevator up/down (or call),
 F interact (hangar console: design + launch · crew-arm hatch: board · bunker: mission board), 1-7 fast travel, B board now, P missions.
 Hangar: click a part, then a node (or a hull side for radial parts); right-drag look, WASD/Space/C fly.
-Flight: Space stage, Shift/C throttle, Z full, X cut, WASD pitch/yaw, Q/E roll,
+Flight: Tab cabin / outside view, B strap in / out (unstrapped: WASD move, Space/C float), Space stage, Shift/C throttle, Z full, X cut, WASD pitch/yaw, Q/E roll,
 T SAS, 1 hold / 2 prograde / 3 retrograde / 4 node / 5 target / 6 kill relative velocity, R RCS (I/K J/L U/O translate), G assist (pad to 200 km orbit; while falling: powered landing), V watch the booster,
 , . time warp, / 1x, M map, Y node (Ap / Pe), in the map U/J I/K O/L node Δv, F5 / F9 quicksave / load,
 Backspace revert to pad, F leave vessel (when landed at the site).</div></div>
@@ -49,6 +49,9 @@ HANGAR (1:1 on the launcher platform; the panel works with mouse or VR ray)
   1-4 part tabs · Z symmetry · staging: drag chips between stage rows · Auto stage resets · LAUNCH rolls out to your pad · F / Esc exit
   sphere = centre of mass · box = centre of pressure (keep it behind the CoM or rely on gimbal / fins) · cone = centre of thrust
 FLIGHT
+  Boarding straps you into the cabin (pod, capsule or hab): the console shows the flight numbers · Tab cabin / outside view
+  B unstrap / strap in (near a seat): unstrapped you walk under thrust or on the ground, float along handrails in free fall
+    (WASD, Space / C up / down) and have no flight controls; the hab has an airlock room behind its door
   Space stage (first press ignites, clamps release after 2.5 s if TWR > 1)
   Shift / C throttle up / down · Z full · X cut
   W/S pitch · A/D yaw · Q/E roll · T SAS on/off · 1 hold · 2 prograde · 3 retrograde
@@ -202,6 +205,9 @@ const hemi = new THREE.HemisphereLight(0xd0d0d0, 0x5a5a5a, 1); scene.add(hemi);
 
 const std = c => new THREE.MeshStandardMaterial({ color: c, roughness: 0.92, metalness: 0 });
 const MAT = { struct: std(0x808080), tank: std(0x9a9a9a), engine: std(0x555555), crew: std(0xb5b5b5), inter: std(0xd0d0d0), ground: std(0x6a6a6a) };
+MAT.cabin = std(0xb5b5b5); MAT.cabin.side = THREE.BackSide;   // cabin lining: drawn from inside only, invisible from outside
+const SCREEN = document.createElement('canvas'); SCREEN.width = 1024; SCREEN.height = 512;
+MAT.screen = new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(SCREEN) });   // cockpit display: the flight numbers
 const COL_GROUND = new THREE.Color(0x6a6a6a), COL_OCEAN = new THREE.Color(0x4a4a4a);
 
 // =============================================================== starfield (one draw call)
@@ -594,9 +600,9 @@ function tplGeo(t) {
     case 'vac': cyl('engine', 0.35, 0.35, 0.5, h - 0.5, 0, 0, 12); cyl('engine', 0.3 * t.bell / 1.6 + 0.1, t.bell, h - 0.5, 0, 0, 0, 24, true); break;
     case 'srb': cyl('tank', r, r, h - 2.2, 0.7); add('struct', LATHE([[0, h], [r * 0.3, h - 0.3], [r * 0.8, h - 1.0], [r, h - 1.5], [0, h - 1.5]])); cyl('engine', 0.25, t.bell, 0.7, 0, 0, 0, 16, true); break;
     case 'nose': add('struct', LATHE([[r, 0], [r * 0.93, h * 0.3], [r * 0.72, h * 0.6], [r * 0.38, h * 0.85], [0.03, h], [0, h], [0, 0]])); break;
-    case 'pod1': add('crew', LATHE([[0, 0], [r, 0], [r * 0.95, 0.1], [r * 0.5, h * 0.75], [r * 0.3, h * 0.78], [r * 0.3, h], [0, h]])); break;
-    case 'cap3': add('crew', LATHE([[0, 0], [1.85, 0], [1.85, 0.25], [1.25, 3.0], [0.9, 3.4], [0.55, h], [0, h]])); break;
-    case 'hab': cyl('crew', r, r, h, 0); box('inter', 1.4, 2.4, 1.4, r + 0.5, 1.6, 0); break;
+    case 'pod1': add('crew', LATHE([[0, 0], [r, 0], [r * 0.95, 0.1], [r * 0.5, h * 0.75], [r * 0.3, h * 0.78], [r * 0.3, h], [0, h]])); cabinGeo(t.kind, add); break;
+    case 'cap3': add('crew', LATHE([[0, 0], [1.85, 0], [1.85, 0.25], [1.25, 3.0], [0.9, 3.4], [0.55, h], [0, h]])); cabinGeo(t.kind, add); break;
+    case 'hab': cyl('crew', r, r, h, 0); box('inter', 1.4, 2.4, 1.4, r + 0.5, 1.6, 0); cabinGeo(t.kind, add); break;
     case 'cupola': add('crew', LATHE([[0, 0], [r, 0], [r * 0.6, h * 0.8], [r * 0.4, h], [0, h]], 7)); break;
     case 'dock': cyl('inter', r * 0.7, r, h * 0.6, 0); cyl('inter', r * 0.7, r * 0.7, h * 0.4, h * 0.6, 0, 0, 24, true); break;
     case 'shield': add('engine', LATHE([[0, 0.05], [r * 0.6, 0.02], [r, 0], [r, h * 0.5], [r * 0.95, h], [0, h]])); break;
@@ -614,6 +620,43 @@ function tplGeo(t) {
     case 'batt': box('struct', 0.25, 0.5, 0.4, 0.125, 0, 0); break;
   }
   return out;
+}
+// ---- cabins (pod, capsule, hab): lining inside the hull with window gaps, floor, seats, the cockpit display.
+// CABIN: free volume (radius by height, part frame, y from the part's base), floor / ceiling, seats [x, eye y, z, facing yaw].
+const CABIN = {
+  pod1: { prof: [[0.15, 0.5], [0.9, 0.41], [1.3, 0.32], [1.65, 0.27]], walk: false, seats: [[0, 0.8, 0.12, 0]],
+    bands: [[[0.15, 0.9], []], [[0.9, 1.3], [[Math.PI, 0.9]]], [[1.3, 1.65], []]] },
+  cap3: { prof: [[0.4, 1.6], [2.0, 1.33], [2.5, 1.22], [3.0, 1.07], [3.35, 0.75], [3.95, 0.42]], walk: true, seats: [[-0.62, 1.3, 0.45, 0], [0, 1.3, 0.45, 0], [0.62, 1.3, 0.45, 0]],
+    bands: [[[0.4, 2.0], []], [[2.0, 2.5], [[0, 0.45], [Math.PI / 2, 0.45], [Math.PI, 0.45], [1.5 * Math.PI, 0.45]]], [[2.5, 3.95], []]] },
+  hab: { prof: [[0.3, 1.13], [4.2, 1.13]], walk: true, seats: [[-0.5, 1.95, 0, Math.PI / 2]], lock: [1.13, 2.3, 0.55, 0.4, 2.7],   // airlock: x from, x to, half width, floor, top
+    bands: [[[0.3, 1.4], [[Math.PI / 2, 0.85]]], [[1.4, 2.0], [[Math.PI / 2, 0.85], [0, 0.4], [Math.PI, 0.4]]], [[2.0, 2.45], [[Math.PI / 2, 0.85]]], [[2.45, 4.2], []]] },
+};
+const cabR = (k, y) => { const P = CABIN[k].prof; if (y <= P[0][0]) return P[0][1]; for (let i = 1; i < P.length; i++) if (y <= P[i][0]) return P[i - 1][1] + (P[i][1] - P[i - 1][1]) * (y - P[i - 1][0]) / (P[i][0] - P[i - 1][0]); return P[P.length - 1][1]; };
+function cabinGeo(k, add) {
+  const C = CABIN[k], P = C.prof, fl = P[0][0], ce = P[P.length - 1][0];
+  for (const [[y0, y1], gaps] of C.bands) {   // lathe pieces between the gaps (lathe angle φ: x = r sin φ, z = r cos φ)
+    const pts = [[cabR(k, y0), y0], ...P.filter(q => q[0] > y0 && q[0] < y1).map(q => [q[1], q[0]]), [cabR(k, y1), y1]];
+    if (!gaps.length) { add('cabin', LATHE(pts)); continue; }
+    const g = gaps.slice().sort((a, b) => a[0] - b[0]);
+    for (let i = 0; i < g.length; i++) {
+      const a = g[i][0] + g[i][1] / 2, n = g[(i + 1) % g.length], b = n[0] - n[1] / 2 + (i + 1 === g.length ? 2 * Math.PI : 0);
+      add('cabin', LATHE(pts, Math.max(3, Math.ceil((b - a) / (2 * Math.PI) * 32)), a, b - a));
+    }
+  }
+  add('inter', new THREE.CircleGeometry(cabR(k, fl), 32).rotateX(-Math.PI / 2).translate(0, fl, 0));   // floor
+  add('cabin', new THREE.CircleGeometry(cabR(k, ce), 24).rotateX(-Math.PI / 2).translate(0, ce, 0));   // ceiling (seen from below)
+  if (k === 'pod1') {
+    add('struct', new THREE.BoxGeometry(0.45, 0.1, 0.5).translate(0, 0.35, 0.15));   // contour couch
+    add('screen', new THREE.PlaneGeometry(0.36, 0.2).rotateX(0.5).translate(0, 0.75, -0.33));
+  } else if (k === 'cap3') {
+    for (const [x] of C.seats) { add('struct', new THREE.BoxGeometry(0.5, 0.1, 0.55).translate(x, 0.85, 0.45)); add('struct', new THREE.BoxGeometry(0.5, 0.75, 0.1).rotateX(-0.35).translate(x, 1.2, 0.8)); }
+    add('struct', new THREE.BoxGeometry(1.5, 0.7, 0.06).rotateX(0.32).translate(0, 1.7, -0.78));
+    add('screen', new THREE.PlaneGeometry(1.2, 0.5).rotateX(0.32).translate(0, 1.7, -0.74));
+  } else {   // hab: control station on the -X wall, airlock room behind the door (+X)
+    add('struct', new THREE.BoxGeometry(0.06, 0.7, 1.2).translate(-1.08, 1.8, 0));
+    add('screen', new THREE.PlaneGeometry(1.0, 0.5).rotateY(Math.PI / 2).translate(-1.04, 1.85, 0));
+    add('cabin', new THREE.BoxGeometry(1.3, 2.3, 1.3).translate(1.75, 1.6, 0));
+  }
 }
 function instMatrix(p, out) { return out.makeRotationY(p.ry || 0).setPosition(p.x, p.y, p.z); }
 function partGeo(p) {   // template geometry placed at the part's craft-frame pose
@@ -680,7 +723,7 @@ function compileCraft(craft) {
 
 // =============================================================== vessel (one rigid body)
 const vessel = { root: new THREE.Group(), inner: new THREE.Group(), r: new Float64Array(3), v: new Float64Array(3),
-  q: new THREE.Quaternion(), qE: new THREE.Quaternion(), w: new THREE.Vector3(), ecef: new THREE.Vector3(), com: new THREE.Vector3(), tqExt: new THREE.Vector3(), cop: new THREE.Vector3(), flames: [], canopies: [] };
+  q: new THREE.Quaternion(), qE: new THREE.Quaternion(), w: new THREE.Vector3(), ecef: new THREE.Vector3(), com: new THREE.Vector3(), tqExt: new THREE.Vector3(), cop: new THREE.Vector3(), aP: new THREE.Vector3(), flames: [], canopies: [] };   // aP: proper acceleration (ECI)
 vessel.root.add(vessel.inner); scene.add(vessel.root);
 const FLAME_GEO = new THREE.ConeGeometry(1, 1, 16, 1, true).translate(0, -0.5, 0);
 const FLAME_MAT = new THREE.MeshBasicMaterial({ color: 0xe6e6e6, transparent: true, opacity: 0.55, depthWrite: false });
@@ -1385,7 +1428,7 @@ function step(dt) {
       if (F > weight) { vessel.status = 'flight'; vessel.releaseT = -1; note('Liftoff'); }
       else { vessel.releaseT = simT + 1; note('TWR < 1 — clamps held'); }
     } else if (st !== 'pad' && F * PH.axis.dot(_a.set(r[0], r[1], r[2]).divideScalar(rm)) > weight) vessel.status = 'flight';
-    vessel.gNow = 1; return;
+    vessel.gNow = 1; vessel.aP.set(r[0], r[1], r[2]).multiplyScalar(MU / (rm * rm * rm)); return;   // held up by the ground: 1 g felt
   }
   if (st !== 'flight') return;
   // control authority: gimbal, fins (scale with dynamic pressure), RCS. Needs a command part; a drone needs power, SAS always does.
@@ -1421,7 +1464,7 @@ function step(dt) {
   // loads: proper acceleration (non-gravitational), dynamic pressure, angle of attack
   const rn = Math.hypot(r[0], r[1], r[2]), gk = -MU / (rn * rn * rn);
   const nx = (vessel.v[0] - vx0) / dt - gk * r[0], ny = (vessel.v[1] - vy0) / dt - gk * r[1], nz = (vessel.v[2] - vz0) / dt - gk * r[2];
-  vessel.gNow = Math.hypot(nx, ny, nz) / G0;
+  vessel.gNow = Math.hypot(nx, ny, nz) / G0; vessel.aP.set(nx, ny, nz);
   vessel.q_dyn = qd; vessel.maxQ = Math.max(vessel.maxQ, qd);
   vessel.alpha = u > 1 ? Math.acos(clamp((ux * PH.axis.x + uy * PH.axis.y + uz * PH.axis.z) / u, -1, 1)) : 0;
   // engineering-mode structural failures (struts raise the G limit)
@@ -1623,16 +1666,75 @@ addEventListener('mousemove', e => {
   if (document.pointerLockElement !== renderer.domElement) return;
   if (mode === 'foot') { P.yaw -= e.movementX * 0.0022; P.pitch = clamp(P.pitch - e.movementY * 0.0022, -1.5, 1.5); }
   else if (MAP.on) { MAP.yaw -= e.movementX * 0.004; MAP.pitch = clamp(MAP.pitch + e.movementY * 0.004, -1.5, 1.5); }
+  else if (CAB.on && !WATCH.on) { CAB.yaw -= e.movementX * 0.0022; CAB.pitch = clamp(CAB.pitch - e.movementY * 0.0022, -1.5, 1.5); }
   else { camYaw -= e.movementX * 0.004; camPitch = clamp(camPitch + e.movementY * 0.004, -1.5, 1.5); }
 });
 addEventListener('wheel', e => { if (mode !== 'flight') return; if (MAP.on) MAP.dist = clamp(MAP.dist * Math.exp(e.deltaY * 0.001), 1.6 * RE, 80 * RE); else camDist = clamp(camDist * Math.exp(e.deltaY * 0.001), 15, 4e7); });
-function board() { mode = 'flight'; camYaw = 0.6; camPitch = 0.2; camDist = clamp(1.6 * (vessel.ymax - vessel.ymin), 30, 400); note('Flight — Space to ignite, G for ascent assist'); }
+// ---- inside the cabin: seated (the flight controls) or moving about (none of them). The player lives in the cabin's own frame
+// (a stationary proxy), so walking stays steady under thrust; only the camera goes to world space. Felt gravity = minus the
+// proper acceleration: 1 g down on the pad, pressed into the floor by thrust, floating when coasting (handrails: up to 0.8 m/s).
+const CAB = { on: false, part: null, seated: true, seat: 0, p: new THREE.Vector3(), v: new THREE.Vector3(), yaw: 0, pitch: 0 };
+const _cg = new THREE.Vector3(), _cq = new THREE.Quaternion(), _cm = new THREE.Matrix4();
+function cabFind() {   // the roomiest crewed cabin aboard
+  let best = null; for (const q of vessel.parts) if (CABIN[q.tp.kind] && q.tp.crew && (!best || q.tp.crew > best.tp.crew)) best = q;
+  return best;
+}
+function cabSeat(i) { const s = CABIN[CAB.part.tp.kind].seats[i]; CAB.seat = i; CAB.seated = true; CAB.p.set(s[0], s[1], s[2]); CAB.v.set(0, 0, 0); CAB.yaw = s[3]; CAB.pitch = 0.1; }
+function cabEnter() { CAB.part = cabFind(); CAB.on = !!CAB.part; if (CAB.on) cabSeat(CABIN[CAB.part.tp.kind].seats.length >> 1); return CAB.on; }
+function cabToggle() {
+  if (CAB.on) { CAB.on = false; return note('Outside view — Tab: cabin'); }
+  if (!CAB.part || !vessel.parts.includes(CAB.part)) return cabEnter() ? note('Cabin view') : note('No crew cabin aboard');
+  CAB.on = true; note('Cabin view — Tab: outside');
+}
+function cabBuckle() {
+  const K = CABIN[CAB.part.tp.kind];
+  if (CAB.seated) { if (!K.walk) return note('No room to move about in this pod'); CAB.seated = false; return note('Unstrapped: WASD move, Space / C up / down when floating, B back to a seat'); }
+  let bi = -1, bd = 1.2; K.seats.forEach((q, i) => { const d = CAB.p.distanceTo(_cg.set(q[0], q[1], q[2])); if (d < bd) { bd = d; bi = i; } });
+  if (bi < 0) return note('Move to a seat to strap in'); cabSeat(bi); note('Strapped in — the controls are yours');
+}
+function cabInside(k, x, y, z) {   // eye point inside the free volume (cabin cylinder, or the hab's airlock room)
+  const K = CABIN[k], P = K.prof, L = K.lock;
+  if (L && x > L[0] - 0.4 && x < L[1] && Math.abs(z) < L[2] && y > L[3] + 0.3 && y < L[4]) return true;
+  return y > P[0][0] + 0.25 && y < P[P.length - 1][0] - 0.12 && Math.hypot(x, z) < cabR(k, y) - 0.22;
+}
+function cabMove(dt) {
+  if (CAB.seated) return;
+  const k = CAB.part.tp.kind, P = CABIN[k].prof, fl = P[0][0];
+  _cq.setFromAxisAngle(Y_AXIS, CAB.part.ry).premultiply(vessel.q).invert(); const g = _cg.copy(vessel.aP).applyQuaternion(_cq).negate();   // felt gravity, cabin frame
+  const fx = (keys.has('KeyD') ? 1 : 0) - (keys.has('KeyA') ? 1 : 0) + TOUCH.x, fz = (keys.has('KeyS') ? 1 : 0) - (keys.has('KeyW') ? 1 : 0) + TOUCH.z;
+  const c = Math.cos(CAB.yaw), sn = Math.sin(CAB.yaw), ix = fx * c + fz * sn, iz = -fx * sn + fz * c, v = CAB.v;
+  const floorEye = fl + 1.62, grounded = g.y < -1 && CAB.p.y <= floorEye + 0.02;
+  if (grounded) { v.x = ix * 1.4; v.z = iz * 1.4; v.y = 0; }   // walking on the floor
+  else {   // falling, or floating along handrails
+    const iy = (keys.has('Space') ? 1 : 0) - (keys.has('KeyC') ? 1 : 0), a = Math.abs(g.y) < 1 ? 1 : 0;
+    v.x += clamp(ix * 0.8 - v.x, -a * dt, a * dt); v.z += clamp(iz * 0.8 - v.z, -a * dt, a * dt); v.y += clamp(iy * 0.8 - v.y, -a * dt, a * dt);
+    v.addScaledVector(g, dt);
+  }
+  const p = CAB.p;   // move axis by axis; a wall stops that axis
+  if (cabInside(k, p.x + v.x * dt, p.y, p.z)) p.x += v.x * dt; else v.x = 0;
+  if (cabInside(k, p.x, p.y, p.z + v.z * dt)) p.z += v.z * dt; else v.z = 0;
+  const ny = g.y < -1 ? Math.max(p.y + v.y * dt, Math.min(floorEye, P[P.length - 1][0] - 0.15)) : p.y + v.y * dt;
+  if (cabInside(k, p.x, ny, p.z) || g.y < -1 && ny > p.y) p.y = ny; else v.y = 0;
+  if (p.y <= floorEye && g.y < -1) { p.y = Math.max(p.y, floorEye); v.y = Math.max(v.y, 0); }
+}
+function cabEye(out) {   // eye in ECI and the camera quaternion (head yaw / pitch in the cabin frame)
+  instMatrix(CAB.part, _cm); _cg.copy(CAB.p).applyMatrix4(_cm).sub(vessel.com).applyQuaternion(vessel.q);
+  out.set(vessel.r[0] + _cg.x, vessel.r[1] + _cg.y, vessel.r[2] + _cg.z);
+  return _cq.setFromAxisAngle(Y_AXIS, CAB.part.ry).premultiply(vessel.q);
+}
+function screenDraw() {   // the cockpit display: the flight HUD on the console (all cabins share one canvas)
+  const x = SCREEN.getContext('2d'); x.fillStyle = '#1a1a1a'; x.fillRect(0, 0, 1024, 512); x.fillStyle = '#e0e0e0'; x.font = '22px monospace';
+  const L = (hud.textContent + '\n' + hud2.textContent).split('\n');
+  for (let i = 0; i < L.length && i < 40; i++) x.fillText(L[i], i < 20 ? 14 : 524, 30 + (i % 20) * 24);
+  MAT.screen.map.needsUpdate = true;
+}
+function board() { mode = 'flight'; camYaw = 0.6; camPitch = 0.2; camDist = clamp(1.6 * (vessel.ymax - vessel.ymin), 30, 400); note(cabEnter() ? 'Strapped in — Space to ignite, G for ascent assist, Tab outside view' : 'Flight — Space to ignite, G for ascent assist'); }
 function leave() {
   if (vessel.status === 'destroyed' || vessel.status === 'splashed') { resetVessel(); mode = 'foot'; travel(1); return note('Recovered — back at the pad'); }
   if (vessel.status !== 'pad' && vessel.status !== 'landed') return note('Leaving the vessel needs EVA (pass 4)');
   ecefToLocal(_a.copy(vessel.ecef), _b);
   if (_b.x * _b.x + _b.z * _b.z > 2500 * 2500) return note('Too far from the site to walk (EVA in pass 4)');
-  mode = 'foot'; MAP.on = false;
+  mode = 'foot'; MAP.on = false; CAB.on = false;
   const pd = C.pads[myPad];
   if (vessel.status === 'pad' && pd.arm.on) { P.x = pd.hatch.x; P.z = pd.hatch.z - 1.5; P.feet = pd.hatchY; P.yaw = 0; }
   else if (vessel.status === 'pad') travel(1);
@@ -1670,6 +1772,9 @@ function keyAction(e) {   // a key press: from the keyboard, or { code, key } fr
     const t = +e.key; if (t >= 1 && t <= 7) travel(t);
     return;
   }
+  if (e.code === 'Tab') cabToggle();
+  if (e.code === 'KeyB' && CAB.on) cabBuckle();
+  if (CAB.on && !CAB.seated && !['KeyM', 'KeyV', 'KeyF', 'KeyP', 'KeyN', 'F5', 'Backspace'].includes(e.code)) return;   // away from the seat: no flight controls
   if (e.code === 'Space') stage();
   if (e.code === 'KeyZ') vessel.throttle = 1;
   if (e.code === 'KeyX') vessel.throttle = 0;
@@ -1687,7 +1792,8 @@ function keyAction(e) {   // a key press: from the keyboard, or { code, key } fr
   if (e.code === 'KeyY') nodeCycle();
   if (e.code === 'F5') quicksave();
   if (e.code === 'KeyN') netPrompt();
-  if (e.code === 'Backspace') { resetVessel(); note('Reverted to the pad'); }
+  if (e.code === 'KeyP') boardToggle();
+  if (e.code === 'Backspace') { resetVessel(); if (CAB.on) cabEnter(); note('Reverted to the pad'); }
   if (e.code === 'KeyF') leave();
 }
 addEventListener('keyup', e => keys.delete(e.code));
@@ -1698,7 +1804,7 @@ const TOUCH = { on: false, x: 0, z: 0, run: false, el: null, stick: null, knob: 
 const TOUCH_BTN = {
   foot: [['Use', 'KeyF'], ['Board', 'KeyB'], ['Missions', 'KeyP'], ['Lift ▲', 'KeyE'], ['Lift ▼', 'KeyQ'], ['Travel', 'travel'], ['Multi', 'KeyN']],
   flight: [['Stage', 'Space'], ['Assist', 'KeyG'], ['Thr +', 'ShiftLeft', 1], ['Thr −', 'KeyC', 1], ['Full', 'KeyZ'], ['Cut', 'KeyX'], ['Roll ◀', 'KeyQ', 1], ['Roll ▶', 'KeyE', 1],
-    ['SAS', 'KeyT'], ['Prograde', 'Digit2'], ['Retro', 'Digit3'], ['Target', 'Digit5'], ['Kill rel', 'Digit6'], ['RCS', 'KeyR'], ['RCS fwd', 'KeyI', 1], ['RCS back', 'KeyK', 1], ['Warp −', 'Comma'], ['Warp +', 'Period'], ['Map', 'KeyM'], ['Booster', 'KeyV'], ['Save', 'F5'], ['Load', 'F9'], ['Revert', 'Backspace'], ['Exit', 'KeyF']],
+    ['View', 'Tab'], ['Seat', 'KeyB'], ['SAS', 'KeyT'], ['Prograde', 'Digit2'], ['Retro', 'Digit3'], ['Target', 'Digit5'], ['Kill rel', 'Digit6'], ['RCS', 'KeyR'], ['RCS fwd', 'KeyI', 1], ['RCS back', 'KeyK', 1], ['Warp −', 'Comma'], ['Warp +', 'Period'], ['Map', 'KeyM'], ['Booster', 'KeyV'], ['Save', 'F5'], ['Load', 'F9'], ['Revert', 'Backspace'], ['Exit', 'KeyF']],
   map: [['Flight', 'KeyM'], ['Node', 'KeyY'], ['Pro +', 'KeyU', 1], ['Pro −', 'KeyJ', 1], ['Nrm +', 'KeyI', 1], ['Nrm −', 'KeyK', 1], ['Rad +', 'KeyO', 1], ['Rad −', 'KeyL', 1],
     ['To node', 'Digit4'], ['Stage', 'Space'], ['Thr +', 'ShiftLeft', 1], ['Thr −', 'KeyC', 1], ['Cut', 'KeyX'], ['Warp −', 'Comma'], ['Warp +', 'Period']],
   build: [['Exit', 'KeyF'], ['Remove', 'KeyX'], ['Symmetry', 'KeyZ'], ['Up', 'Space', 1], ['Down', 'KeyC', 1]],
@@ -1774,6 +1880,7 @@ renderer.domElement.addEventListener('pointermove', e => {
   if (mode === 'foot') { P.yaw -= dx * 0.005; P.pitch = clamp(P.pitch - dy * 0.005, -1.5, 1.5); }
   else if (mode === 'build') { ED.cam.yaw -= dx * 0.005; ED.cam.pitch = clamp(ED.cam.pitch - dy * 0.005, -1.5, 1.5); }
   else if (MAP.on) { MAP.yaw -= dx * 0.008; MAP.pitch = clamp(MAP.pitch + dy * 0.008, -1.5, 1.5); }
+  else if (CAB.on && !WATCH.on) { CAB.yaw -= dx * 0.005; CAB.pitch = clamp(CAB.pitch - dy * 0.005, -1.5, 1.5); }
   else { camYaw -= dx * 0.008; camPitch = clamp(camPitch + dy * 0.008, -1.5, 1.5); }
 });
 function touchEnd(e) {
@@ -1797,6 +1904,7 @@ function toggleAssist() {
   }
 }
 function readFlightInput(dt) {
+  if (CAB.on && !CAB.seated && !MAP.on) { IN.pitch = IN.yaw = IN.roll = IN.tf = IN.tr = IN.tu = 0; cabMove(dt); return; }
   IN.pitch = (keys.has('KeyW') ? -1 : 0) + (keys.has('KeyS') ? 1 : 0) + TOUCH.z;
   IN.yaw = (keys.has('KeyD') ? 1 : 0) + (keys.has('KeyA') ? -1 : 0) + TOUCH.x;
   IN.roll = (keys.has('KeyQ') ? 1 : 0) + (keys.has('KeyE') ? -1 : 0);
@@ -2989,7 +3097,7 @@ function simulate(fdt) {
       let lo = 0, hi = sdt; for (let k = 0; k < 30; k++) { const m = (lo + hi) / 2; if (railInAir(m)) hi = m; else lo = m; } sdt = hi;
     }
     keplerStep(r, vessel.v, sdt); vessel.w.set(0, 0, 0); simT += sdt; updateEarth();
-    vessel.thrust = 0; vessel.gNow = 0; vessel.q_dyn = 0;
+    vessel.thrust = 0; vessel.gNow = 0; vessel.aP.set(0, 0, 0); vessel.q_dyn = 0;
     if (Math.hypot(r[0], r[1], r[2]) - RE < ATM_TOP) { warpIdx = Math.min(warpIdx, 3); note('Entering atmosphere — warp 4×'); }
     assistT += sdt; if (assistT > 0.1) { assistT = 0; assistUpdate(); }
   } else {
@@ -3017,12 +3125,16 @@ function place() {
   const complexQ = _q2.copy(earthQ).multiply(siteQ);
   complexRoot.position.copy(SITE_O).applyQuaternion(earthQ).sub(origin); complexRoot.quaternion.copy(complexQ);
   // camera in ECI (Float64), then rebase the origin when it wanders > 2 km
-  const xr = renderer.xr.isPresenting;
+  const xr = renderer.xr.isPresenting, inCab = mode === 'flight' && CAB.on && !WATCH.on && !MAP.on && (vessel.parts.includes(CAB.part) || cabEnter());   // the cabin left with a dropped stage: the next one, or outside
   if (mode !== 'flight') {   // XR: rig on the feet (hangar: eye height at the build camera), the headset adds real head height and turn
     const B = mode === 'build', c = ED.cam;
     _a.set(B ? c.x : P.x, B ? c.y - (xr ? 1.6 : 0) : P.feet + (xr ? 0 : 1.68), B ? c.z : P.z).applyQuaternion(complexQ); camECI.copy(SITE_O).applyQuaternion(earthQ).add(_a);
     _q.setFromEuler(_eul.set(xr ? 0 : B ? c.pitch : P.pitch, B ? c.yaw : P.yaw, 0, 'YXZ'));
     (xr ? rig : camera).quaternion.copy(complexQ).multiply(_q);
+  } else if (inCab) {   // cabin: the eye in the cabin frame; XR: the rig on the floor under it, facing the seat's way
+    const q = cabEye(camECI);
+    if (xr) { camECI.addScaledVector(_a.set(0, CAB.seated ? 1.2 : 1.62, 0).applyQuaternion(q), -1); (rig).quaternion.copy(q).multiply(_q.setFromAxisAngle(Y_AXIS, CABIN[CAB.part.tp.kind].seats[CAB.seat][3])); }
+    else camera.quaternion.copy(q).multiply(_q.setFromEuler(_eul.set(CAB.pitch, CAB.yaw, 0, 'YXZ')));
   } else if (MAP.on) {   // map: orbit the Earth's centre, north up
     camECI.set(Math.cos(MAP.pitch) * Math.sin(MAP.yaw), Math.sin(MAP.pitch), Math.cos(MAP.pitch) * Math.cos(MAP.yaw)).multiplyScalar(MAP.dist);
     camera.up.set(0, 1, 0);
@@ -3036,11 +3148,11 @@ function place() {
   if (camECI.distanceTo(origin) > 2000) origin.copy(camECI);
   if (xr) {
     rig.position.copy(camECI).sub(origin);
-    if (mode === 'flight') { const tr = (watched() || vessel).r; if (MAP.on) _a.copy(origin).negate(); else _a.set(tr[0] - origin.x, tr[1] - origin.y, tr[2] - origin.z); rig.quaternion.setFromRotationMatrix(_m4.lookAt(rig.position, _a, camera.up)); }
+    if (mode === 'flight' && !inCab) { const tr = (watched() || vessel).r; if (MAP.on) _a.copy(origin).negate(); else _a.set(tr[0] - origin.x, tr[1] - origin.y, tr[2] - origin.z); rig.quaternion.setFromRotationMatrix(_m4.lookAt(rig.position, _a, camera.up)); }
   } else {
     camera.position.copy(camECI).sub(origin);
     if (mode === 'flight' && MAP.on) camera.lookAt(-origin.x, -origin.y, -origin.z);
-    else if (mode === 'flight') { const tr = (watched() || vessel).r; camera.lookAt(tr[0] - origin.x, tr[1] - origin.y, tr[2] - origin.z); }
+    else if (mode === 'flight' && !inCab) { const tr = (watched() || vessel).r; camera.lookAt(tr[0] - origin.x, tr[1] - origin.y, tr[2] - origin.z); }
   }
   // vessel
   vessel.root.position.set(vessel.r[0] - origin.x, vessel.r[1] - origin.y, vessel.r[2] - origin.z); vessel.root.quaternion.copy(vessel.q);
@@ -3133,6 +3245,7 @@ mono ${mono.toFixed(0)} kg  RCS ${vessel.rcsOn ? 'ON' : 'off'}
 power ${(vessel.ec / 3.6e6).toFixed(1)} / ${(vessel.ecMax / 3.6e6).toFixed(1)} kWh${vessel.gen > 0 ? ` +${(vessel.gen / 1000).toFixed(1)} kW` : ''}
 SAS ${vessel.sasOn ? vessel.sas.toUpperCase() : 'off'}${vessel.control ? '' : ' (no command part)'}${A ? `  ASSIST ${A.phase.toUpperCase()}` : ''}${chutes ? '\nchutes ' + chutes : ''}
 next stage ${vessel.stageIdx + 1}/${vessel.craft.nStages}: ${next.join(', ') || '—'}${mp}`;
+  if (CAB.on) { hud2.textContent += `\nCABIN ${CAB.seated ? 'strapped in' : 'moving (no controls)'} · B seat · Tab outside`; screenDraw(); }
   if (renderer.xr.isPresenting) xrHud(hud.textContent + '\n' + hud2.textContent + '\n' + (msgT ? msgEl.textContent : ''));
 }
 
@@ -3173,7 +3286,7 @@ renderer.setAnimationLoop(t => {
   renderer.render(scene, camera);
 });
 
-if (TEST) window.__sim = { TGT, tgtAt, rdvWindow, rdvPark, IN, vessel, C, P, surfaceBelow, droneAhead, ORB, elements, CAR, craftCost, careerSave, FAIL, failLine, MIS, WX, IMP, contracts, missionAccept, windAt, predictImpact, boardToggle, contractWindow, missionCheck, raanOf, stage, board, keys, debris, get simT() { return simT; },
+if (TEST) window.__sim = { CAB, cabEnter, cabToggle, cabBuckle, cabMove, CABIN, TGT, tgtAt, rdvWindow, rdvPark, IN, vessel, C, P, surfaceBelow, droneAhead, ORB, elements, CAR, craftCost, careerSave, FAIL, failLine, MIS, WX, IMP, contracts, missionAccept, windAt, predictImpact, boardToggle, contractWindow, missionCheck, raanOf, stage, board, keys, debris, get simT() { return simT; },
   assist() { vessel.assist = null; toggleAssist(); },
   run(sec) { const n = Math.round(sec / DT); for (let i = 0; i < n; i++) { simT += DT; updateEarth(); step(DT); dronesTick(DT); assistT += DT; if (assistT >= 0.1) { assistT = 0; assistUpdate(); } } }, DRONES, WATCH, toggleAssist,
   coast(sec) { keplerStep(vessel.r, vessel.v, sec); simT += sec; updateEarth(); },

@@ -108,7 +108,7 @@ Fixed in pass 2:
 - Staging confusion → auto staging by stack depth (engines deepest first, decoupler fires with the next ignition, separators / fairings after, chutes last); drag chips for manual; HUD lists what the next stage does; Δv / TWR / burn time per burn from a staged burn-out simulation.
 
 Planned (each later pass must add its part):
-- Interiors / VR (pass 4): long ascents seated in VR need comfort (fixed horizon option, vignette), and a cockpit view of the HUD numbers.
+- Pass 4 left: EVA (airlock / hatch exit in orbit, jetpack, re-entry), creative toggles, VR comfort (fixed horizon option, vignette) for long seated ascents.
 
 ## Pass log
 ### Pass 1 (done; in-game check needed)
@@ -203,3 +203,9 @@ Planned (each later pass must add its part):
 - HUD: range, phase angle against the Hohmann phase from the present radius (far), relative and closing speed (near 20 km), next closest approach (1 Hz, 120 conic samples + golden section). Map: target orbit line + marker. Target rendered within 300 km.
 - SAS 5 at the target, SAS 6 against the relative velocity (touch: Target, Kill rel). RCS translation in the flight view (I/K fore-aft, J/L sideways, U/O down-up; touch RCS fwd / back): a quarter of each block's nozzles push each way, monoprop by Isp, counted in Δv; node keys now work in the map only. Translation caps warp like thrust. NET_PROTO 5.
 - Tested headless: assist lands in the target plane to 0.00°; scripted Hohmann from 275 km leaves 2.2 km at the target radius; kill / close / kill with main engine + RCS completes (score 844-877, ~200 kg monoprop). Regressions (errors, editor, mobile, file, fx, multiplayer, entry, droneship 0.8 m, RTLS 999, plane contract, failures, career, hopper) pass.
+
+### Pass 4, step 1: walkable cabins + cockpit view (done; in-game check needed)
+- `CABIN` (pod1 / cap3 / hab): lining inside the hull (`MAT.cabin`, BackSide: invisible from outside, merged per chunk), window gaps (pod 1 front, capsule 4, hab 2 + door), floor, ceiling, seats, console with the cockpit display (`SCREEN` canvas = the flight HUD, 10 Hz, one texture for all), hab airlock room behind the door.
+- Boarding straps you into the roomiest crewed cabin (`CAB`); Tab cabin / outside; B unstrap / strap in (near a seat). Unstrapped: no flight controls; the player lives in the cabin frame (stationary proxy), felt gravity = minus the proper acceleration `vessel.aP` (1 g on the ground, thrust presses you to the floor, free fall floats you; handrails 0.8 m/s at 1 m/s²). Walls stop motion axis by axis. A dropped cabin moves you to the next one, else outside.
+- VR: rig on the cabin floor under the eye (seated 1.2 m, standing 1.62 m), facing the seat's way. Touch: View, Seat.
+- Tested headless: capsule seat + console screenshot, pod window, unstrapped stand-up 1.30 -> 2.02 m eye and walk, float push in free fall; regressions pass.
