@@ -15,7 +15,7 @@ canvas{display:block}
 #start,#help{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,.78)}
 #start>div,#help>div{max-width:760px;padding:20px 26px;background:#1b1b1b;border:1px solid #444;white-space:pre-wrap}
 #help,#board{display:none}
-#board{position:fixed;inset:0;align-items:center;justify-content:center;background:rgba(0,0,0,.78)}
+#board{position:fixed;inset:0;z-index:5;align-items:center;justify-content:center;background:rgba(0,0,0,.78)}
 #board>div{max-width:820px;max-height:92vh;overflow:auto;padding:16px 22px;background:#1b1b1b;border:1px solid #444;white-space:pre-wrap}
 #board .c{border-top:1px solid #444;padding:8px 0}
 button,input{font:inherit;padding:6px 12px;background:#333;color:#eee;border:1px solid #666}
@@ -56,6 +56,7 @@ FLIGHT
     auto-staging; any steering input takes over)
 MISSIONS (P on foot, or the bunker's first console): four contracts a day, launch weather (winds aloft; GO / NO-GO advice),
   launch windows for plane contracts, impact prediction on suborbital paths (map marker), scores and personal records
+  Engineering+ failures toggle on the board: engine-outs, hard starts, stuck throttle valves, limited ignitions per engine (HUD ENG+ line); scores ×1.2
   G while falling: landing assist (engines-first, hoverslam, soft touchdown on legs) · V watch the booster
   a first stage with legs + grid fins (or a guidance ring) flies itself to a droneship: MECO keeps its landing propellant
   mouse orbit camera · wheel zoom · , . warp down/up · / 1x (on-rails warp stops 30 s before a node burn)
@@ -527,12 +528,12 @@ for (const d of SIZES) {
     chute: { cda: [770, 1540, 3080][k], qOpen: 3e3, alt: 3e3, qTear: 6e3, fill: 6 }, dry: [100, 200, 400][k] });   // 1 / 2 / 4 canopies, Cd 0.8
   def(`leg.${d}`, { name: 'Landing legs', tab: 3, d, h: [2, 4, 8][k], mat: 'struct', kind: 'leg', radial: 1, leg: [2, 4, 8][k], dry: [60, 250, 550][k] });
 }
-def('eng.sl.1.25', { name: 'Sea-level engine (Merlin 1D class)', tab: 1, d: 1.25, h: 2.6, mat: 'engine', kind: 'eng1', nodes: 'tb', bell: 0.46, dry: 470, eng: { thrVac: 914e3, ispVac: 311, ispSL: 282, minThr: 0.4, gimbal: 5 * D2R, fuel: 'kerolox', rRoll: 0 } });
-def('eng.sl.2.5', { name: 'Sea-level engine (RD-180 class, 2 nozzles)', tab: 1, d: 2.5, h: 3.6, mat: 'engine', kind: 'eng2', nodes: 'tb', bell: 0.7, dry: 5480, eng: { thrVac: 4152e3, ispVac: 338, ispSL: 311, minThr: 0.47, gimbal: 8 * D2R, fuel: 'kerolox', rRoll: 0.7 } });
-def('eng.sl.3.75', { name: 'Sea-level engine cluster (9 × Merlin class)', tab: 1, d: 3.75, h: 2.6, mat: 'engine', kind: 'eng9', nodes: 'tb', bell: 0.46, dry: 4230, eng: { n: 9, thrVac: 9 * 914e3, ispVac: 311, ispSL: 282, minThr: 0.4, gimbal: 5 * D2R, fuel: 'kerolox', rRoll: 1.3 } });
-def('eng.vac.1.25', { name: 'Vacuum engine (RL-10 class, LH2/LOX)', tab: 1, d: 1.25, h: 2.3, mat: 'engine', kind: 'vac', nodes: 'tb', bell: 0.6, dry: 300, eng: { thrVac: 110e3, ispVac: 465, ispSL: 200, minThr: 0.6, gimbal: 4 * D2R, fuel: 'hydrolox', rRoll: 0 } });
-def('eng.vac.2.5', { name: 'Vacuum engine (J-2 class, LH2/LOX)', tab: 1, d: 2.5, h: 3.4, mat: 'engine', kind: 'vac', nodes: 'tb', bell: 1.0, dry: 1790, eng: { thrVac: 1033e3, ispVac: 421, ispSL: 200, minThr: 0.6, gimbal: 7 * D2R, fuel: 'hydrolox', rRoll: 0 } });
-def('eng.vac.3.75', { name: 'Vacuum engine (Merlin-Vac class)', tab: 1, d: 3.75, h: 3.2, mat: 'engine', kind: 'vac', nodes: 'tb', bell: 1.6, dry: 490, eng: { thrVac: 981e3, ispVac: 348, ispSL: 180, minThr: 0.39, gimbal: 5 * D2R, fuel: 'kerolox', rRoll: 0 } });
+def('eng.sl.1.25', { name: 'Sea-level engine (Merlin 1D class)', tab: 1, d: 1.25, h: 2.6, mat: 'engine', kind: 'eng1', nodes: 'tb', bell: 0.46, dry: 470, eng: { thrVac: 914e3, ispVac: 311, ispSL: 282, minThr: 0.4, gimbal: 5 * D2R, ign: 4, fuel: 'kerolox', rRoll: 0 } });
+def('eng.sl.2.5', { name: 'Sea-level engine (RD-180 class, 2 nozzles)', tab: 1, d: 2.5, h: 3.6, mat: 'engine', kind: 'eng2', nodes: 'tb', bell: 0.7, dry: 5480, eng: { thrVac: 4152e3, ispVac: 338, ispSL: 311, minThr: 0.47, gimbal: 8 * D2R, ign: 1, fuel: 'kerolox', rRoll: 0.7 } });
+def('eng.sl.3.75', { name: 'Sea-level engine cluster (9 × Merlin class)', tab: 1, d: 3.75, h: 2.6, mat: 'engine', kind: 'eng9', nodes: 'tb', bell: 0.46, dry: 4230, eng: { n: 9, thrVac: 9 * 914e3, ispVac: 311, ispSL: 282, minThr: 0.4, gimbal: 5 * D2R, ign: 4, fuel: 'kerolox', rRoll: 1.3 } });
+def('eng.vac.1.25', { name: 'Vacuum engine (RL-10 class, LH2/LOX)', tab: 1, d: 1.25, h: 2.3, mat: 'engine', kind: 'vac', nodes: 'tb', bell: 0.6, dry: 300, eng: { thrVac: 110e3, ispVac: 465, ispSL: 200, minThr: 0.6, gimbal: 4 * D2R, ign: 15, fuel: 'hydrolox', rRoll: 0 } });
+def('eng.vac.2.5', { name: 'Vacuum engine (J-2 class, LH2/LOX)', tab: 1, d: 2.5, h: 3.4, mat: 'engine', kind: 'vac', nodes: 'tb', bell: 1.0, dry: 1790, eng: { thrVac: 1033e3, ispVac: 421, ispSL: 200, minThr: 0.6, gimbal: 7 * D2R, ign: 2, fuel: 'hydrolox', rRoll: 0 } });
+def('eng.vac.3.75', { name: 'Vacuum engine (Merlin-Vac class)', tab: 1, d: 3.75, h: 3.2, mat: 'engine', kind: 'vac', nodes: 'tb', bell: 1.6, dry: 490, eng: { thrVac: 981e3, ispVac: 348, ispSL: 180, minThr: 0.39, gimbal: 5 * D2R, ign: 4, fuel: 'kerolox', rRoll: 0 } });
 def('srb.1.25', { name: 'Solid rocket booster (GEM-40 class)', tab: 1, d: 1.25, h: 11, mat: 'tank', kind: 'srb', nodes: 't', surf: 1, bell: 0.4, ptype: 'solid', prop: 11800, dry: 1300, eng: { thrVac: 556e3, ispVac: 274, ispSL: 245, minThr: 1, gimbal: 0, fuel: 'solid', solid: 1, rRoll: 0 } });
 def('srb.s', { name: 'Solid motor, sounding (Black Brant class)', tab: 1, d: 0.6, sz: 1.25, h: 5.3, mat: 'tank', kind: 'srb', nodes: 't', surf: 1, bell: 0.25, ptype: 'solid', prop: 1000, dry: 280, eng: { thrVac: 80e3, ispVac: 248, ispSL: 225, minThr: 1, gimbal: 0, fuel: 'solid', solid: 1, rRoll: 0 } });
 def('rcs.quad', { name: '4-way RCS (400 N per nozzle)', tab: 1, mat: 'engine', kind: 'rcs', radial: 1, dry: 20, rcs: { F: 400, n: 4, isp: 220 } });
@@ -623,7 +624,8 @@ function compileCraft(craft) {
     const t = T[p.t], y = p.y - ymin;
     const cy = t.radial ? y : y + t.h / 2, ox = t.radial ? Math.cos(p.ry || 0) * 0.4 : 0, oz = t.radial ? -Math.sin(p.ry || 0) * 0.4 : 0;
     return { i, t: p.t, tp: t, x: p.x, y, z: p.z, ry: p.ry || 0, h: t.h, d: t.radial ? 0.6 : t.d, dry: t.dry, g: chunk[i],
-      cx: p.x + ox, cy, cz: p.z + oz, prop: t.prop || 0, mono0: t.mono || 0, eng: t.eng, rcs: t.rcs, lit: false, state: '' };
+      cx: p.x + ox, cy, cz: p.z + oz, prop: t.prop || 0, mono0: t.mono || 0, eng: t.eng, rcs: t.rcs, lit: false, state: '',
+      out: 0, ign: t.eng?.ign || 0, fire: false, stuck: -1, stuckT: 0, outA: 0 };   // failures: engines out of n, ignitions left, valve stuck at a level until stuckT
   });
   for (const fp of parts.filter(q => q.tp.fairing)) {   // procedural fairing shell over everything above the base in its chunk
     const base = fp.y + fp.h, inside = parts.filter(q => q.g === fp.g && q !== fp && partSpan({ ...P[q.i], y: q.y }) [0] >= base - 0.01 && Math.hypot(q.x, q.z) < 0.1);
@@ -826,7 +828,8 @@ function boosterSpec(parts) {   // can this stage fly itself home? legs, grid fi
   for (const p of parts) { const t = p.tp; if (t.leg) legs++; if (t.kind === 'grid' || t.control) guide = true; crew += t.crew || 0; if (t.eng && !t.eng.solid) engs.push(p); }
   if (legs < 3 || !guide || crew || !engs.length) return null;
   const e0 = engs[0].tp.eng, tanks = parts.filter(p => p.prop && p.tp.ptype === e0.fuel);
-  for (const e of engs) { n += e.tp.eng.n || 1; F += e.tp.eng.thrVac; }
+  for (const e of engs) { const k = e.tp.eng.n || 1; n += k - e.out; F += e.tp.eng.thrVac * (k - e.out) / k; }
+  if (!n) return null;
   let m = 0, prop = 0; for (const p of parts) m += p.m; for (const p of tanks) prop += p.m - p.dry;
   return { engs, n, F1: F / n, ispVac: e0.ispVac, ispSL: e0.ispSL, minThr: e0.minThr, tanks, prop, dry: m - prop };
 }
@@ -965,7 +968,7 @@ function landAssist() {   // every tick: the player's vessel under landing guida
   const A = vessel.assist, r = vessel.r, v = vessel.v, rm = Math.hypot(r[0], r[1], r[2]);
   if (vessel.status !== 'flight') { vessel.assist = null; return; }
   const p = P0 * atmosphere(rm - RE) / RHO0; let F = 0, Fmin = 0;
-  for (const e of vessel.parts) if (e.eng && e.lit && !e.eng.solid && vessel.pool[e.g + ':' + e.eng.fuel] > 0) {
+  for (const e of vessel.parts) if (e.eng && e.lit && !e.eng.solid && e.out < (e.eng.n || 1) && vessel.pool[e.g + ':' + e.eng.fuel] > 0) {
     const f = e.eng.thrVac * (e.eng.ispVac + (e.eng.ispSL - e.eng.ispVac) * Math.min(p / P0, 1)) / e.eng.ispVac; F += f; Fmin += f * e.eng.minThr;
   }
   if (!F) { vessel.assist = null; vessel.throttle = 0; return note('Landing assist: no lit throttleable engine with propellant — off'); }
@@ -1167,18 +1170,58 @@ function attitude(dt, tqPY, tqR, sasOk) {   // body frame: X yaw axis, Y roll (n
   return _tq;
 }
 
+// ---- Engineering+ failures (toggle on the mission board): random engine-outs while burning (about 1 % per engine per
+// 170 s at full thrust, 1 in 12 uncontained), hard starts (0.4 % per engine ignition), throttle valves that stick for
+// 4-14 s, and a fixed number of ignitions per engine type (RD-180 class 1, J-2 class 2, Merlin class 4, RL-10 class 15).
+// A dead engine in a cluster leaves its thrust missing off the axis: the gimbal has to hold it.
+const FAIL = { on: localStorage.getItem('fmttm.failures.v1') === '1', RATE: 6e-5, HARD: 0.004, STICK: 2e-5, BOOM: 1 / 12 };
+function engineOut(e, n, why) {
+  if (!e.out) e.outA = Math.random() * 2 * Math.PI;
+  e.out = Math.min(n, e.out + 1); e.fire = e.fire && e.out < n;
+  const name = e.tp.name.split(' (')[0];
+  if (Math.random() < FAIL.BOOM) return destroy(`${name}: uncontained engine failure (${why})`);
+  note(n > 1 ? `ENGINE OUT (${why}): ${name}, ${n - e.out} of ${n} running` : `ENGINE OUT (${why}): ${name}`);
+}
+function failTick(dt) {
+  for (const e of vessel.parts) {
+    if (!e.on || e.eng.solid) continue;
+    const n = e.eng.n || 1, thr = e.mdot * e.eng.ispVac * G0 / e.eng.thrVac;   // fraction of rated thrust, all engines of the part
+    if (Math.random() < FAIL.RATE * thr * dt) { engineOut(e, n, 'turbopump'); if (vessel.status === 'destroyed') return; }
+    if (e.stuck >= 0 && simT > e.stuckT) { e.stuck = -1; note(`${e.tp.name.split(' (')[0]}: throttle valve free again`); }
+    else if (e.stuck < 0 && Math.random() < FAIL.STICK * dt) { e.stuck = Math.max(vessel.throttle, e.eng.minThr); e.stuckT = simT + 4 + 10 * Math.random(); note(`${e.tp.name.split(' (')[0]}: THROTTLE VALVE STUCK at ${(e.stuck * 100).toFixed(0)} %`); }
+  }
+}
+function failLine() {   // HUD: engines with a problem, and ignitions left on the engines of this stage
+  if (!FAIL.on) return '';
+  let s = '';
+  for (const e of vessel.parts) if (e.eng && !e.eng.solid && (e.lit || e.out)) {
+    const n = e.eng.n || 1; s += ` · ${e.tp.name.split(' (')[0].replace(/^(Sea-level|Vacuum) engine( cluster)?/, (m0, a) => a === 'Vacuum' ? 'vac' : 'SL')}${n > 1 ? ` ${n - e.out}/${n}` : e.out ? ' OUT' : ''} ign ${e.ign}${e.stuck >= 0 ? ' STUCK' : ''}`;
+  }
+  return s ? '\nENG+' + s : '';
+}
 function engines(p) {   // thrust (N) and mass flow at ambient pressure p; off-axis thrust adds a torque about the CoM
   let F = 0, tq = 0, troll = 0; const ext = vessel.tqExt.set(0, 0, 0), c = vessel.com;
   for (const e of vessel.parts) {
     e.on = false;
     if (!e.eng || !e.lit) continue;
     const k = e.g + ':' + e.eng.fuel;
-    if (!(vessel.pool[k] > 0) || (!e.eng.solid && vessel.throttle <= 0)) continue;   // solids burn to burnout once lit
-    const thr = e.eng.solid ? 1 : Math.max(vessel.throttle, e.eng.minThr), isp = e.eng.ispVac + (e.eng.ispSL - e.eng.ispVac) * Math.min(p / P0, 1);
-    const mdot = thr * e.eng.thrVac / (e.eng.ispVac * G0), f = mdot * isp * G0;
+    const n = e.eng.n || 1, want = vessel.pool[k] > 0 && (e.eng.solid || vessel.throttle > 0 || e.stuck >= 0) && e.out < n;   // solids burn to burnout once lit
+    if (!want) {   // shut down with propellant left and no ignition to spare: it stays down
+      if (e.fire && FAIL.on && !e.eng.solid && e.ign <= 0 && vessel.pool[k] > 0) { e.out = n; note(`${e.tp.name.split(' (')[0]}: shut down, no ignitions left`); }
+      e.fire = false; continue;
+    }
+    if (!e.fire && !e.eng.solid && FAIL.on) {   // a liquid engine lights: spends an ignition; rare hard start
+      if (e.ign <= 0) { e.out = n; continue; }
+      e.ign--; for (let j = e.out; j < n; j++) if (Math.random() < FAIL.HARD) engineOut(e, n, 'hard start');
+      if (e.out >= n || vessel.status === 'destroyed') continue;
+    }
+    e.fire = true;
+    const thr = e.eng.solid ? 1 : e.stuck >= 0 ? e.stuck : Math.max(vessel.throttle, e.eng.minThr), isp = e.eng.ispVac + (e.eng.ispSL - e.eng.ispVac) * Math.min(p / P0, 1);
+    const live = (n - e.out) / n, mdot = thr * live * e.eng.thrVac / (e.eng.ispVac * G0), f = mdot * isp * G0;
     F += f; e.mdot = mdot; e.on = true; e.key = k;
     const dx = e.x - c.x, dz = e.z - c.z, lever = Math.abs(c.y - (e.y + e.h)), sg = Math.sin(e.eng.gimbal);
     ext.x -= dz * f; ext.z += dx * f;
+    if (e.out) { const f1 = f / (n - e.out) * e.out, ox = e.eng.rRoll * Math.cos(e.outA), oz = e.eng.rRoll * Math.sin(e.outA); ext.x += oz * f1; ext.z -= ox * f1; }   // the dead engine's missing thrust off the axis
     tq += f * lever * sg; troll += f * (e.eng.rRoll + Math.hypot(dx, dz)) * sg * 0.5;
   }
   vessel.tqGimbal = tq; vessel.tqRollG = troll; return F;
@@ -1223,7 +1266,7 @@ function power(dt) {   // electric charge: batteries, solar arrays (sunlit, outs
 function step(dt) {
   massProps(true);
   const r = vessel.r, rm = Math.hypot(r[0], r[1], r[2]), alt = rm - RE, rho = atmosphere(alt), p = P0 * rho / RHO0;
-  const F = engines(p);
+  const F = engines(p); if (FAIL.on && F > 0) failTick(dt);
   for (const e of vessel.parts) if (e.on) vessel.pool[e.key] = Math.max(0, vessel.pool[e.key] - e.mdot * dt);   // Isp-based mass flow
   power(dt);
   PH.F = F; PH.axis.set(0, 1, 0).applyQuaternion(vessel.q); PH.cdaF = vessel.cdaF; PH.cdaB = vessel.cdaB; PH.cdaS = vessel.sideW; PH.chute = vessel.chuteCdA;
@@ -1319,7 +1362,7 @@ function assistUpdate() {   // 10 Hz of sim time
   const A = vessel.assist; if (!A || vessel.status === 'destroyed' || A.phase === 'land') return;
   const r = vessel.r, v = vessel.v, rm = Math.hypot(r[0], r[1], r[2]), h = rm - RE;
   const up = _a.set(r[0], r[1], r[2]).divideScalar(rm);
-  const burning = e => e.eng && e.lit && vessel.pool[e.g + ':' + e.eng.fuel] > 0;
+  const burning = e => e.eng && e.lit && e.out < (e.eng.n || 1) && vessel.pool[e.g + ':' + e.eng.fuel] > 0;
   if (vessel.status === 'pad') { if (!vessel.parts.some(burning) && vessel.stageIdx < vessel.craft.nStages) stage(); A.dir.copy(up); return; }
   if (A.bs?.s !== vessel.stageIdx) {   // the stage that drops next: if it can fly home, keep its landing propellant
     const b = boosterSpec(nextDropParts()); A.bs = { s: vessel.stageIdx, b, res: b ? b.dry * (Math.exp(BOOST_DV / (b.ispSL * G0)) - 1) : 0 };
@@ -1346,7 +1389,9 @@ function assistUpdate() {   // 10 Hz of sim time
     A.dir.copy(up).multiplyScalar(Math.cos(th)).addScaledVector(east, Math.sin(th)).normalize();
     if (vessel.q_dyn > 6e3 && us > 50) {   // keep angle of attack small through max-Q
       const vUp0 = (ux * up.x + uy * up.y + uz * up.z);
-      _d.set(ux, uy, uz).divideScalar(us); const ang = A.dir.angleTo(_d), lim = (vUp0 < 50 ? 8 : 2.5) * D2R;   // more authority if it starts to sag
+      // more authority when the path is flatter than the program (sagging: low thrust, an engine out), still well under break-up (15°)
+      _d.set(ux, uy, uz).divideScalar(us); const ang = A.dir.angleTo(_d), flat = A.dir.dot(up) > _d.dot(up);
+      const lim = vUp0 < 50 ? 8 * D2R : flat ? clamp(ang * 0.5, 2.5 * D2R, 7 * D2R) : 2.5 * D2R;
       if (ang > lim) A.dir.lerp(_d, 1 - lim / ang).normalize();
     }
     vessel.throttle = thrG;
@@ -1707,7 +1752,7 @@ function nodeInput(dt) {   // held keys / touch buttons change the node's Δv; r
 }
 function burnTime(dv) {   // rocket equation at full vacuum thrust of the lit engines (or the next stage that lights any)
   let F = 0, md = 0, s = Infinity;
-  for (const q of vessel.parts) if (q.eng && q.lit && vessel.pool[q.g + ':' + q.eng.fuel] > 0) { F += q.eng.thrVac; md += q.eng.thrVac / (q.eng.ispVac * G0); }
+  for (const q of vessel.parts) if (q.eng && q.lit && q.out < (q.eng.n || 1) && vessel.pool[q.g + ':' + q.eng.fuel] > 0) { const k = 1 - q.out / (q.eng.n || 1); F += k * q.eng.thrVac; md += k * q.eng.thrVac / (q.eng.ispVac * G0); }
   if (!F) {
     for (const q of vessel.parts) if (q.eng && !q.lit && q.st < s) s = q.st;
     for (const q of vessel.parts) if (q.eng && !q.lit && q.st === s) { F += q.eng.thrVac; md += q.eng.thrVac / (q.eng.ispVac * G0); }
@@ -1751,7 +1796,7 @@ function quicksave() {
   const S = { ver: 1, simT, craft: LAUNCH_CRAFT, myPad, gs: [...on], stageIdx: vessel.stageIdx, status: vessel.status, r: [...vessel.r], v: [...vessel.v], q: vessel.q.toArray(),
     w: vessel.w.toArray(), ecef: vessel.ecef.toArray(), qE: vessel.qE.toArray(), throttle: vessel.throttle, sas: vessel.sas, sasOn: vessel.sasOn, rcsOn: vessel.rcsOn,
     pool: vessel.pool, mono: vessel.mono, ec: vessel.ec, maxQ: vessel.maxQ, releaseT: vessel.releaseT,
-    assist: vessel.assist && { phase: vessel.assist.phase, stageAt: vessel.assist.stageAt, n: vessel.assist.n?.toArray(), alt: vessel.assist.alt }, dvUsed: vessel.dvUsed, maxAlt: vessel.maxAlt, ps: all.map(p => [p.lit ? 1 : 0, p.state || '', p.fill || 0, p.T, p.abl]) };
+    assist: vessel.assist && { phase: vessel.assist.phase, stageAt: vessel.assist.stageAt, n: vessel.assist.n?.toArray(), alt: vessel.assist.alt }, dvUsed: vessel.dvUsed, maxAlt: vessel.maxAlt, ps: all.map(p => [p.lit ? 1 : 0, p.state || '', p.fill || 0, p.T, p.abl, p.out, p.ign]) };
   try { localStorage.setItem(QS_KEY, JSON.stringify(S)); note('Quicksaved — F9 to load'); } catch { note('Quicksave failed: storage full'); }
 }
 function quickload() {
@@ -1766,7 +1811,7 @@ function quickload() {
   const keep = new Set(S.gs);
   for (const g in vessel.groups) if (!keep.has(+g)) { vessel.inner.remove(vessel.groups[g]); vessel.groups[g].traverse(o => o.geometry?.dispose()); delete vessel.groups[g]; }
   vessel.parts = vessel.parts.filter(p => keep.has(p.g));
-  vessel.craft.parts.forEach((p, i) => { const a = S.ps[i]; if (!a) return; p.lit = !!a[0]; p.state = a[1]; p.fill = a[2]; p.T = a[3]; p.abl = a[4]; });
+  vessel.craft.parts.forEach((p, i) => { const a = S.ps[i]; if (!a) return; p.lit = !!a[0]; p.state = a[1]; p.fill = a[2]; p.T = a[3]; p.abl = a[4]; p.out = Math.max(0, a[5] | 0); p.ign = Number.isInteger(a[6]) ? a[6] : p.ign; });
   Object.assign(vessel, { stageIdx: S.stageIdx, status: S.status, throttle: S.throttle, sas: S.sas, sasOn: S.sasOn, rcsOn: S.rcsOn, pool: S.pool, mono: S.mono, ec: S.ec, maxQ: S.maxQ, releaseT: S.releaseT });
   vessel.r.set(S.r); vessel.v.set(S.v); vessel.q.fromArray(S.q); vessel.w.fromArray(S.w); vessel.ecef.fromArray(S.ecef); vessel.qE.fromArray(S.qE);
   vessel.assist = S.assist && typeof S.assist.phase === 'string' ? { phase: S.assist.phase, stageAt: +S.assist.stageAt || -1, dir: new THREE.Vector3(),
@@ -1869,7 +1914,10 @@ function boardDraw() {
       d.append(bw);
     }
   }
-  const x = document.createElement('button'); x.textContent = 'Close (P)'; x.onclick = boardToggle; box.append(document.createElement('br'), x);
+  const fb = document.createElement('button'); fb.textContent = `Engineering+ failures: ${FAIL.on ? 'ON (scores ×1.2)' : 'OFF'}`;
+  fb.onclick = () => { if (mode === 'flight' && vessel.status !== 'pad') return note('Change it before launch'); FAIL.on = !FAIL.on; try { localStorage.setItem('fmttm.failures.v1', FAIL.on ? '1' : '0'); } catch { } boardDraw(); };
+  box.append(document.createElement('br'), fb);
+  const x = document.createElement('button'); x.textContent = 'Close (P)'; x.style.marginLeft = '8px'; x.onclick = boardToggle; box.append(x);
 }
 function missionAccept(c) { MIS.active = { c, done: null }; note('Mission: ' + c.title); }
 function predictImpact() {   // where the vessel meets the surface: Kepler to the air, then drag (blunt end first) and the same winds; chutes ignored
@@ -1924,7 +1972,7 @@ function missionCheck() {   // 10 Hz: progress of the accepted contract; scores 
 }
 function missionDone(c, acc) {
   const dvPart = c.type === 'orbit' || c.type === 'gto' ? Math.max(0, 1 - Math.max(0, vessel.dvUsed - (c.type === 'gto' ? 11800 : 9300)) / 4000) : 1;
-  const score = Math.round(700 * acc + 300 * dvPart), rec = records(), old = rec[c.type], dv = Math.round(vessel.dvUsed);
+  const score = Math.round((700 * acc + 300 * dvPart) * (FAIL.on ? 1.2 : 1)), rec = records(), old = rec[c.type], dv = Math.round(vessel.dvUsed);
   const best = !old || score > old.score;
   if (best) { rec[c.type] = { score, dv, day: Math.floor(simT / 86400) + 1 }; try { localStorage.setItem(REC_KEY, JSON.stringify(rec)); } catch { } }
   MIS.active.done = { score, best };
@@ -2657,7 +2705,7 @@ let accT = 0, assistT = 0, warpNote = '';
 function warpCap() {   // highest warp this player's situation allows, and why
   const st = vessel.status, r = vessel.r, alt = Math.hypot(r[0], r[1], r[2]) - RE;
   let burning = false;   // on rails engines() is not run, so check what would burn now
-  for (const e of vessel.parts) if (e.eng && e.lit && vessel.pool[e.g + ':' + e.eng.fuel] > 0 && (e.eng.solid || vessel.throttle > 0)) { burning = true; break; }
+  for (const e of vessel.parts) if (e.eng && e.lit && e.out < (e.eng.n || 1) && vessel.pool[e.g + ':' + e.eng.fuel] > 0 && (e.eng.solid || vessel.throttle > 0 || e.stuck >= 0)) { burning = true; break; }
   const thrusting = vessel.thrust > 0 || vessel.releaseT > 0 || burning;
   if (mode !== 'flight') return [PHYS_WARP_MAX, mode === 'foot' ? 'on foot' : 'in the hangar'];
   if (dronesFlying()) return [PHYS_WARP_MAX, 'booster landing'];
@@ -2836,7 +2884,7 @@ surface spd  ${Math.hypot(ux, uy, uz).toFixed(1)} m/s
 Ap ${o.ap === Infinity ? 'escape' : fmtD(o.ap)}   Pe ${fmtD(o.pe)}
 T-Ap ${fmtT(o.tAp)}  incl ${o.inc.toFixed(2)}°
 dyn press    ${(vessel.q_dyn / 1000).toFixed(1)} kPa (max ${(vessel.maxQ / 1000).toFixed(1)})
-AoA ${(vessel.alpha / D2R).toFixed(1)}°   G ${vessel.gNow.toFixed(2)}${windLine(alt)}${heatLine()}${nodeLine()}${boosterLine()}${impactLine()}${missionLine()}`;
+AoA ${(vessel.alpha / D2R).toFixed(1)}°   G ${vessel.gNow.toFixed(2)}${windLine(alt)}${failLine()}${heatLine()}${nodeLine()}${boosterLine()}${impactLine()}${missionLine()}`;
   hud2.textContent =
 `mass ${(vessel.m / 1000).toFixed(1)} t   thr ${(vessel.throttle * 100).toFixed(0)} %
 thrust ${(F / 1000).toFixed(0)} kN   TWR ${twr.toFixed(2)}
@@ -2886,7 +2934,7 @@ renderer.setAnimationLoop(t => {
   renderer.render(scene, camera);
 });
 
-if (TEST) window.__sim = { vessel, C, P, ORB, elements, MIS, WX, IMP, contracts, missionAccept, windAt, predictImpact, boardToggle, contractWindow, missionCheck, raanOf, stage, board, keys, debris, get simT() { return simT; },
+if (TEST) window.__sim = { vessel, C, P, ORB, elements, FAIL, failLine, MIS, WX, IMP, contracts, missionAccept, windAt, predictImpact, boardToggle, contractWindow, missionCheck, raanOf, stage, board, keys, debris, get simT() { return simT; },
   assist() { vessel.assist = null; toggleAssist(); },
   run(sec) { const n = Math.round(sec / DT); for (let i = 0; i < n; i++) { simT += DT; updateEarth(); step(DT); dronesTick(DT); assistT += DT; if (assistT >= 0.1) { assistT = 0; assistUpdate(); } } }, DRONES, WATCH, toggleAssist,
   coast(sec) { keplerStep(vessel.r, vessel.v, sec); simT += sec; updateEarth(); },

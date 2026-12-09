@@ -109,7 +109,7 @@ Fixed in pass 2:
 
 Planned (each later pass must add its part):
 - Pass 2 leftover: part costs (career budget).
-- Replayability leftovers: contracts for rendezvous with a staged booster and booster-on-pad landing; optional failures (engine-out, ignition limits, valve sticks) as an Engineering+ toggle.
+- Replayability leftovers: contracts for rendezvous with a staged booster and booster-on-pad landing.
 - Interiors / VR (pass 4): long ascents seated in VR need comfort (fixed horizon option, vignette), and a cockpit view of the HUD numbers.
 
 ## Pass log
@@ -181,3 +181,9 @@ Planned (each later pass must add its part):
 - Scoring 700·accuracy + 300·Δv efficiency; records in localStorage `fmttm.records.v1`. Impact predictor `IMP` (1 Hz, Kepler to the air then drag + wind) shows on the HUD and map.
 - NET_PROTO 4: the hello carries `ws` (weather and board seed); the joiner adopts the host's.
 - Tested headless: plane contracts 15°, 28.5°, 40°, 51.6° at 300-600 km: inclination and node error 0.00°, scores 880-934; default Falcon still 207-211 x 191-195 km; Hopper hop contract scored, assist lands 6/6 in random winds; sounding impact prediction 1.3 km off; t11 entry, booster (0.1 m from deck centre), multiplayer, editor, mobile, file regressions pass.
+### Engineering+ failures (done; in-game check needed)
+- Toggle on the mission board (localStorage `fmttm.failures.v1`, change before launch); scores ×1.2 with it on. Own vessel only (each player simulates their own; no protocol change: a dead engine simply leaves the flame list).
+- `FAIL`: turbopump engine-out 6e-5 per engine-second at full thrust (~1 % per 170 s), 1 in 12 uncontained (vehicle lost); hard start 0.4 % per engine ignition; throttle valve sticks (2e-5 /s) at its level for 4-14 s (it keeps burning even at throttle 0). Ignitions per engine type: RD-180 class 1, J-2 class 2, Merlin / MVac class 4, RL-10 class 15; shutting down with none left (propellant remaining) kills the engine.
+- Part runtime: `out` (dead engines of n), `ign`, `fire`, `stuck`, `stuckT`, `outA` (angle of the dead engine: its missing thrust is an off-axis torque the gimbal must hold). All "burning" checks (assist staging, burnTime, warp, landing assist, booster spec) skip dead engines. Quicksave keeps out / ign.
+- Ascent assist: through max-Q, if the path is flatter than the pitch program it may lead the airflow by up to 7° (still under the 15° break-up limit), so a 9-engine first stage with one engine out at T+40 s still reaches 213 x 193 km.
+- Tested headless: engine-out ascent to orbit; Hopper relights 1-3 work, the 4th shutdown leaves it dead; stuck valve keeps 415 kN at throttle 0 then frees; failures off: Falcon 202 x 193 km, booster 0.0 m from deck centre, plane contract 0.00°, t11 entry, multiplayer, editor, mobile, file regressions pass.
