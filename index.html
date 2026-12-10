@@ -394,7 +394,7 @@ function shadowFit(half) {   // half-size of the shadowed box (m) round the eye;
   sun.target.position.copy(SHD.p); sun.position.copy(SHD.p).addScaledVector(SUN, 350);
 }
 // every lit (standard) mesh casts and takes sun shadow; window glass lets the light through
-const shade = o => (o.traverse(x => { if (x.isMesh && x.material.isMeshStandardMaterial) { x.castShadow = x.material !== MAT.glass; x.receiveShadow = true; } }), o);
+const shade = o => (o.traverse(x => { if (x.isMesh && x.material.isMeshStandardMaterial) { x.castShadow = x.material !== MAT.glass && x.material !== MAT.decal; x.receiveShadow = true; } }), o);
 // sky light: scene.environment is a prefiltered cube of the sky around the camera (zenith / horizon radiance from the air
 // model, the lit ground or Earth below the horizon), so paint gets sky fill and metals reflect the sky. Rebuilt every 30 frames.
 const ENV = (() => {
@@ -459,6 +459,11 @@ MAT.nozzle.side = MAT.niobium.side = THREE.DoubleSide;   // open bells: the insi
   x.fillStyle = 'rgba(200,205,215,0.35)'; for (let i = 6; i < 126; i += 4) x.fillRect(2, i, 124, 0.6); x.fillStyle = '#c8ccd2'; for (const u of [32, 64, 96]) x.fillRect(u - 1.5, 2, 3, 124);
   const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(4.0 / 0.156, 1.2 / 0.156); t.anisotropy = 8;
   MAT.cell.map = t; MAT.cell.color.set(0xffffff); }
+{ const cv = document.createElement('canvas'); cv.width = 160; cv.height = 1024; const x = cv.getContext('2d');   // vertical lettering on the first stage, read bottom to top
+  x.translate(80, 512); x.rotate(-Math.PI / 2); x.font = 'bold 78px system-ui, sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillStyle = '#111';
+  x.fillText('FLY ME TO THE MOON', 0, 0, 1000);
+  const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;
+  MAT.decal = new THREE.MeshStandardMaterial({ map: t, alphaTest: 0.5, roughness: 0.5 }); }
 MAT.lightp = new THREE.MeshBasicMaterial({ color: new THREE.Color(1.5, 1.38, 1.18) });   // diffuser panels (~3500 K), brighter than the lit walls
 { const cv = document.createElement('canvas'); cv.width = 512; cv.height = 128; const x = cv.getContext('2d'); let sd = 7;
   const rnd = () => (sd = (Math.imul(sd, 1664525) + 1013904223) >>> 0) / 4294967296, LAMP = ['#ffb347', '#fff2d8', '#ff5a3c', '#7dff9a', '#ffd23f'];
@@ -1362,22 +1367,58 @@ function tplGeo(t) {
   const box = (m, sx, sy, sz, x, y, z) => { const g = new THREE.BoxGeometry(sx, sy, sz); g.translate(x, y, z); add(m, g); };
   const rbox = (m, sx, sy, sz, x, y, z, rad = Math.min(sx, sy, sz) * 0.2) => add(m, new RoundedBoxGeometry(sx, sy, sz, 2, rad).translate(x, y, z));
   // bell nozzle: throat rt at the top (y0 + hh), exit re at y0; contour r = rt + (re - rt)(1 - f)^0.55 (steep after the throat, ~7° at the exit, Rao-like)
-  const bell = (m, rt, re, hh, y0, x = 0, z = 0, seg = 24) => { const p = []; for (let i = 0; i <= 10; i++) p.push([rt + (re - rt) * Math.pow(1 - i / 10, 0.55), y0 + hh * i / 10]); add(m, LATHE(p, seg).translate(x, 0, z)); };
+  const bellR = (rt, re, f) => rt + (re - rt) * Math.pow(Math.max(0, 1 - f), 0.55);
+  // regen: from f = split up to the throat the bell is the darker regeneratively cooled section (material mr), joined by a manifold ring
+  const bell = (m, rt, re, hh, y0, x = 0, z = 0, seg = 24, split = 0, mr = m) => {
+    const p = [], q = [], is = Math.round(split * 20); for (let i = 0; i <= 20; i++) { const v = [bellR(rt, re, i / 20), y0 + hh * i / 20]; if (i <= is) p.push(v); if (i >= is) q.push(v); }
+    if (p.length > 1) add(m, LATHE(p, seg).translate(x, 0, z)); add(mr, LATHE(q, seg).translate(x, 0, z));
+    const fr = split || 0.12; add('steel', new THREE.TorusGeometry(bellR(rt, re, fr) + 0.012, 0.022, 8, seg).rotateX(Math.PI / 2).translate(x, y0 + hh * fr, z)); };   // manifold / stiffener ring
+  // gas-generator exhaust duct (open-cycle engines): from the turbopump beside the throat down the outside of the bell, out at angle a
+  const ggDuct = (rt, re, hh, y0, x, z, a, fe = 0.1) => { const c = Math.cos(a), sn = Math.sin(a), pt = (f, o) => new THREE.Vector3(x + c * (bellR(rt, re, f) + o), y0 + hh * f, z + sn * (bellR(rt, re, f) + o));
+    add('nozzle', new THREE.TubeGeometry(new THREE.CatmullRomCurve3([pt(1.05, 0.2), pt(0.8, 0.1), pt((0.8 + fe) / 2, 0.07), pt(fe, 0.06)]), 16, Math.max(0.035, rt * 0.22), 8, false)); };
+  // turbopump: housing, volute ring and inducer inlet, beside the chamber (powerhead below the thrust plate)
+  const tpump = (rt, y, x, z) => { const k = rt / 0.22; cyl('steel', 0.12 * k, 0.12 * k, 0.32 * k, y, x, z, 16); add('steel', new THREE.TorusGeometry(0.13 * k, 0.04 * k, 8, 16).rotateX(Math.PI / 2).translate(x, y + 0.2 * k, z)); };
+  // tank details (Falcon / Atlas class): a cable raceway the full length, ring frames and weld lands every ~3 m, dome welds at the ends
+  const tankDetail = (m) => {
+    for (const y of [0.08, h - 0.08]) cyl(m === 'foam' ? 'foam' : 'paint', r + 0.008, r + 0.008, 0.07, y - 0.035, 0, 0, 48, true);
+    const n = Math.floor(h / 3); for (let i = 1; i <= n; i++) cyl('paint', r + 0.004, r + 0.004, 0.035, i * h / (n + 1), 0, 0, 48, true);
+    if (h > 1.2) { rbox(m === 'foam' ? 'foam' : 'paint', 0.07, h - 0.3, 0.17, r + 0.03, h / 2, 0, 0.025); rbox('paint', 0.05, h - 0.4, 0.08, r + 0.02, h / 2, 0.16, 0.02); }   // raceway + a smaller conduit
+    if (t.ptype === 'kerolox' && h > 3) { rbox('alu', 0.06, 0.34, 0.26, -r - 0.02, h - 0.5, 0, 0.02); }   // LOX vent / umbilical plate, opposite the raceway
+    if (t.id.startsWith('tank.kl.J.3.75')) add('decal', new THREE.CylinderGeometry(r + 0.004, r + 0.004, 7.2, 12, 1, true, -0.3, 0.6).translate(0, h * 0.52, 0));   // vertical lettering
+  };
   switch (t.kind) {
-    case 'cyl': cyl(t.ptype === 'hydrolox' ? 'foam' : t.act === 'decouple' || t.control ? 'carbon' : t.mono ? 'titanium' : 'paint', r, r, h, 0); break;
-    case 'eng1': cyl('steel', r * 0.75, r * 0.75, 0.5, h - 0.5); bell('nozzle', 0.22, t.bell, h - 0.5, 0); break;
-    case 'eng2': cyl('steel', r, r, 0.7, h - 0.7); for (const x of [-0.72, 0.72]) bell('nozzle', 0.3, t.bell, h - 0.7, 0, x, 0); break;
-    case 'eng9': cyl('steel', r, r, 0.6, h - 0.6);
-      for (let i = -1; i < 8; i++) { const a = i * Math.PI / 4, rr = i < 0 ? 0 : 1.3; bell('nozzle', 0.22, t.bell, h - 0.6, 0, Math.cos(a) * rr, Math.sin(a) * rr, 16); } break;
-    case 'vac': cyl('steel', 0.35, 0.35, 0.5, h - 0.5, 0, 0, 16); bell('niobium', 0.3 * t.bell / 1.6 + 0.1, t.bell, h - 0.5, 0, 0, 0, 32); break;
-    case 'srb': cyl('paint', r, r, h - 2.2, 0.7); add('paint', LATHE([[0, h], [r * 0.3, h - 0.3], [r * 0.8, h - 1.0], [r, h - 1.5], [0, h - 1.5]])); bell('carbon', 0.25, t.bell, 0.7, 0); break;
+    case 'cyl': { const m = t.ptype === 'hydrolox' ? 'foam' : t.act === 'decouple' || t.control ? 'carbon' : t.mono ? 'titanium' : 'paint'; if (!t.ptype) { cyl(m, r, r, h, 0); break; }
+      cyl(m, r, r, h, 0, 0, 0, 48, true); const dt = [], db = [];   // propellant tank: barrel and 2:1-ish elliptical domes (they sit inside a neighbour of the same size)
+      for (let i = 0; i <= 8; i++) { const a = i / 16 * Math.PI; dt.push([r * Math.cos(a), h + 0.15 * r * Math.sin(a)]); db.unshift([r * Math.cos(a), -0.15 * r * Math.sin(a)]); }
+      add(m, LATHE(dt)); add(m, LATHE(db)); tankDetail(m); break; }
+    case 'eng1': { const y = h - 0.5; cyl('steel', r * 0.45, r * 0.55, 0.5, y, 0, 0, 24); tpump(0.22, y - 0.05, 0.32, 0); cyl('steel', 0.2, 0.2, 0.22, y - 0.2);   // powerhead: thrust cone, pump, chamber
+      bell('nozzle', 0.22, t.bell, y - 0.2, 0, 0, 0, 32); ggDuct(0.22, t.bell, y - 0.2, 0, 0, 0, 0); break; }
+    case 'eng2': { const y = h - 0.7; cyl('steel', r * 0.7, r * 0.8, 0.7, y, 0, 0, 32);   // RD-180 class: one pump, two chambers (staged combustion: no exhaust duct)
+      tpump(0.4, y - 0.05, 0, 0.6); for (const x of [-0.72, 0.72]) { cyl('steel', 0.3, 0.3, 0.3, y - 0.3, x); bell('nozzle', 0.3, t.bell, y - 0.3, 0, x, 0, 32, 0.6, 'steel'); } break; }
+    case 'eng9': { const y = h - 0.6; cyl('paint', r, r, 0.6, y);   // engine section skirt, aft heat shield with a fabric boot round each nozzle (Falcon 9 octaweb)
+      add('carbon', new THREE.CircleGeometry(r - 0.01, 48).rotateX(Math.PI / 2).translate(0, y - 0.005, 0));
+      for (let i = -1; i < 8; i++) { const a = i * Math.PI / 4, rr = i < 0 ? 0 : 1.3, x = Math.cos(a) * rr, z = Math.sin(a) * rr;
+        cyl('carbon', 0.25, 0.3, 0.14, y - 0.14, x, z, 16, true); bell('nozzle', 0.22, t.bell, y - 0.1, 0, x, z, 20); ggDuct(0.22, t.bell, y - 0.1, 0, x, z, i < 0 ? Math.PI / 8 : a); } break; }
+    case 'vac': { const rt = 0.3 * t.bell / 1.6 + 0.1, y = h - 0.5; cyl('steel', 0.35, 0.35, 0.5, y, 0, 0, 24); tpump(rt, y - 0.05, 0.4, 0);   // dark regen section, then the radiatively cooled niobium extension
+      bell('niobium', rt, t.bell, y, 0, 0, 0, 40, 0.7, 'nozzle'); ggDuct(rt, t.bell, y, 0, 0, 0, 0, 0.62); break; }
+    case 'srb': cyl('paint', r, r, h - 2.2, 0.7); for (let i = 1; i < 4; i++) cyl('steel', r + 0.012, r + 0.012, 0.08, 0.7 + (h - 2.2) * i / 4 - 0.04, 0, 0, 48, true);   // field joints between the segments add('paint', LATHE([[0, h], [r * 0.3, h - 0.3], [r * 0.8, h - 1.0], [r, h - 1.5], [0, h - 1.5]])); bell('carbon', 0.25, t.bell, 0.7, 0); break;
     case 'nose': { const L = h, rho = (r * r + L * L) / (2 * r), p = [];   // tangent ogive
       for (let i = 0; i < 16; i++) { const y = L * i / 16; p.push([Math.sqrt(rho * rho - y * y) - rho + r, y]); }
       add('paint', LATHE([...p, [0, h], [0, 0]])); break; }
     case 'pod1': { const hull = [[r, 0], [r * 0.95, 0.1], [r * 0.5, h * 0.75], [r * 0.3, h * 0.78], [r * 0.3, h]];
       add('shingle', LATHE([...hull, [0, h]])); add('pica', new THREE.CircleGeometry(r, 48).rotateX(Math.PI / 2)); cabinGeo(t.kind, add, hull); break; }
     case 'cap3': { const hull = [[1.85, 0.25], [1.25, 3.0], [0.9, 3.4], [0.55, h]];
-      add('paint', LATHE([...hull, [0, h]])); add('pica', LATHE([[0, 0], [1.85, 0], [1.85, 0.25]])); cabinGeo(t.kind, add, hull); break; }
+      add('paint', LATHE([...hull, [0, h]])); add('pica', LATHE([[0, 0], [1.85, 0], [1.85, 0.25]])); cabinGeo(t.kind, add, hull);
+      const hr = y => 1.85 - 0.6 * (y - 0.25) / 2.75, sl = Math.atan(0.6 / 2.75);   // side wall radius and lean
+      for (let k = 0; k < 4; k++) { const f = Math.PI / 4 + k * Math.PI / 2, rr = hr(1.5);   // SuperDraco pods: a faired pair, nozzles out at the bottom
+        const pod = [new RoundedBoxGeometry(0.62, 0.95, 0.16, 2, 0.06).translate(0, 0, 0.02)];
+        for (const dx of [-0.15, 0.15]) pod.push(new THREE.CylinderGeometry(0.075, 0.09, 0.05, 16, 1, true).rotateX(-0.6).translate(dx, -0.47, 0.06));
+        pod.forEach((g, j) => add(j ? 'nozzle' : 'paint', g.rotateX(-sl).translate(0, 1.5, rr).rotateY(f)));
+        for (const [dx, dy] of [[-0.1, 0], [0.1, 0], [0, 0.1], [0, -0.1]])   // Draco quad: four ports on the upper cone
+          add('nozzle', new THREE.CircleGeometry(0.035, 12).translate(dx, dy, 0).rotateX(-sl).translate(0, 2.75, hr(2.75) + 0.004).rotateY(f + Math.PI / 4));
+      }
+      add('carbon', new THREE.CylinderGeometry(0.905, 0.905, 0.04, 48, 1, true).translate(0, 3.4, 0));   // nose cap hinge line
+      break; }
     case 'cm': for (const c of CMX) add(c.k, c.g.clone()); break;   // the scans: hull, windows, cabin
     case 'hab': cyl('mli', r, r, h, 0); rbox('mli', 1.4, 2.4, 1.4, r + 0.5, 1.6, 0, 0.25); cabinGeo(t.kind, add, [[r, 0], [r, h]]); break;
     case 'cupola': add('mli', LATHE([[0, 0], [r, 0], [r * 0.6, h * 0.8], [r * 0.4, h], [0, h]], 7)); break;
@@ -1396,8 +1437,15 @@ function tplGeo(t) {
       break; }
     case 'sphere': { const g = new THREE.SphereGeometry(0.4, 24, 16); g.translate(0.42, 0, 0); add('titanium', g); break; }
     case 'strut': cyl('carbon', 0.06, 0.06, 2.0, -1.0, 0.08, 0, 12); break;
-    case 'leg': { const g = new THREE.CylinderGeometry(0.07, 0.09, h, 12); g.translate(0, -h / 2, 0); g.rotateZ(0.32); g.translate(0.1, 0.2, 0); add('carbon', g);
-      const f = new THREE.CylinderGeometry(0.35, 0.35, 0.1, 24); f.translate(0.1 + Math.sin(0.32) * h, 0.2 - Math.cos(0.32) * h, 0); add('alu', f); break; }
+    case 'leg': { const sn = Math.sin(0.32), cs = Math.cos(0.32), at = f => new THREE.Vector3(0.1 + f * h * sn, 0.2 - f * h * cs, 0);   // hinge at the top, foot h down, 0.32 rad out
+      const beam = new RoundedBoxGeometry(0.16, h, 0.34, 2, 0.05), bp = beam.attributes.position;   // carbon box beam, tapering toward the foot
+      for (let i = 0; i < bp.count; i++) { const k = 0.65 + 0.35 * (bp.getY(i) / h + 0.5); bp.setX(i, bp.getX(i) * k); bp.setZ(i, bp.getZ(i) * k); }
+      beam.computeVertexNormals(); add('carbon', beam.translate(0, -h / 2, 0).rotateZ(0.32).translate(0.1, 0.2, 0));
+      const rod = (m, a, b, rad) => { const d = b.clone().sub(a), L = d.length(); add(m, new THREE.CylinderGeometry(rad, rad, L, 12).applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), d.divideScalar(L))).translate((a.x + b.x) / 2, (a.y + b.y) / 2, (a.z + b.z) / 2)); };
+      const hull = new THREE.Vector3(0.04, 0.2 - 0.62 * h, 0), knee = at(0.68), mid = hull.clone().lerp(knee, 0.55);   // telescoping damper strut: cylinder, then the piston rod
+      rod('alu', hull, mid, 0.06); rod('steel', mid, knee, 0.038); add('alu', new THREE.SphereGeometry(0.07, 12, 8).translate(knee.x, knee.y, 0));
+      const ft = at(1);   // foot: a dished pad on a ball socket
+      add('alu', LATHE([[0, -0.08], [0.3, -0.08], [0.35, -0.04], [0.33, 0.02], [0.1, 0.06], [0.09, 0.12], [0, 0.12]], 32).translate(ft.x, ft.y + 0.03, 0)); break; }
     case 'solar': box('alu', 0.4, 0.1, 0.1, 0.2, 0, 0); box('cell', 4.0, 1.2, 0.04, 2.4, 0, 0); break;
     case 'batt': rbox('alu', 0.25, 0.5, 0.4, 0.125, 0, 0); break;
   }
