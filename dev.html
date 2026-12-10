@@ -446,10 +446,14 @@ const MAT = { struct: std(0x8a8d90, 0.6), tank: std(0x9a9a9a), engine: std(0x555
   shingle: std(0x2e2e32, 0.6, 0.6),     // oxidised René 41 shingles (Mercury-class pod)
   mli: std(0xe9e6dc, 0.85) };           // beta-cloth MLI blankets: habs, cupola
 MAT.cabin = std(0xe6dfcc, 0.95); MAT.cabin.side = THREE.BackSide;   // cabin lining (off-white beta cloth): drawn from inside only, invisible from outside
-const SCREEN = document.createElement('canvas'); SCREEN.width = 1024; SCREEN.height = 512;
-MAT.screen = new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(SCREEN) });   // cockpit display: the flight numbers
+const SCREEN = document.createElement('canvas'); SCREEN.width = 1024; SCREEN.height = 384;
+MAT.screen = new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(SCREEN) });   // cockpit display: four big numbers and the one suggestion
+MAT.screen.map.colorSpace = THREE.SRGBColorSpace;
+const STATION = document.createElement('canvas'); STATION.width = 1536; STATION.height = 864;   // ground displays: 3 bunker consoles, the hangar console (768 x 288 each), the bunker wall clock (1536 x 288)
+MAT.station = new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(STATION) }); MAT.station.map.colorSpace = THREE.SRGBColorSpace;
 // cozy flight-deck look: cream padded couches, a charcoal console with rows of lit push-button lamps, warm ceiling light panels
 MAT.seat = std(0xe8e1d0, 0.9); MAT.console = std(0x1b1c1f, 0.55);
+MAT.desk = std(0x7a5a3c, 0.5); MAT.carpet = std(0x6e5c4a, 0.98);   // control room: walnut-laminate worktops, warm brown carpet tiles
 MAT.rail = std(0xe8b923, 0.45); MAT.rail.metalness = 0.3;
 MAT.flood = new THREE.MeshBasicMaterial({ color: 0x666666 });   // floodlight lenses: lit at night (colour set each frame)   // safety-yellow powder-coated handrails (ANSI Z535.1)
 MAT.trim = std(0x4a4640, 0.7); MAT.trim.side = THREE.DoubleSide;   // padded window frames
@@ -467,12 +471,9 @@ MAT.nozzle.side = MAT.niobium.side = THREE.DoubleSide;   // open bells: the insi
   const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;
   MAT.decal = new THREE.MeshStandardMaterial({ map: t, alphaTest: 0.5, roughness: 0.5 }); }
 MAT.lightp = new THREE.MeshBasicMaterial({ color: new THREE.Color(1.5, 1.38, 1.18) });   // diffuser panels (~3500 K), brighter than the lit walls
-{ const cv = document.createElement('canvas'); cv.width = 512; cv.height = 128; const x = cv.getContext('2d'); let sd = 7;
-  const rnd = () => (sd = (Math.imul(sd, 1664525) + 1013904223) >>> 0) / 4294967296, LAMP = ['#ffb347', '#fff2d8', '#ff5a3c', '#7dff9a', '#ffd23f'];
-  x.fillStyle = '#000'; x.fillRect(0, 0, 512, 128);
-  for (let b = 0; b < 4; b++) for (let r = 0; r < 4; r++) for (let c = 0; c < 6; c++) { x.fillStyle = rnd() < 0.55 ? LAMP[(rnd() * LAMP.length) | 0] : '#1e1b18'; x.fillRect(b * 128 + 10 + c * 19, 12 + r * 28, 13, 16); }
-  const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4;
-  MAT.keys = new THREE.MeshStandardMaterial({ color: 0x15161a, roughness: 0.5, emissive: 0xffffff, emissiveIntensity: 0.55, emissiveMap: t }); }
+const KEYS = document.createElement('canvas'); KEYS.width = 512; KEYS.height = 128;   // the console's backlit keys: lit = on (same keys as the keyboard)
+MAT.keys = new THREE.MeshStandardMaterial({ color: 0x15161a, roughness: 0.5, emissive: 0xffffff, emissiveIntensity: 0.6, emissiveMap: new THREE.CanvasTexture(KEYS) });
+MAT.keys.emissiveMap.colorSpace = THREE.SRGBColorSpace;
 
 // =============================================================== starfield (one draw call)
 const stars = (() => {
@@ -609,8 +610,8 @@ function detail(m, tx, s, k, d) {
 }
 { const P = detTex('assets/detail_paint.jpg'), Cl = detTex('assets/detail_cloth.jpg'), Me = detTex('assets/detail_metal.jpg');
   // scale (1/m), strength, relief (m): painted steel (worn chips), rocket paint, beta cloth, carbon twill, brushed and oxidised metal, foam, ablator
-  detail(MAT.struct, P, 0.5, 0.3, 0.004); detail(MAT.inter, P, 0.5, 0.25, 0.003); detail(MAT.paint, P, 0.25, 0.22, 0.0015); detail(MAT.console, P, 1.5, 0.25, 0.001); detail(MAT.rail, P, 2, 0.15, 0.0005);
-  detail(MAT.cabin, Cl, 2, 0.8, 0.003); detail(MAT.seat, Cl, 3, 0.7, 0.004); detail(MAT.trim, Cl, 3, 0.5, 0.003); detail(MAT.mli, Cl, 2, 0.6, 0.004);
+  detail(MAT.struct, P, 0.5, 0.3, 0.004); detail(MAT.inter, P, 0.5, 0.25, 0.003); detail(MAT.paint, P, 0.25, 0.22, 0.0015); detail(MAT.console, P, 1.5, 0.25, 0.001); detail(MAT.desk, P, 1, 0.12, 0.0003); detail(MAT.rail, P, 2, 0.15, 0.0005);
+  detail(MAT.cabin, Cl, 2, 0.8, 0.003); detail(MAT.seat, Cl, 3, 0.7, 0.004); detail(MAT.carpet, Cl, 4, 0.9, 0.003); detail(MAT.trim, Cl, 3, 0.5, 0.003); detail(MAT.mli, Cl, 2, 0.6, 0.004);
   detail(MAT.carbon, detTex('assets/detail_carbon.jpg'), 8, 0.8, 0.0008);
   for (const k of ['steel', 'alu', 'titanium', 'niobium', 'shingle']) detail(MAT[k], Me, 1.5, 0.6, 0.0006);
   detail(MAT.nozzle, detTex('assets/detail_heat.jpg'), 1, 0.9, 0.001);
@@ -1288,7 +1289,11 @@ function buildComplex() {
   }
   C.vabLift = new Elevator(vHole[0], vHole[1], vHole[2], vHole[3], vLv, vHole[1]);
   box(MAT.struct, VX - 30, 0.3, -25, VX + 30, 7.9, 25);     // mobile launcher platform (49 x 41 x 7.6 m class): the hangar build stand
-  box(MAT.inter, VX + 35.6, 0.3, 35, VX + 36.4, 1.1, 37); C.hangarConsole = new THREE.Vector3(VX + 36, 1, 36);
+  // hangar console: a standing podium, its display sloped 38° up toward you (you stand on its +X side)
+  box(MAT.console, VX + 35.8, 0.3, 35.5, VX + 36.2, 0.95, 36.5, false, 0.04); box(null, VX + 35.6, 0.3, 35, VX + 36.4, 1.1, 37);
+  addGeo(MAT.console, new RoundedBoxGeometry(0.06, 0.55, 1.15, 2, 0.025).rotateZ(0.9).translate(VX + 36, 1.12, 36));
+  addGeo(MAT.station, stationQuad(3, 0.96, 0.36).rotateY(Math.PI / 2).rotateZ(0.9).translate(VX + 36 + 0.032 * Math.cos(0.9), 1.12 + 0.032 * Math.sin(0.9), 36));
+  C.hangarConsole = new THREE.Vector3(VX + 36, 1, 36);
   // ---------- launch control bunker (blockhouse), door on the east
   const BX = -420, BZ = -260, bx = 10, bz = 6, bh = 4; C.bunker = [BX, BZ]; C.teleports = [null, null, null, null, null, null, null];
   box(MAT.struct, BX - bx - 1, -1, BZ - bz - 1, BX + bx + 1, 0.2, BZ + bz + 1);
@@ -1297,8 +1302,29 @@ function buildComplex() {
   box(MAT.struct, BX + bx, -1, BZ - bz - 1, BX + bx + 1, bh, BZ - 0.6); box(MAT.struct, BX + bx, -1, BZ + 0.6, BX + bx + 1, bh, BZ + bz + 1);
   box(MAT.struct, BX + bx, 2.1, BZ - 0.6, BX + bx + 1, bh, BZ + 0.6);
   box(MAT.struct, BX - bx - 1, bh, BZ - bz - 1, BX + bx + 1, bh + 1.5, BZ + bz + 1);
-  C.consoles = [];
-  for (const dz of [-3.5, 0, 3.5]) { box(MAT.inter, BX - 6, 0.2, BZ + dz - 1.2, BX - 5.2, 1.0, BZ + dz + 1.2); C.consoles.push(new THREE.Vector3(BX - 5.6, 1, BZ + dz)); }
+  // control room: three operator desks facing the west wall (you sit on their east side), chairs, carpet, ceiling panels, a wall clock
+  C.consoles = []; const fl = 0.2;
+  addGeo(MAT.carpet, new THREE.PlaneGeometry(19.8, 11.8).rotateX(-Math.PI / 2).translate(BX - 0.1, fl + 0.003, BZ));
+  for (const [i, dz] of [-3.5, 0, 3.5].entries()) {
+    const z = BZ + dz;
+    box(MAT.desk, BX - 6.05, fl + 0.71, z - 1.05, BX - 5.1, fl + 0.75, z + 1.05, false, 0.015);   // worktop at 0.75 m
+    box(MAT.console, BX - 6.05, fl, z - 1.0, BX - 5.75, fl + 0.71, z + 1.0, false, 0.02);          // cabinet under the display (leg room in front)
+    for (const s of [-1, 1]) box(MAT.console, BX - 5.75, fl, z + s * 0.98 - 0.02, BX - 5.15, fl + 0.71, z + s * 0.98 + 0.02, false);   // side panels
+    box(null, BX - 6.05, fl, z - 1.05, BX - 5.1, fl + 0.75, z + 1.05);
+    addGeo(MAT.console, new RoundedBoxGeometry(0.1, 0.56, 1.5, 2, 0.03).rotateZ(0.22).translate(BX - 5.88, fl + 1.04, z));   // display housing, leaning back 13°
+    addGeo(MAT.station, stationQuad(i, 1.28, 0.48).rotateY(Math.PI / 2).rotateZ(0.22).translate(BX - 5.88 + 0.052 * Math.cos(0.22), fl + 1.04 + 0.052 * Math.sin(0.22), z));
+    box(MAT.console, BX - 5.5, fl + 0.75, z - 0.24, BX - 5.33, fl + 0.77, z + 0.24, false, 0.008);   // keyboard
+    const cx = BX - 4.75;   // chair: five-star base, gas column, padded seat and back (back toward the room)
+    addGeo(MAT.console, new THREE.CylinderGeometry(0.3, 0.32, 0.05, 5).translate(cx, fl + 0.03, z));
+    addGeo(MAT.steel, new THREE.CylinderGeometry(0.03, 0.03, 0.4, 12).translate(cx, fl + 0.25, z));
+    addGeo(MAT.seat, new RoundedBoxGeometry(0.48, 0.09, 0.46, 2, 0.035).translate(cx, fl + 0.48, z));
+    addGeo(MAT.seat, new RoundedBoxGeometry(0.08, 0.5, 0.44, 2, 0.035).rotateZ(-0.12).translate(cx + 0.24, fl + 0.82, z));
+    box(null, cx - 0.25, fl, z - 0.25, cx + 0.3, fl + 1.05, z + 0.25);
+    C.consoles.push(new THREE.Vector3(BX - 5.6, 1, z));
+  }
+  for (const x of [BX - 5, BX + 2]) for (const dz of [-3.5, 0, 3.5]) addGeo(MAT.lightp, new THREE.PlaneGeometry(1.2, 0.6).rotateX(Math.PI / 2).translate(x, bh - 0.01, BZ + dz));
+  box(MAT.console, BX - bx, 2.05, BZ - 1.32, BX - bx + 0.06, 2.65, BZ + 1.32, false, 0.02);   // wall clock
+  addGeo(MAT.station, stationQuad(4, 2.4, 0.45).rotateY(Math.PI / 2).translate(BX - bx + 0.062, 2.35, BZ));
   // ---------- Landing Zone 1 (LZ-1 class: a levelled concrete pad 2 km south-east of pad A, for boosters flying back)
   { const LX = 1500, LZ = 1500, hw = 40; let lo = Infinity, hi = -Infinity;
     for (let x = -hw; x <= hw; x += 10) for (let z = -hw; z <= hw; z += 10) { const y = terrainHLocal(LX + x, LZ + z) - ((LX + x) ** 2 + (LZ + z) ** 2) / (2 * RE); lo = Math.min(lo, y); hi = Math.max(hi, y); }
@@ -1599,10 +1625,14 @@ function cabinGeo(k, add, hull) {
   add('inter', new THREE.CircleGeometry(cabR(k, fl), 64).rotateX(-Math.PI / 2).translate(0, fl, 0));   // floor
   add('cabin', new THREE.CircleGeometry(cabR(k, ce), 48).rotateX(-Math.PI / 2).translate(0, ce, 0));   // ceiling (seen from below)
   const pad = (w, h, d) => new RoundedBoxGeometry(w, h, d, 2, Math.min(w, h, d) * 0.35);   // padded upholstery
-  // console: a rounded charcoal board, the display above rows of lit push-button lamps (frame: faces +Z; tilt < 0 turns the face up to the crew)
-  const desk = (w, h, tilt, ry, x, y, z) => { for (const [m, g] of [['console', new RoundedBoxGeometry(w + 0.12, h + 0.12, 0.08, 3, 0.035).translate(0, 0, -0.045)],
-    ['screen', new THREE.PlaneGeometry(w * 0.8, h * 0.55).translate(0, h * 0.2, 0)], ['keys', new THREE.PlaneGeometry(w, h * 0.32).translate(0, -h * 0.32, 0)]])
-    add(m, g.rotateX(tilt).rotateY(ry).translate(x, y, z)); };
+  // console: a rounded charcoal board, one 8:3 display (undistorted), four backlit keys + throttle gauge under it, a padded edge roll
+  // (frame: faces +Z; tilt < 0 turns the face up to the crew)
+  const desk = (w, h, tilt, ry, x, y, z) => {
+    const sh = Math.min(0.6 * h, 0.9 * w * 3 / 8), kh = 0.3 * h;
+    for (const [m, g] of [['console', new RoundedBoxGeometry(w + 0.12, h + 0.12, 0.08, 3, 0.035).translate(0, 0, -0.045)],
+      ['screen', new THREE.PlaneGeometry(sh * 8 / 3, sh).translate(0, 0.47 * h - sh / 2, 0)], ['keys', new THREE.PlaneGeometry(Math.min(w, 4 * kh), kh).translate(0, -0.32 * h, 0)],
+      ['seat', new THREE.CapsuleGeometry(0.035, w, 4, 12).rotateZ(Math.PI / 2).translate(0, -h / 2 - 0.05, 0.01)]])
+      add(m, g.rotateX(tilt).rotateY(ry).translate(x, y, z)); };
   if (k === 'pod1') {
     add('seat', pad(0.45, 0.12, 0.5).translate(0, 0.35, 0.15));   // contour couch
     desk(0.4, 0.3, -0.4, 0, 0, 0.58, -0.26);
@@ -3037,12 +3067,73 @@ function cabEye(out) {   // eye in ECI and the camera quaternion (head yaw / pit
   out.set(vessel.r[0] + _cg.x, vessel.r[1] + _cg.y, vessel.r[2] + _cg.z);
   return _cq.setFromAxisAngle(Y_AXIS, CAB.part.ry).premultiply(vessel.q);
 }
-function screenDraw() {   // the cockpit display: the flight HUD on the console (all cabins share one canvas)
-  const x = SCREEN.getContext('2d'); x.fillStyle = '#08160d'; x.fillRect(0, 0, 1024, 512); x.fillStyle = '#9ff0b0'; x.font = '26px monospace';   // green phosphor CRT
-  const L = (hud.textContent + '\n' + hud2.textContent).split('\n');
-  for (let i = 0; i < L.length && i < 32; i++) x.fillText(L[i], i < 16 ? 16 : 528, 36 + (i % 16) * 30);
-  x.fillStyle = 'rgba(0,0,0,0.25)'; for (let y = 0; y < 512; y += 4) x.fillRect(0, y, 1024, 2);   // scan lines
+const AMB = '#ffb24a', AMB_D = '#a8743a';   // amber phosphor (P3), bright and dim
+function stationQuad(cell, w, h) {   // a display plane facing +Z showing one cell of the STATION canvas (0-3 consoles 768 x 288, 4 the wall clock)
+  const g = new THREE.PlaneGeometry(w, h), uv = g.attributes.uv, u0 = cell === 4 ? 0 : (cell % 2) * 0.5, v1 = 1 - (cell === 4 ? 2 : cell >> 1) / 3;
+  for (let i = 0; i < uv.count; i++) uv.setXY(i, u0 + uv.getX(i) * (cell === 4 ? 1 : 0.5), v1 - (1 - uv.getY(i)) / 3);
+  return g;
+}
+function wxNow() {   // launch weather now: surface wind and direction, strongest wind below 20 km, GO / NO-GO
+  let wmax = 0, hmax = 0; for (let h = 0; h <= 20e3; h += 250) { const w = windAt(h, simT, _wx).length(); if (w > wmax) { wmax = w; hmax = h; } }
+  const s0 = windAt(10, simT, _wx), sfc = s0.length(), from = ((Math.atan2(-s0.x, -s0.y) / D2R) + 360) % 360;
+  return { sfc, from, wmax, hmax, go: sfc < 15 && wmax < 40 };
+}
+const _wx = new THREE.Vector3();
+function stationDraw() {   // the ground displays, once a second on foot: what each console does, its few live numbers, and F
+  const x = STATION.getContext('2d'), W = wxNow(), M = MIS.active, L = contracts();
+  const cell = (i, title, big, sub, col) => {
+    const ox = (i % 2) * 768, oy = (i >> 1) * 288;
+    x.fillStyle = '#140d06'; x.fillRect(ox, oy, 768, 288); x.textAlign = 'left'; x.textBaseline = 'alphabetic';
+    x.font = '600 30px system-ui, sans-serif'; x.fillStyle = AMB_D; x.fillText(title, ox + 32, oy + 52);
+    x.font = '700 64px system-ui, sans-serif'; x.fillStyle = col || AMB; x.fillText(big, ox + 32, oy + 140, 704);
+    x.font = '500 30px system-ui, sans-serif'; x.fillStyle = AMB; x.fillText(sub, ox + 32, oy + 196, 704);
+    x.fillStyle = '#2e1d0c'; x.fillRect(ox, oy + 222, 768, 66); x.font = '600 30px system-ui, sans-serif'; x.fillStyle = AMB; x.fillText(i === 2 ? 'F  launch control' : i === 0 ? 'F  open the board' : i === 1 ? 'F  fly the vehicle' : 'F  design and launch', ox + 32, oy + 266);
+  };
+  cell(0, 'MISSION BOARD', M ? 'Mission active' : `${L.length} offers today`, M ? M.c.title : 'Pick one, then fly it', null);
+  cell(1, 'LAUNCH CONTROL', vessel.craft.name, STATUS_NAME[vessel.status], null);
+  cell(2, 'LAUNCH WEATHER', W.go ? 'GO' : 'NO-GO', `surface ${W.sfc.toFixed(0)} m/s · aloft ${W.wmax.toFixed(0)} m/s at ${(W.hmax / 1000).toFixed(0)} km`, W.go ? '#7dff9a' : '#ff7a4a');
+  cell(3, 'HANGAR', vessel.craft.name, 'on your pad', null);
+  const d = new Date(Date.UTC(2026, 11, 1, 12) + simT * 1000), w = M ? contractWindow(M.c) : null;
+  x.fillStyle = '#140d06'; x.fillRect(0, 576, 1536, 288); x.textBaseline = 'middle';
+  x.font = '700 200px system-ui, sans-serif'; x.fillStyle = AMB; x.textAlign = 'left'; x.fillText(d.toISOString().slice(11, 19), 40, 724);
+  x.font = '600 56px system-ui, sans-serif'; x.fillStyle = AMB_D; x.fillText('UTC', 880, 724);
+  x.textAlign = 'right'; x.fillStyle = AMB; x.font = '600 64px system-ui, sans-serif';
+  x.fillText(w !== null && isFinite(w) ? (Math.abs(w - simT) < 120 ? 'WINDOW OPEN' : `window in ${fmtT(w - simT)}`) : `day ${Math.floor(simT / 86400) + 1}`, 1488, 720);
+  x.fillStyle = 'rgba(0,0,0,0.15)'; for (let y = 0; y < 864; y += 4) x.fillRect(0, y, 1536, 2);
+  MAT.station.map.needsUpdate = true;
+}   // amber phosphor (P3), bright and dim
+function screenDraw(alt, spd, vUp, o, dv, stg, guide, moon) {   // the cockpit display (all cabins share it): status, four big numbers, the one suggestion
+  const x = SCREEN.getContext('2d'), orb = o.ap > 10e3 && o.ap !== Infinity;
+  x.fillStyle = '#140d06'; x.fillRect(0, 0, 1024, 384); x.textBaseline = 'alphabetic';
+  x.font = '600 28px system-ui, sans-serif'; x.textAlign = 'left'; x.fillStyle = AMB; x.fillText(STATUS_NAME[vessel.status] + (moon ? ' · Moon' : ''), 24, 44);
+  x.textAlign = 'right'; x.fillStyle = AMB_D; x.fillText(`G ${vessel.gNow.toFixed(1)}`, 1000, 44); x.textAlign = 'center';
+  for (let i = 0; i < 4; i++) {
+    const cx = 128 + 256 * i;
+    x.fillStyle = '#22160a'; x.fillRect(cx - 118, 64, 236, 206);
+    x.font = '500 24px system-ui, sans-serif'; x.fillStyle = AMB_D; x.fillText(['ALTITUDE', 'SPEED m/s', 'ORBIT HIGH', 'Δv LEFT m/s'][i], cx, 102);
+    x.font = '700 56px system-ui, sans-serif'; x.fillStyle = AMB;
+    x.fillText(i === 0 ? fmtD(alt) : i === 1 ? spd.toFixed(0) : i === 2 ? (o.ap === Infinity ? 'escape' : orb ? fmtD(o.ap) : '—') : dv.toFixed(0), cx, 182, 224);
+    x.font = '500 26px system-ui, sans-serif'; x.fillStyle = AMB_D;
+    x.fillText(i === 0 ? `${vUp >= 0 ? '▲' : '▼'} ${Math.abs(vUp).toFixed(0)} m/s` : i === 2 ? (orb ? `low ${o.pe > 0 ? fmtD(o.pe) : 'in the ground'}` : '') : i === 3 ? `stage ${stg}` : '', cx, 240, 224);
+  }
+  x.fillStyle = '#2e1d0c'; x.fillRect(0, 292, 1024, 92); x.font = '600 34px system-ui, sans-serif'; x.fillStyle = AMB; x.fillText(guide, 512, 350, 990);
+  x.fillStyle = 'rgba(0,0,0,0.18)'; for (let y = 0; y < 384; y += 4) x.fillRect(0, y, 1024, 2);   // scan lines
   MAT.screen.map.needsUpdate = true;
+}
+let keysState = '';
+function keysDraw(stage, thr) {   // STAGE / SAS / RCS / AUTO lit when on, throttle bar; redrawn only on a change
+  const v = vessel, on = [stage, v.sasOn, v.rcsOn, !!v.assist], st = on.join() + Math.round(thr * 20);
+  if (st === keysState) return; keysState = st;
+  const x = KEYS.getContext('2d'); x.fillStyle = '#000'; x.fillRect(0, 0, 512, 128); x.textAlign = 'center';
+  for (let i = 0; i < 4; i++) {
+    const kx = 8 + 88 * i, lit = on[i];
+    x.fillStyle = lit ? (i ? '#7dff9a' : '#ffb347') : '#2a2622'; x.fillRect(kx, 16, 80, 96);
+    x.fillStyle = lit ? '#1a120a' : '#7a7068'; x.font = '700 22px system-ui, sans-serif'; x.fillText(['STAGE', 'SAS', 'RCS', 'AUTO'][i], kx + 40, 60);
+    x.font = '500 18px system-ui, sans-serif'; x.fillText(['Space', 'T', 'R', 'G'][i], kx + 40, 90);
+  }
+  x.fillStyle = '#7a7068'; x.font = '600 18px system-ui, sans-serif'; x.fillText('THROTTLE', 436, 44);
+  x.fillStyle = '#2a2622'; x.fillRect(372, 60, 128, 40); x.fillStyle = '#ffb347'; x.fillRect(372, 60, 128 * thr, 40);
+  MAT.keys.emissiveMap.needsUpdate = true;
 }
 // ---- EVA: out through the hab's airlock, or the capsule / pod hatch (the whole cabin is let down to vacuum), only in free
 // fall above the air. The body flies its own conic (exact Kepler) plus the jets; the mouse turns it (the unit's attitude
@@ -3829,9 +3920,7 @@ function boardToggle() {
   document.exitPointerLock(); boardDraw(); boardEl.style.display = 'flex';
 }
 function boardDraw() {
-  const L = contracts(), rec = records(), box = boardEl.firstChild, wv = new THREE.Vector3();
-  let wmax = 0, hmax = 0; for (let h = 0; h <= 20e3; h += 250) { const w = windAt(h, simT, wv).length(); if (w > wmax) { wmax = w; hmax = h; } }
-  const s0 = windAt(10, simT, wv), sfc = s0.length(), from = ((Math.atan2(-s0.x, -s0.y) / D2R) + 360) % 360, go = sfc < 15 && wmax < 40;
+  const L = contracts(), rec = records(), box = boardEl.firstChild, { sfc, from, wmax, hmax, go } = wxNow();
   box.textContent = '';
   const add = (tag, text, cls) => { const e = document.createElement(tag); e.textContent = text; if (cls) e.className = cls; box.append(e); return e; };
   add('h1', `Mission board — day ${Math.floor(simT / 86400) + 1}`);
@@ -5078,7 +5167,7 @@ function skyL(p, d, out) {   // CPU twin of the sky shader (single scattering, 1
 
 // =============================================================== HUD (10 Hz)
 function sunElev() { _a.copy(SITE_O).applyQuaternion(earthQ).normalize(); return Math.asin(clamp(SUN.dot(_a), -1, 1)); }
-let hudT = 0, hudN = 0, hudFull = localStorage.getItem('fmttm.hud.v1') === 'full';
+let hudT = 0, stT = 0, hudN = 0, hudFull = localStorage.getItem('fmttm.hud.v1') === 'full';
 hud.classList.toggle('full', hudFull); hud2.classList.toggle('full', hudFull);
 const fmtD = m => Math.abs(m) >= 1e5 ? (m / 1000).toFixed(1) + ' km' : m.toFixed(0) + ' m';
 const fmtT = s => !isFinite(s) ? '—' : s > 3600 ? `${(s / 3600) | 0}h ${((s % 3600) / 60) | 0}m` : `${(s / 60) | 0}m ${(s % 60 | 0).toString().padStart(2, '0')}s`;
@@ -5122,19 +5211,20 @@ function updateHud(warp) {
   const dv = dvSim(vessel.parts, vessel.chunks, vessel.pool, vessel.stageIdx, vessel.craft.nStages, p / P0, mono), dvTot = dv.reduce((a, b) => a + b.dv, 0);
   const next = [...new Set(stageActions(vessel.stageIdx).map(q => (q.tp.eng ? 'ignite ' : q.tp.act === 'decouple' ? 'drop ' : q.tp.act === 'jettison' ? 'fairing ' : 'arm ') + q.tp.name.split(' (')[0].split(',')[0]))];
   const chutes = vessel.chutes.map(c => c.state || 'stowed').join(' / ');
-  const F = vessel.thrust, twr = F / weight;
+  const F = vessel.thrust, twr = F / weight, spd = altE < ATM_TOP && !moon ? gs : vo;
   const A = vessel.assist; milestones(altE, o, moon);
+  if (CAB.on && !EVA.on) { screenDraw(alt, spd, vUp, o, dvTot, `${vessel.stageIdx + 1}/${vessel.craft.nStages}`, guideLine(o, vUp, moon), moon); keysDraw(next.length > 0, vessel.throttle); }
   if (!hudFull) {   // the few numbers that matter, and the one thing worth doing next
     hud.textContent =
 `${STATUS_NAME[vessel.status]}${vessel.status === 'destroyed' ? ' — ' + vessel.msgDestroy : ''}
 altitude   ${fmtD(alt)}${moon ? ' above the Moon' : ''}${radar}
-speed      ${(altE < ATM_TOP && !moon ? gs : vo).toFixed(0)} m/s   ${vUp >= 0 ? '▲' : '▼'} ${Math.abs(vUp).toFixed(0)} m/s
+speed      ${spd.toFixed(0)} m/s   ${vUp >= 0 ? '▲' : '▼'} ${Math.abs(vUp).toFixed(0)} m/s
 orbit      ${o.ap === Infinity ? 'escaping' : o.ap > 10e3 ? `high ${fmtD(o.ap)} · low ${o.pe > 0 ? fmtD(o.pe) : 'in the ground'}` : '—'}
 Δv left    ${dvTot.toFixed(0)} m/s · stage ${vessel.stageIdx + 1}/${vessel.craft.nStages}
 G ${vessel.gNow.toFixed(1)} · warp ${warp}×${warp !== WARPS[warpIdx] ? ` (${warpNote})` : ''}${moonLine()}${heatLine()}${nodeLine()}${impactLine()}${missionLine()}`;
     hud2.textContent = `${guideLine(o, vUp, moon)}\nthrottle ${(vessel.throttle * 100).toFixed(0)} % · SAS ${vessel.sasOn ? vessel.sas : 'off'}${A ? ' · ASSIST' : ''}${NET.peer ? mp : ''}\n\` all numbers · H controls`;
     if (EVA.on) hud2.textContent += evaLine();
-    else if (CAB.on) { hud2.textContent += `\n${CAB.win >= 0 ? `window ${CAB.win + 1}` : CAB.seated ? 'strapped in' : 'floating free'} · Tab ${CAB.win >= 0 ? 'next' : 'windows'} · B seat`; screenDraw(); }
+    else if (CAB.on) { hud2.textContent += `\n${CAB.win >= 0 ? `window ${CAB.win + 1}` : CAB.seated ? 'strapped in' : 'floating free'} · Tab ${CAB.win >= 0 ? 'next' : 'windows'} · B seat`; }
     if (renderer.xr.isPresenting) xrHud(hud.textContent + '\n' + hud2.textContent + '\n' + (msgT ? msgEl.textContent : ''));
     return;
   }
@@ -5160,7 +5250,7 @@ SAS ${vessel.sasOn ? vessel.sas.toUpperCase() : 'off'}${vessel.control ? '' : ' 
 next stage ${vessel.stageIdx + 1}/${vessel.craft.nStages}: ${next.join(', ') || '—'}${mp}`;
   if (creFlight() || vessel.creative) hud2.textContent += `\nCREATIVE ${['fuel', 'tough', 'zeroG'].filter(k => CRE[k]).map(k => CRE_NAME[k]).join(' · ') || 'used'} — not scored`;
   if (EVA.on) hud2.textContent += evaLine();
-  else if (CAB.on) { hud2.textContent += `\nCABIN ${CAB.seated ? 'strapped in' : 'moving (no controls)'} · B seat · Tab outside${CAB.seated ? '' : ' · F: EVA (in orbit)'}`; screenDraw(); }
+  else if (CAB.on) { hud2.textContent += `\nCABIN ${CAB.seated ? 'strapped in' : 'moving (no controls)'} · B seat · Tab outside${CAB.seated ? '' : ' · F: EVA (in orbit)'}`; }
   if (renderer.xr.isPresenting) xrHud(hud.textContent + '\n' + hud2.textContent + '\n' + (msgT ? msgEl.textContent : ''));
 }
 
@@ -5216,6 +5306,7 @@ renderer.setAnimationLoop(t => {
   place(); cozyTick(fdt, mode === 'flight' && CAB.on && !WATCH.on && !MAP.on && !EVA.on && vessel.parts.includes(CAB.part)); vigTick(fdt, VRC.vig && mode === 'flight' && renderer.xr.isPresenting); if (mode === 'build') { rig.updateMatrixWorld(true); complexRoot.updateMatrixWorld(true); edPointer(); }   // the site moves ~8 m a frame in ECI: pick with this frame's matrices
   smokeTick(fdt * warp); cloudTick(fdt * warp); netTick(fdt); remoteVessel(fdt); remoteAvatar(); touchUpdate();
   if (t > hudT) { hudT = t + 100; updateHud(warp); }
+  if (mode === 'foot' && t > stT) { stT = t + 1000; stationDraw(); }
   if (msgT && t > msgT) { msgEl.style.display = 'none'; msgT = 0; }
   renderer.render(scene, camera);
 });
