@@ -111,7 +111,7 @@ Fixed in pass 2:
 - Staging confusion → auto staging by stack depth (engines deepest first, decoupler fires with the next ignition, separators / fairings after, chutes last); drag chips for manual; HUD lists what the next stage does; Δv / TWR / burn time per burn from a staged burn-out simulation.
 
 Planned (each later pass must add its part):
-- Pass 4 done. Art pass (approved): 1 Earth + atmosphere (done), 2 launch complex + part materials (done), 3 engine plumes / re-entry plasma / smoke (done), 4 clouds (done). Moon pass: M1 ephemerides, n-body flight, map, landing (done); M2 craters, shadows, 1/6 g walking, Moon landing assist (done); M3 lunar contracts, free return, 11 km/s re-entry (done). Art step 5: scanned Apollo CM + cozy cabins (done). Cozy step: windows, simple HUD (done). Art step 6: detail textures + tower lights (done). Fun step: sound, shake, milestones (done). Cozy flight deck + eye adaptation (done). Interior redo + smooth geometry (done).
+- Pass 4 done. Art pass (approved): 1 Earth + atmosphere (done), 2 launch complex + part materials (done), 3 engine plumes / re-entry plasma / smoke (done), 4 clouds (done). Moon pass: M1 ephemerides, n-body flight, map, landing (done); M2 craters, shadows, 1/6 g walking, Moon landing assist (done); M3 lunar contracts, free return, 11 km/s re-entry (done). Art step 5: scanned Apollo CM + cozy cabins (done). Cozy step: windows, simple HUD (done). Art step 6: detail textures + tower lights (done). Fun step: sound, shake, milestones (done). Cozy flight deck + eye adaptation (done). Interior redo + smooth geometry (done). Shadows + relief textures (done).
 
 ## Pass log
 ### Pass 1 (done; in-game check needed)
@@ -317,3 +317,10 @@ Planned (each later pass must add its part):
 - Parts: Rao-like bell nozzles (open, both sides drawn), tangent-ogive nosecones, extruded fins with rounded edges, tube legs and struts, rounded RCS blocks with bell nozzles, lattice grid fins, rounded batteries / separators / hab airlock; 48-segment cylinders and lathes.
 - Gantry: X-braced steel lattice on every face and storey; guard rails are open steel (top rail 1.07 m, mid rail, toe board, posts every 2 m) and still a solid 1.1 m box to walking.
 - Tested headless: capsule / pod seat and window views, cabin walk and float, EVA, creative, file, mobile, staging (fx), entry (t11), mission (905 points), no page errors.
+
+### Shadows + relief textures (done; in-game check needed)
+- Sun shadows: one PCF shadow map (2048, phones 1024) on a box round the eye: 6 m in a cabin (sun patches through the windows), 45 m on foot, 90 m in flight; texel-snapped, 350 m up the sun's ray; redrawn only while the sun is up and the map is off (`shadowFit`, `shade()` flags every standard mesh; window glass casts none).
+- Cabin materials take 15 % of the sky light (indoors: the sky only through the windows), so the lamps and the window light shape the room.
+- Relief: every detail texture is also a height (luminance) for derivative bump mapping in metres (`DET_BUMP`, Mikkelsen 2010): paint chips, cloth weave, concrete, brushed metal. New ambientCG CC0 detail textures (`tools/make_detail_tex.py`): Metal009 brushed (steel, aluminium, titanium, niobium, shingles), Metal011 oxidised (engine bells), Cork002 (foam insulation grain), Cork004 (PICA ablator). Solar arrays: procedural 156 mm cells with busbars and fingers.
+- Less blocky: chamfered launch-mount table, legs and gantry columns; EVA suit of capsules with a bubble helmet and dark visor, rounded MMU.
+- Tested headless: shadows on the pad and in the trench, chamfers, bells from below; regressions (errors, cabins, EVA, mobile, creative, staging 3 mm, file, entry, mission 904) pass.
