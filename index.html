@@ -435,6 +435,9 @@ const SCREEN = document.createElement('canvas'); SCREEN.width = 1024; SCREEN.hei
 MAT.screen = new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(SCREEN) });   // cockpit display: the flight numbers
 // cozy flight-deck look: cream padded couches, a charcoal console with rows of lit push-button lamps, warm ceiling light panels
 MAT.seat = std(0xe8e1d0, 0.9); MAT.console = std(0x1b1c1f, 0.55);
+MAT.trim = std(0x4a4640, 0.7); MAT.trim.side = THREE.DoubleSide;   // padded window frames
+MAT.glass = std(0x0a0d11, 0.05);   // window panes from outside (front side only: from inside you look straight out)
+MAT.nozzle.side = MAT.niobium.side = THREE.DoubleSide;   // open bells: the inside shows from below
 MAT.lightp = new THREE.MeshBasicMaterial({ color: new THREE.Color(1.5, 1.38, 1.18) });   // diffuser panels (~3500 K), brighter than the lit walls
 { const cv = document.createElement('canvas'); cv.width = 512; cv.height = 128; const x = cv.getContext('2d'); let sd = 7;
   const rnd = () => (sd = (Math.imul(sd, 1664525) + 1013904223) >>> 0) / 4294967296, LAMP = ['#ffb347', '#fff2d8', '#ff5a3c', '#7dff9a', '#ffd23f'];
@@ -1036,7 +1039,20 @@ function ramp(mat, x0, z0, x1, z1, axis, c0, c1, h0, h1, thick, visThick) {
   else { const g = new THREE.BoxGeometry(x1 - x0, t, L); g.translate(0, -t / 2, 0); g.rotateX(-ang); g.translate((x0 + x1) / 2, (h0 + h1) / 2, (z0 + z1) / 2); addGeo(mat, g); }
 }
 function rampY(r, x, z) { const c = r.axis === 'x' ? x : z; return r.h0 + (r.h1 - r.h0) * clamp((c - r.c0) / (r.c1 - r.c0), 0, 1); }
-function rail(x0, z0, x1, z1, y) { const t = 0.03; box(MAT.struct, Math.min(x0, x1) - t, y, Math.min(z0, z1) - t, Math.max(x0, x1) + t, y + 1.1, Math.max(z0, z1) + t); }
+// guard rail (OSHA 1910.29: top rail 1.07 m, mid rail, toe board): open steel to the eye, a solid 1.1 m box to walking
+function rail(x0, z0, x1, z1, y) {
+  const t = 0.03, ax = Math.min(x0, x1), az = Math.min(z0, z1), bx = Math.max(x0, x1), bz = Math.max(z0, z1);
+  box(null, ax - t, y, az - t, bx + t, y + 1.1, bz + t);
+  for (const [y0, y1, th] of [[1.04, 1.1, 0.05], [0.52, 0.56, 0.04], [0, 0.1, 0.012]]) box(MAT.struct, ax - th / 2, y + y0, az - th / 2, bx + th / 2, y + y1, bz + th / 2, false);
+  const n = Math.max(1, Math.round(Math.max(bx - ax, bz - az) / 2));
+  for (let i = 0; i <= n; i++) { const x = ax + (bx - ax) * i / n, z = az + (bz - az) * i / n; box(MAT.struct, x - 0.025, y, z - 0.025, x + 0.025, y + 1.04, z + 0.025, false); }
+}
+// a straight steel member between two points (square section th)
+const _bA = new THREE.Vector3(), _bU = new THREE.Vector3(0, 1, 0), _bQ = new THREE.Quaternion();
+function member(mat, x0, y0, z0, x1, y1, z1, th) {
+  _bA.set(x1 - x0, y1 - y0, z1 - z0); const L = _bA.length();
+  addGeo(mat, new THREE.BoxGeometry(th, L, th).applyQuaternion(_bQ.setFromUnitVectors(_bU, _bA.divideScalar(L))).translate((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2));
+}
 // floor slab with rectangular holes
 function slab(mat, x0, x1, z0, z1, yTop, th, holes = []) {
   const xs = new Set([x0, x1]), zs = new Set([z0, z1]);
@@ -1123,6 +1139,10 @@ function padAt(idx, oz) {
   const top = lv[lv.length - 1] + 6;
   for (const [x, z] of [[GX0, GZ0], [GX1 - 0.8, GZ0], [GX0, GZ1 - 0.8], [GX1 - 0.8, GZ1 - 0.8]]) box(MAT.struct, x, deck, z, x + 0.8, top, z + 0.8);
   box(MAT.struct, GX0, top, GZ0, GX1, top + 0.4, GZ1);  // roof
+  for (let k = 0; k < lv.length; k++) {   // X-braced faces: a steel lattice tower, one X per storey and face (column centre lines)
+    const ya = lv[k], yb = k + 1 < lv.length ? lv[k + 1] : top, a = GX0 + 0.4, c = GX1 - 0.4, d = GZ0 + 0.4, e = GZ1 - 0.4;
+    for (const [p, q, r, u] of [[a, d, c, d], [a, e, c, e], [a, d, a, e], [c, d, c, e]]) { member(MAT.struct, p, ya, q, r, yb, u, 0.25); member(MAT.struct, r, ya, u, p, yb, q, 0.25); }
+  }
   for (const y of [top + 0.6, lv[7]]) for (const [x, z] of [[GX0, GZ0], [GX1, GZ0], [GX0, GZ1], [GX1, GZ1]]) C.beacons.push(x, y, z);
   for (let k = 1; k < lv.length; k++) {
     const L = lv[k];
@@ -1303,98 +1323,162 @@ function craftCost(parts, fuel) {   // hardware, plus the propellant loaded (fue
 const fmtM = c => `$${(c / 1e6).toFixed(c < 1e7 ? 2 : 1)}M`;
 
 // ---- grey-box geometry per template, in the template's own frame; returns { material: [geometry] }
-const LATHE = (pts, seg = 32, p0 = 0, pl = 2 * Math.PI) => new THREE.LatheGeometry(pts.map(([a, b]) => new THREE.Vector2(a, b)), seg, p0, pl);
+const LATHE = (pts, seg = 48, p0 = 0, pl = 2 * Math.PI) => new THREE.LatheGeometry(pts.map(([a, b]) => new THREE.Vector2(a, b)), seg, p0, pl);
 function tplGeo(t) {
   const out = {}, add = (m, g) => (out[m] ??= []).push(g), r = t.d / 2, h = t.h;
-  const cyl = (m, ra, rb, hh, y, x = 0, z = 0, seg = 32, open = false) => { const g = new THREE.CylinderGeometry(ra, rb, hh, seg, 1, open); g.translate(x, y + hh / 2, z); add(m, g); };
+  const cyl = (m, ra, rb, hh, y, x = 0, z = 0, seg = 48, open = false) => { const g = new THREE.CylinderGeometry(ra, rb, hh, seg, 1, open); g.translate(x, y + hh / 2, z); add(m, g); };
   const box = (m, sx, sy, sz, x, y, z) => { const g = new THREE.BoxGeometry(sx, sy, sz); g.translate(x, y, z); add(m, g); };
+  const rbox = (m, sx, sy, sz, x, y, z, rad = Math.min(sx, sy, sz) * 0.2) => add(m, new RoundedBoxGeometry(sx, sy, sz, 2, rad).translate(x, y, z));
+  // bell nozzle: throat rt at the top (y0 + hh), exit re at y0; contour r = rt + (re - rt)(1 - f)^0.55 (steep after the throat, ~7° at the exit, Rao-like)
+  const bell = (m, rt, re, hh, y0, x = 0, z = 0, seg = 24) => { const p = []; for (let i = 0; i <= 10; i++) p.push([rt + (re - rt) * Math.pow(1 - i / 10, 0.55), y0 + hh * i / 10]); add(m, LATHE(p, seg).translate(x, 0, z)); };
   switch (t.kind) {
     case 'cyl': cyl(t.ptype === 'hydrolox' ? 'foam' : t.act === 'decouple' || t.control ? 'carbon' : t.mono ? 'titanium' : 'paint', r, r, h, 0); break;
-    case 'eng1': cyl('steel', r * 0.75, r * 0.75, 0.5, h - 0.5); cyl('nozzle', 0.22, t.bell, h - 0.5, 0, 0, 0, 16, true); break;
-    case 'eng2': cyl('steel', r, r, 0.7, h - 0.7); for (const x of [-0.72, 0.72]) cyl('nozzle', 0.3, t.bell, h - 0.7, 0, x, 0, 16, true); break;
+    case 'eng1': cyl('steel', r * 0.75, r * 0.75, 0.5, h - 0.5); bell('nozzle', 0.22, t.bell, h - 0.5, 0); break;
+    case 'eng2': cyl('steel', r, r, 0.7, h - 0.7); for (const x of [-0.72, 0.72]) bell('nozzle', 0.3, t.bell, h - 0.7, 0, x, 0); break;
     case 'eng9': cyl('steel', r, r, 0.6, h - 0.6);
-      for (let i = -1; i < 8; i++) { const a = i * Math.PI / 4, rr = i < 0 ? 0 : 1.3; cyl('nozzle', 0.22, t.bell, h - 0.6, 0, Math.cos(a) * rr, Math.sin(a) * rr, 12, true); } break;
-    case 'vac': cyl('steel', 0.35, 0.35, 0.5, h - 0.5, 0, 0, 12); cyl('niobium', 0.3 * t.bell / 1.6 + 0.1, t.bell, h - 0.5, 0, 0, 0, 24, true); break;
-    case 'srb': cyl('paint', r, r, h - 2.2, 0.7); add('paint', LATHE([[0, h], [r * 0.3, h - 0.3], [r * 0.8, h - 1.0], [r, h - 1.5], [0, h - 1.5]])); cyl('carbon', 0.25, t.bell, 0.7, 0, 0, 0, 16, true); break;
-    case 'nose': add('paint', LATHE([[r, 0], [r * 0.93, h * 0.3], [r * 0.72, h * 0.6], [r * 0.38, h * 0.85], [0.03, h], [0, h], [0, 0]])); break;
-    case 'pod1': add('shingle', LATHE([[r, 0], [r * 0.95, 0.1], [r * 0.5, h * 0.75], [r * 0.3, h * 0.78], [r * 0.3, h], [0, h]])); add('pica', new THREE.CircleGeometry(r, 32).rotateX(Math.PI / 2)); cabinGeo(t.kind, add); break;
-    case 'cap3': add('paint', LATHE([[1.85, 0.25], [1.25, 3.0], [0.9, 3.4], [0.55, h], [0, h]])); add('pica', LATHE([[0, 0], [1.85, 0], [1.85, 0.25]])); cabinGeo(t.kind, add); break;
+      for (let i = -1; i < 8; i++) { const a = i * Math.PI / 4, rr = i < 0 ? 0 : 1.3; bell('nozzle', 0.22, t.bell, h - 0.6, 0, Math.cos(a) * rr, Math.sin(a) * rr, 16); } break;
+    case 'vac': cyl('steel', 0.35, 0.35, 0.5, h - 0.5, 0, 0, 16); bell('niobium', 0.3 * t.bell / 1.6 + 0.1, t.bell, h - 0.5, 0, 0, 0, 32); break;
+    case 'srb': cyl('paint', r, r, h - 2.2, 0.7); add('paint', LATHE([[0, h], [r * 0.3, h - 0.3], [r * 0.8, h - 1.0], [r, h - 1.5], [0, h - 1.5]])); bell('carbon', 0.25, t.bell, 0.7, 0); break;
+    case 'nose': { const L = h, rho = (r * r + L * L) / (2 * r), p = [];   // tangent ogive
+      for (let i = 0; i < 16; i++) { const y = L * i / 16; p.push([Math.sqrt(rho * rho - y * y) - rho + r, y]); }
+      add('paint', LATHE([...p, [0, h], [0, 0]])); break; }
+    case 'pod1': { const hull = [[r, 0], [r * 0.95, 0.1], [r * 0.5, h * 0.75], [r * 0.3, h * 0.78], [r * 0.3, h]];
+      add('shingle', LATHE([...hull, [0, h]])); add('pica', new THREE.CircleGeometry(r, 48).rotateX(Math.PI / 2)); cabinGeo(t.kind, add, hull); break; }
+    case 'cap3': { const hull = [[1.85, 0.25], [1.25, 3.0], [0.9, 3.4], [0.55, h]];
+      add('paint', LATHE([...hull, [0, h]])); add('pica', LATHE([[0, 0], [1.85, 0], [1.85, 0.25]])); cabinGeo(t.kind, add, hull); break; }
     case 'cm': for (const c of CMX) add(c.k, c.g.clone()); break;   // the scans: hull, windows, cabin
-    case 'hab': cyl('mli', r, r, h, 0); box('mli', 1.4, 2.4, 1.4, r + 0.5, 1.6, 0); cabinGeo(t.kind, add); break;
+    case 'hab': cyl('mli', r, r, h, 0); rbox('mli', 1.4, 2.4, 1.4, r + 0.5, 1.6, 0, 0.25); cabinGeo(t.kind, add, [[r, 0], [r, h]]); break;
     case 'cupola': add('mli', LATHE([[0, 0], [r, 0], [r * 0.6, h * 0.8], [r * 0.4, h], [0, h]], 7)); break;
-    case 'dock': cyl('alu', r * 0.7, r, h * 0.6, 0); cyl('alu', r * 0.7, r * 0.7, h * 0.4, h * 0.6, 0, 0, 24, true); break;
+    case 'dock': cyl('alu', r * 0.7, r, h * 0.6, 0); cyl('alu', r * 0.7, r * 0.7, h * 0.4, h * 0.6, 0, 0, 48, true); break;
     case 'shield': add('pica', LATHE([[0, 0.05], [r * 0.6, 0.02], [r, 0], [r, h * 0.5], [r * 0.95, h], [0, h]])); break;
-    case 'sep': box('alu', 0.35, 0.6, 0.35, 0.175, 0, 0); break;
-    case 'fin': { const g = new THREE.BoxGeometry(t.span, t.root, 0.06), p = g.attributes.position;
-      for (let i = 0; i < p.count; i++) if (p.getX(i) > 0) p.setY(i, -t.root / 2 + (p.getY(i) + t.root / 2) * 0.25);   // swept delta planform
-      g.translate(t.span / 2, 0, 0); add('paint', g); break; }
-    case 'grid': box('titanium', 0.15, 0.3, 0.3, 0.075, 0, 0); box('titanium', 1.2, 1.6, 0.08, 0.75, 0, 0); box('titanium', 1.2, 0.06, 0.1, 0.75, 0, 0); box('titanium', 0.06, 1.6, 0.1, 0.75, 0, 0); break;
-    case 'rcs': box('paint', 0.2, 0.3, 0.3, 0.1, 0, 0); for (const [y, z] of [[0.2, 0], [-0.2, 0], [0, 0.2], [0, -0.2]]) box('nozzle', 0.08, 0.08, 0.08, 0.2, y, z); break;
-    case 'sphere': { const g = new THREE.SphereGeometry(0.4, 16, 12); g.translate(0.42, 0, 0); add('titanium', g); break; }
-    case 'strut': box('carbon', 0.12, 2.0, 0.12, 0.08, 0, 0); break;
-    case 'leg': { const g = new THREE.BoxGeometry(0.18, h, 0.18); g.translate(0, -h / 2, 0); g.rotateZ(0.32); g.translate(0.1, 0.2, 0); add('carbon', g);
-      const f = new THREE.CylinderGeometry(0.35, 0.35, 0.1, 12); f.translate(0.1 + Math.sin(0.32) * h, 0.2 - Math.cos(0.32) * h, 0); add('alu', f); break; }
+    case 'sep': rbox('alu', 0.35, 0.6, 0.35, 0.175, 0, 0); break;
+    case 'fin': { const R = t.root, V = (x, y) => new THREE.Vector2(x, y);   // swept delta planform, rounded edges
+      add('paint', new THREE.ExtrudeGeometry(new THREE.Shape([V(0, -R / 2), V(t.span, -R / 2), V(t.span, -R / 4), V(0, R / 2)]),
+        { depth: 0.03, bevelThickness: 0.015, bevelSize: 0.012, bevelSegments: 2, curveSegments: 1 }).translate(0, 0, -0.015)); break; }
+    case 'grid': rbox('titanium', 0.15, 0.3, 0.3, 0.075, 0, 0);   // lattice in a frame (Falcon 9 class)
+      for (const y of [-0.8, 0.8]) box('titanium', 1.26, 0.06, 0.1, 0.75, y, 0); for (const x of [0.15, 1.35]) box('titanium', 0.06, 1.6, 0.1, x, 0, 0);
+      for (let i = 1; i < 6; i++) box('titanium', 0.015, 1.6, 0.1, 0.15 + i * 0.2, 0, 0); for (let j = 1; j < 8; j++) box('titanium', 1.2, 0.015, 0.1, 0.75, -0.8 + j * 0.2, 0); break;
+    case 'rcs': { rbox('paint', 0.2, 0.3, 0.3, 0.1, 0, 0); const q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0);
+      for (const d of [[0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]])
+        add('nozzle', new THREE.CylinderGeometry(0.035, 0.015, 0.07, 12, 1, true).translate(0, 0.185, 0).applyQuaternion(q.setFromUnitVectors(up, new THREE.Vector3(...d))).translate(0.14, 0, 0));
+      break; }
+    case 'sphere': { const g = new THREE.SphereGeometry(0.4, 24, 16); g.translate(0.42, 0, 0); add('titanium', g); break; }
+    case 'strut': cyl('carbon', 0.06, 0.06, 2.0, -1.0, 0.08, 0, 12); break;
+    case 'leg': { const g = new THREE.CylinderGeometry(0.07, 0.09, h, 12); g.translate(0, -h / 2, 0); g.rotateZ(0.32); g.translate(0.1, 0.2, 0); add('carbon', g);
+      const f = new THREE.CylinderGeometry(0.35, 0.35, 0.1, 24); f.translate(0.1 + Math.sin(0.32) * h, 0.2 - Math.cos(0.32) * h, 0); add('alu', f); break; }
     case 'solar': box('alu', 0.4, 0.1, 0.1, 0.2, 0, 0); box('cell', 4.0, 1.2, 0.04, 2.4, 0, 0); break;
-    case 'batt': box('alu', 0.25, 0.5, 0.4, 0.125, 0, 0); break;
+    case 'batt': rbox('alu', 0.25, 0.5, 0.4, 0.125, 0, 0); break;
   }
   return out;
 }
-// ---- cabins (pod, capsule, hab): lining inside the hull with window gaps, floor, seats, the cockpit display.
-// CABIN: free volume (radius by height, part frame, y from the part's base), floor / ceiling, seats [x, eye y, z, facing yaw],
-// windows [glass centre, outward normal] (Tab: the eye WIN_IN behind each pane in turn).
+// ---- cabins (pod, capsule, hab): padded lining inside the hull, framed windows, floor, seats, the console with the cockpit display.
+// CABIN: free volume (lining radius by height, part frame, y from the part's base), floor / ceiling, seats [x, eye y, z, facing yaw],
+// wins [centre angle φ (x = r sin φ, z = r cos φ), centre y, half width, half height, corner radius] (m, along the lining), door [φ, half angle, y0, y1].
+// win (derived for these, from the scan for the CM): [glass centre, outward normal]; Tab puts the eye WIN_IN behind each pane in turn.
 const CABIN = {
   pod1: { prof: [[0.15, 0.5], [0.9, 0.41], [1.3, 0.32], [1.65, 0.27]], walk: false, seats: [[0, 0.8, 0.12, 0]], lamp: [0, 1.45, 0], plush: [0.15, 1.45, -0.15, 0.12],
-    win: [[0, 1.1, -0.36, 0, 0, -1]], bands: [[[0.15, 0.9], []], [[0.9, 1.3], [[Math.PI, 0.9]]], [[1.3, 1.65], []]] },
+    wins: [[Math.PI, 1.0, 0.16, 0.15, 0.07]] },
+  // capsule: a wide panoramic windscreen over the console ahead of the couches, round ports at the sides (hatch +X) and behind
   cap3: { prof: [[0.4, 1.6], [2.0, 1.33], [2.5, 1.22], [3.0, 1.07], [3.35, 0.75], [3.95, 0.42]], walk: true, seats: [[-0.62, 1.3, 0.45, 0], [0, 1.3, 0.45, 0], [0.62, 1.3, 0.45, 0]],
-    in: [1.0, 2.0, 0], lamp: [0, 3.0, 0], plush: [0.35, 2.6, -0.5, 0.3], win: [[0, 2.25, -1.27, 0, 0, -1], [1.27, 2.25, 0, 1, 0, 0], [0, 2.25, 1.27, 0, 0, 1], [-1.27, 2.25, 0, -1, 0, 0]],
-    bands: [[[0.4, 2.0], []], [[2.0, 2.5], [[0, 0.45], [Math.PI / 2, 0.45], [Math.PI, 0.45], [1.5 * Math.PI, 0.45]]], [[2.5, 3.95], []]] },
+    in: [1.0, 2.0, 0], lamp: [0, 3.0, 0], plush: [0.35, 2.6, -0.5, 0.3],
+    wins: [[Math.PI, 1.82, 1.05, 0.48, 0.24], [1.5 * Math.PI, 1.95, 0.3, 0.3, 0.16], [Math.PI / 2, 1.95, 0.25, 0.25, 0.25], [0, 2.05, 0.25, 0.25, 0.25]] },
   hab: { prof: [[0.3, 1.13], [4.2, 1.13]], walk: true, seats: [[-0.45, 1.95, -0.4, Math.PI / 2], [-0.45, 1.95, 0.4, Math.PI / 2]], lock: [1.13, 2.3, 0.55, 0.4, 2.7],   // airlock: x from, x to, half width, floor, top
-    in: [1.75, 2.0, 0], lamp: [0, 3.6, 0], plush: [-0.6, 3.2, 0.4, 0.3], win: [[-1.13, 2.22, 0, -1, 0, 0], [0, 1.7, -1.13, 0, 0, -1], [0, 1.7, 1.13, 0, 0, 1]],
-    bands: [[[0.3, 1.4], [[Math.PI / 2, 0.85]]], [[1.4, 2.0], [[Math.PI / 2, 0.85], [0, 0.4], [Math.PI, 0.4]]], [[2.0, 2.45], [[Math.PI / 2, 0.85], [1.5 * Math.PI, 0.75]]], [[2.45, 4.2], []]] },
+    in: [1.75, 2.0, 0], lamp: [0, 3.6, 0], plush: [-0.6, 3.2, 0.4, 0.3], door: [Math.PI / 2, 0.425, 0.3, 2.45],
+    wins: [[1.5 * Math.PI, 2.25, 0.6, 0.4, 0.16], [Math.PI, 2.0, 0.24, 0.24, 0.24], [0, 2.0, 0.24, 0.24, 0.24]] },
   // Apollo CM (the scanned cabin): free volume above the aft bulkhead, up the tunnel; couches side by side, crew on their backs,
   // heads toward the side hatch (+Z), eyes up at the main display console (seat pitch 0.75 rad).
   cm: { prof: [[0.25, 1.05], [1.1, 1.1], [1.75, 1.15], [1.9, 0.75], [2.0, 0.45], [2.7, 0.42]], walk: true,
     seats: [[-0.6, 1.25, 0.6, 0, 0.75], [0, 1.25, 0.6, 0, 0.75], [0.6, 1.25, 0.6, 0, 0.75]], in: [0, 1.5, 0.3], lamp: [0, 1.95, 0.2], plush: [0.1, 2.25, -0.05, 0.35],
     win: [[-0.65, 1.61, 0.99, 0.11, 0.88, 0.46], [-1.25, 1.37, 0.68, -0.75, 0.53, 0.38], [0.04, 1.5, 1.18, 0, 0.54, 0.84], [1.2, 1.35, 0.78, 0.69, 0.53, 0.49], [0.84, 1.62, 0.89, 0.31, 0.75, 0.59]] },   // plush: hangs in the open tunnel mouth (raycast-checked)
 };
-const cabR = (k, y) => { const P = CABIN[k].prof; if (y <= P[0][0]) return P[0][1]; for (let i = 1; i < P.length; i++) if (y <= P[i][0]) return P[i - 1][1] + (P[i][1] - P[i - 1][1]) * (y - P[i - 1][0]) / (P[i][0] - P[i - 1][0]); return P[P.length - 1][1]; };
-function cabinGeo(k, add) {
-  const C = CABIN[k], P = C.prof, fl = P[0][0], ce = P[P.length - 1][0];
-  for (const [[y0, y1], gaps] of C.bands) {   // lathe pieces between the gaps (lathe angle φ: x = r sin φ, z = r cos φ)
-    const pts = [[cabR(k, y0), y0], ...P.filter(q => q[0] > y0 && q[0] < y1).map(q => [q[1], q[0]]), [cabR(k, y1), y1]];
-    if (!gaps.length) { add('cabin', LATHE(pts)); continue; }
-    const g = gaps.slice().sort((a, b) => a[0] - b[0]);
-    for (let i = 0; i < g.length; i++) {
-      const a = g[i][0] + g[i][1] / 2, n = g[(i + 1) % g.length], b = n[0] - n[1] / 2 + (i + 1 === g.length ? 2 * Math.PI : 0);
-      add('cabin', LATHE(pts, Math.max(3, Math.ceil((b - a) / (2 * Math.PI) * 32)), a, b - a));
-    }
+const profR = (P, y) => { if (y <= P[0][0]) return P[0][1]; for (let i = 1; i < P.length; i++) if (y <= P[i][0]) return P[i - 1][1] + (P[i][1] - P[i - 1][1]) * (y - P[i - 1][0]) / (P[i][0] - P[i - 1][0]); return P[P.length - 1][1]; };
+const cabR = (k, y) => profR(CABIN[k].prof, y);
+for (const k of ['pod1', 'cap3', 'hab']) CABIN[k].win = CABIN[k].wins.map(([f, y]) => { const r = cabR(k, y), s = Math.sin(f), c = Math.cos(f); return [r * s, y, r * c, s, 0, c]; });
+const WIN_E = 0.02;   // the lining is cut this far beyond each window opening; the frame covers the cut
+function orientOut(g) {   // wind the whole surface so its front faces away from the part axis (y), then smooth normals
+  const p = g.attributes.position.array, ix = g.index.array; let s = 0;
+  for (let i = 0; i < ix.length; i += 3) {
+    const a = ix[i] * 3, b = ix[i + 1] * 3, c = ix[i + 2] * 3, ux = p[b] - p[a], uy = p[b + 1] - p[a + 1], uz = p[b + 2] - p[a + 2], vx = p[c] - p[a], vy = p[c + 1] - p[a + 1], vz = p[c + 2] - p[a + 2];
+    s += (uy * vz - uz * vy) * (p[a] + p[b] + p[c]) + (ux * vy - uy * vx) * (p[a + 2] + p[b + 2] + p[c + 2]);
   }
-  add('inter', new THREE.CircleGeometry(cabR(k, fl), 32).rotateX(-Math.PI / 2).translate(0, fl, 0));   // floor
-  add('cabin', new THREE.CircleGeometry(cabR(k, ce), 24).rotateX(-Math.PI / 2).translate(0, ce, 0));   // ceiling (seen from below)
+  if (s < 0) for (let i = 0; i < ix.length; i += 3) { const t = ix[i + 1]; ix[i + 1] = ix[i + 2]; ix[i + 2] = t; }
+  g.computeVertexNormals(); return g;
+}
+const meshOf = (pos, uv, idx) => { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setIndex(idx); return g; };
+// rounded rectangle, half sizes a, b, corner c: the point at (segment s 0-7, t 0-1), counter-clockwise from the right edge
+function rrPt(a, b, c, s, t, o) {
+  const ia = a - c, ib = b - c;
+  if (s & 1) { const q = (s >> 1) * Math.PI / 2 + t * Math.PI / 2; o[0] = (s === 1 || s === 7 ? ia : -ia) + c * Math.cos(q); o[1] = (s < 4 ? ib : -ib) + c * Math.sin(q); }
+  else if (s === 0) { o[0] = a; o[1] = ib * (2 * t - 1); } else if (s === 2) { o[0] = ia * (1 - 2 * t); o[1] = b; }
+  else if (s === 4) { o[0] = -a; o[1] = ib * (1 - 2 * t); } else { o[0] = ia * (2 * t - 1); o[1] = -b; }
+  return o;
+}
+// one window: a padded frame (bezel on the lining with a raised lip, the jamb out through the wall) and the glass on the hull's outer skin
+// (front side outward: seen from outside, invisible from inside). Every ring shares the same samples, so the strips line up.
+function winGeo(k, [f0, yc, a, b, c], hullR, add) {
+  const R0 = cabR(k, yc), w = 0.414 * c + 0.05, S = [], P = [0, 0];   // w: the bezel still covers the lining cut's square corners
+  for (let s = 0; s < 8; s++) { const n = s & 1 ? 6 : Math.max(1, Math.ceil(2 * (s % 4 ? a - c : b - c) / 0.06)); for (let i = 0; i < n; i++) S.push([s, i / n]); }
+  const N = S.length, mk = () => ({ pos: [], uv: [], idx: [] });
+  const ring = (G, o, sc, rf) => { for (const [s, t] of S) { rrPt((a + o) * sc, (b + o) * sc, Math.max(0, c + o) * sc, s, t, P); const f = f0 + P[0] / R0, y = yc + P[1], r = rf(y);
+    G.pos.push(r * Math.sin(f), y, r * Math.cos(f)); G.uv.push(P[0], P[1]); } };
+  const strip = (G, i0) => { for (let j = 0; j < N; j++) { const p0 = i0 + j, p1 = i0 + (j + 1) % N; G.idx.push(p0, p0 + N, p1, p1, p0 + N, p1 + N); } };
+  const lin = d => y => cabR(k, y) - d, skin = y => hullR(y) + 0.004;
+  const F = mk(); ring(F, w, 1, lin(0.012)); ring(F, 0.45 * w, 1, lin(0.045)); ring(F, 0, 1, lin(0.03)); ring(F, 0.08, 1, skin);   // the jamb flares outward (less wall in view)
+  for (let i = 0; i < 3; i++) strip(F, i * N);
+  add('trim', orientOut(meshOf(F.pos, F.uv, F.idx)));
+  const G = mk(); for (const sc of [1, 0.6, 0.25]) ring(G, 0.08, sc, skin);
+  strip(G, 0); strip(G, N); const r = skin(yc); G.pos.push(r * Math.sin(f0), yc, r * Math.cos(f0)); G.uv.push(0, 0);
+  for (let j = 0; j < N; j++) G.idx.push(3 * N, 2 * N + (j + 1) % N, 2 * N + j);
+  add('glass', orientOut(meshOf(G.pos, G.uv, G.idx)));
+}
+// the lining: one grid over (angle, height) sharing every column, so no cracks; cells inside a window or door cut are left open
+function cabinWall(k) {
+  const C = CABIN[k], P = C.prof, fl = P[0][0], ce = P[P.length - 1][0], TAU = 2 * Math.PI, wrap = f => ((f % TAU) + TAU) % TAU;
+  const gaps = C.wins.map(([f, y, a, b]) => [f, (a + WIN_E) / cabR(k, y), y - b - WIN_E, y + b + WIN_E]); if (C.door) gaps.push(C.door);
+  const A = [], Y = P.map(q => q[0]);
+  for (let i = 0; i < 96; i++) A.push(i * TAU / 96);
+  for (const [f, h, y0, y1] of gaps) A.push(wrap(f - h), wrap(f + h)), Y.push(y0, y1);
+  A.sort((x, y) => x - y); A.push(TAU); Y.sort((x, y) => x - y);
+  const as = A.filter((x, i) => !i || x - A[i - 1] > 1e-4), ys = Y.filter((y, i) => y >= fl && y <= ce && (!i || y - Y[i - 1] > 1e-4)), nc = as.length;
+  const inGap = (f, y) => gaps.some(([p, h, y0, y1]) => y > y0 && y < y1 && Math.abs(wrap(f - p + Math.PI) - Math.PI) < h);
+  const pos = [], uv = [], idx = [];
+  for (const y of ys) { const r = cabR(k, y); for (const f of as) pos.push(r * Math.sin(f), y, r * Math.cos(f)), uv.push(f / TAU, y); }
+  for (let i = 0; i + 1 < ys.length; i++) for (let j = 0; j + 1 < nc; j++) {
+    if (inGap((as[j] + as[j + 1]) / 2, (ys[i] + ys[i + 1]) / 2)) continue;
+    const v = i * nc + j; idx.push(v, v + 1, v + nc, v + 1, v + nc + 1, v + nc);
+  }
+  return orientOut(meshOf(pos, uv, idx));
+}
+function cabinGeo(k, add, hull) {
+  const C = CABIN[k], P = C.prof, fl = P[0][0], ce = P[P.length - 1][0], H = hull.map(([r, y]) => [y, r]), hullR = y => profR(H, y);
+  add('cabin', cabinWall(k));
+  for (const w of C.wins) winGeo(k, w, hullR, add);
+  add('inter', new THREE.CircleGeometry(cabR(k, fl), 64).rotateX(-Math.PI / 2).translate(0, fl, 0));   // floor
+  add('cabin', new THREE.CircleGeometry(cabR(k, ce), 48).rotateX(-Math.PI / 2).translate(0, ce, 0));   // ceiling (seen from below)
   const pad = (w, h, d) => new RoundedBoxGeometry(w, h, d, 2, Math.min(w, h, d) * 0.35);   // padded upholstery
-  // console: charcoal board tilted toward the crew, the display above rows of lit push-button lamps (frame: faces +Z)
-  const desk = (w, h, tilt, ry, x, y, z) => { for (const [m, g] of [['console', new THREE.BoxGeometry(w + 0.1, h + 0.1, 0.06).translate(0, 0, -0.035)],
+  // console: a rounded charcoal board, the display above rows of lit push-button lamps (frame: faces +Z; tilt < 0 turns the face up to the crew)
+  const desk = (w, h, tilt, ry, x, y, z) => { for (const [m, g] of [['console', new RoundedBoxGeometry(w + 0.12, h + 0.12, 0.08, 3, 0.035).translate(0, 0, -0.045)],
     ['screen', new THREE.PlaneGeometry(w * 0.8, h * 0.55).translate(0, h * 0.2, 0)], ['keys', new THREE.PlaneGeometry(w, h * 0.32).translate(0, -h * 0.32, 0)]])
-    add(m, g.rotateX(tilt).rotateY(ry).translate(x, y, z)); };   // tilt > 0: the face leans toward the crew (a console above the eyes)
+    add(m, g.rotateX(tilt).rotateY(ry).translate(x, y, z)); };
   if (k === 'pod1') {
     add('seat', pad(0.45, 0.12, 0.5).translate(0, 0.35, 0.15));   // contour couch
-    desk(0.4, 0.36, 0.5, 0, 0, 0.75, -0.3);
-    add('lightp', new THREE.RingGeometry(0.12, 0.2, 24).rotateX(Math.PI / 2).translate(0, ce - 0.005, 0));
-  } else {
-    for (const [x, ey, z, yaw] of C.seats) {   // couches: cushion, back, headrest, arms, pedestal to the floor (seat frame faces -Z)
-      const y = ey - 0.72, parts = [pad(0.54, 0.14, 0.56).translate(0, y, 0.05), pad(0.54, 0.8, 0.14).rotateX(-0.3).translate(0, y + 0.42, 0.38),
-        pad(0.34, 0.2, 0.13).rotateX(-0.3).translate(0, y + 0.9, 0.52), pad(0.08, 0.12, 0.46).translate(-0.31, y + 0.16, 0.08), pad(0.08, 0.12, 0.46).translate(0.31, y + 0.16, 0.08)];
-      if (y - 0.07 - fl > 0.05) parts.push(pad(0.3, y - 0.07 - fl, 0.3).translate(0, (y - 0.07 + fl) / 2, 0.1));
-      for (const g of parts) add('seat', g.rotateY(yaw).translate(x, 0, z));
-    }
-    if (k === 'cap3') {
-      desk(1.4, 0.7, 0.32, 0, 0, 1.68, -0.8); add('console', new THREE.BoxGeometry(0.45, 1.3 - fl, 0.3).translate(0, (1.3 + fl) / 2, -0.82));
-      add('lightp', new THREE.RingGeometry(0.22, 0.36, 32).rotateX(Math.PI / 2).translate(0, ce - 0.005, 0));
-    } else {   // hab: control station under the -X window, airlock room behind the door (+X)
-      desk(1.1, 0.6, -0.4, Math.PI / 2, -1.0, 1.65, 0); add('console', new THREE.BoxGeometry(0.3, 1.3 - fl, 0.5).translate(-0.98, (1.3 + fl) / 2, 0));
-      for (const x of [-0.45, 0.45]) add('lightp', new THREE.PlaneGeometry(0.22, 1.3).rotateX(Math.PI / 2).translate(x, ce - 0.005, 0));
-      add('cabin', new THREE.BoxGeometry(1.3, 2.3, 1.3).translate(1.75, 1.6, 0));
-    }
+    desk(0.4, 0.3, -0.4, 0, 0, 0.58, -0.26);
+    add('lightp', new THREE.RingGeometry(0.12, 0.2, 32).rotateX(Math.PI / 2).translate(0, ce - 0.005, 0));
+    return;
+  }
+  for (const [x, ey, z, yaw] of C.seats) {   // couches: cushion, back, headrest, arms, pedestal to the floor (seat frame faces -Z)
+    const y = ey - 0.72, parts = [pad(0.54, 0.14, 0.56).translate(0, y, 0.05), pad(0.54, 0.8, 0.14).rotateX(-0.3).translate(0, y + 0.42, 0.38),
+      pad(0.34, 0.2, 0.13).rotateX(-0.3).translate(0, y + 0.9, 0.52), pad(0.08, 0.12, 0.46).translate(-0.31, y + 0.16, 0.08), pad(0.08, 0.12, 0.46).translate(0.31, y + 0.16, 0.08)];
+    if (y - 0.07 - fl > 0.05) parts.push(pad(0.3, y - 0.07 - fl, 0.3).translate(0, (y - 0.07 + fl) / 2, 0.1));
+    for (const g of parts) add('seat', g.rotateY(yaw).translate(x, 0, z));
+  }
+  if (k === 'cap3') {   // wide console under the windscreen, below the crew's eye line
+    desk(1.5, 0.5, -0.65, 0, 0, 0.95, -1.05); add('console', new RoundedBoxGeometry(0.6, 0.38, 0.3, 2, 0.05).translate(0, 0.58, -1.08));
+    add('lightp', new THREE.RingGeometry(0.22, 0.36, 48).rotateX(Math.PI / 2).translate(0, ce - 0.005, 0));
+  } else {   // hab: control station under the -X window, airlock room behind the door (+X)
+    desk(1.1, 0.55, -0.5, Math.PI / 2, -0.92, 1.38, 0); add('console', new RoundedBoxGeometry(0.26, 0.85, 0.6, 2, 0.05).translate(-0.93, 0.72, 0));
+    for (const x of [-0.45, 0.45]) add('lightp', new THREE.PlaneGeometry(0.22, 1.3).rotateX(Math.PI / 2).translate(x, ce - 0.005, 0));
+    add('cabin', new RoundedBoxGeometry(1.3, 2.3, 1.3, 3, 0.15).translate(1.75, 1.6, 0));
   }
 }
 // ---- Apollo-class command module: the Smithsonian's scans of Apollo 11 "Columbia" (assets/apollo_cm.glb by tools/make_capsule.mjs;
