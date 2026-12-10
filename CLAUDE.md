@@ -111,7 +111,7 @@ Fixed in pass 2:
 - Staging confusion → auto staging by stack depth (engines deepest first, decoupler fires with the next ignition, separators / fairings after, chutes last); drag chips for manual; HUD lists what the next stage does; Δv / TWR / burn time per burn from a staged burn-out simulation.
 
 Planned (each later pass must add its part):
-- Pass 4 done. Art pass (approved): 1 Earth + atmosphere (done), 2 launch complex + part materials (done), 3 engine plumes / re-entry plasma / smoke (done), 4 clouds (done). Moon pass: M1 ephemerides, n-body flight, map, landing (done); M2 craters, shadows, 1/6 g walking, Moon landing assist (done); M3 lunar contracts, free return, 11 km/s re-entry (done). Art step 5: scanned Apollo CM + cozy cabins (done). Cozy step: windows, simple HUD (done). Art step 6: detail textures + tower lights (done).
+- Pass 4 done. Art pass (approved): 1 Earth + atmosphere (done), 2 launch complex + part materials (done), 3 engine plumes / re-entry plasma / smoke (done), 4 clouds (done). Moon pass: M1 ephemerides, n-body flight, map, landing (done); M2 craters, shadows, 1/6 g walking, Moon landing assist (done); M3 lunar contracts, free return, 11 km/s re-entry (done). Art step 5: scanned Apollo CM + cozy cabins (done). Cozy step: windows, simple HUD (done). Art step 6: detail textures + tower lights (done). Fun step: sound, shake, milestones (done).
 
 ## Pass log
 ### Pass 1 (done; in-game check needed)
@@ -300,3 +300,9 @@ Planned (each later pass must add its part):
 ### Art step 6: detail textures + obstruction lights (done; in-game check needed)
 - `assets/detail_paint.jpg`, `detail_cloth.jpg`, `detail_carbon.jpg` (512 px) by `tools/make_detail_tex.py` from ambientCG PaintedMetal012, Fabric036, Fabric004 (CC0 1.0, credit ambientCG.com), scaled to mean luminance 0.5. `detail()` maps them triplanar in the object frame at two scales and multiplies the measured albedo by mix(1, 2 × texel, k): painted steel (gantry, VAB, consoles; worn chips), rocket paint (light), beta-cloth cabin lining (now off-white) and MLI, carbon twill.
 - FAA L-864 class red obstruction lights (30 flashes a minute, night only): gantry tops and mid levels, VAB roof corners and mid height; one `Points` draw.
+
+### Fun step: sound, camera shake, milestones (done; in-game check needed)
+- Sound (`SND`, Web Audio, synthesised: looped noise through filters, no assets; starts on Play; mission board toggle, `fmttm.sound.v1`). Outside: rocket noise = 0.5 % of ½ F ve (Eldred, NASA SP-8072), Lp = Lw − 20 log d − 11 dB, through a delay line at 343 m/s (late roar, Doppler with range), duller with distance, × √(ρ/ρ0), nothing in vacuum; wind with dynamic pressure. Cabin: structure-borne rumble with acceleration and buffet (in vacuum too), muffled roar, fan hum. On foot: surf near the shore (a swell breaking every ~9.5 s), the trade wind. One-shots: pyro bolts at separation, clamp release, chute, touchdown, break-up (only where air or structure carries them); a soft tick on messages.
+- Camera shake from the same vibration level (engine acceleration, ×2 below 300 m for the pad reflection, buffet with q): ≤ 0.35°, sum of incommensurate sines, never in VR or the map.
+- Milestones (`milestone`, bits in `vessel.ms`, lifetime in `fmttm.milestones.v1`): space (100 km), orbit, the Moon's pull, lunar orbit, touchdown on the Moon, home from the Moon: chime + message, "a first for you!" the first time.
+- Tested headless (snd.cjs): audio context runs; beach surf + wind; cabin at ignition (rumble, muffled roar, hum); max-Q (buffet, vibration 1.7); orbit: silence outside the cabin hum, milestones space + orbit fired.

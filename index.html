@@ -53,7 +53,7 @@ HANGAR (1:1 on the launcher platform; the panel works with mouse or VR ray)
   sphere = centre of mass · box = centre of pressure (keep it behind the CoM or rely on gimbal / fins) · cone = centre of thrust
 FLIGHT
   Boarding straps you into the cabin (pod, capsule, Apollo-class CM or hab): the console shows the flight numbers
-  Tab: cabin → each window → outside (fly from any of them) · ` (backquote): simple HUD / all numbers
+  Tab: cabin → each window → outside (fly from any of them) · ` (backquote): simple HUD / all numbers · sound on / off on the mission board
   The plush Earth on its tether is your zero-g indicator: it hangs under thrust and floats the moment the engines stop
   B unstrap / strap in (near a seat): unstrapped you walk under thrust or on the ground, float along handrails in free fall
     (WASD, Space / C up / down) and have no flight controls; the hab has an airlock room behind its door
@@ -1188,7 +1188,7 @@ function buildComplex() {
   root.add(C.beacon);
   C.teleports[2] = [VX + 40, 0.3, 40, -1.6]; C.teleports[3] = [ix0 + 2, 120, 0, -1.6]; C.teleports[4] = [BX + 6, 0.2, BZ, 1.6];
   let cx = 200; while (cx < 30000 && terrainHLocal(cx, 0) + SITE_ELEV > 0) cx += 25;   // beach: first water due east
-  C.teleports[5] = [cx - 40, terrainHLocal(cx - 40, 0) - (cx - 40) ** 2 / (2 * RE), 0, -Math.PI / 2];
+  C.shoreX = cx; C.teleports[5] = [cx - 40, terrainHLocal(cx - 40, 0) - (cx - 40) ** 2 / (2 * RE), 0, -Math.PI / 2];
   scene.add(root); return root;
 }
 
@@ -1528,7 +1528,7 @@ function resetVessel() {
   for (const c of vessel.canopies) vessel.inner.remove(c); vessel.canopies.length = 0;
   const cc = compileCraft(LAUNCH_CRAFT);
   Object.assign(vessel, { craft: cc, parts: cc.parts, chunks: cc.chunks, stageIdx: 0, status: 'pad', body: 'earth', throttle: 1, sas: 'hold', sasOn: true, rcsOn: false,
-    releaseT: -1, msgDestroy: '', creative: false, gBreak: 0, maxQ: 0, flight: 0, dvUsed: 0, maxAlt: 0, vTouch: 0, gNow: 0, q_dyn: 0, alpha: 0, thrust: 0, assist: null, chuteCdA: 0, gen: 0, minMoonAlt: Infinity, moonLanded: false, bank: 0, bankNow: 0, ent: false });
+    releaseT: -1, msgDestroy: '', creative: false, gBreak: 0, maxQ: 0, flight: 0, dvUsed: 0, maxAlt: 0, vTouch: 0, gNow: 0, q_dyn: 0, alpha: 0, thrust: 0, assist: null, chuteCdA: 0, gen: 0, minMoonAlt: Infinity, moonLanded: false, ms: 0, bank: 0, bankNow: 0, ent: false });
   vessel.pool = {}; vessel.pool0 = {}; vessel.mono = {}; vessel.monoT = {};
   vessel.dvAcc = new THREE.Vector3();
   for (const p of vessel.parts) {
@@ -1627,7 +1627,7 @@ function stage() {
     else if (t.act === 'jettison') { const sh = vessel.parts.find(q => q.shellOf === p); if (sh) drop.add(sh.g); }
     else if (t.chute && p.state === '') p.state = 'armed';
   }
-  if (drop.size) separate(drop);
+  if (drop.size) { separate(drop); sndHit('pyro'); }
   if (vessel.status === 'pad' && acts.some(p => p.tp.eng)) { vessel.releaseT = simT + 2.5; note('Ignition — clamps release in 2.5 s'); }
   vessel.stageIdx++;
   craftProps();
@@ -2303,7 +2303,7 @@ function chutesUpdate(qd, alt, dt) {   // armed chutes open at a safe dynamic pr
   let cda = 0, changed = false;
   for (const ch of vessel.chutes) {
     const cs = ch.tp.chute, nm = ch.tp.short;
-    if (ch.state === 'armed' && qd < cs.qOpen && alt < cs.alt) { ch.state = 'open'; ch.fill = 0; changed = true; note(nm + ' open'); }
+    if (ch.state === 'armed' && qd < cs.qOpen && alt < cs.alt) { ch.state = 'open'; ch.fill = 0; changed = true; note(nm + ' open'); sndHit('chute'); }
     if (ch.state === 'open' && qd > cs.qTear) { ch.state = 'torn'; changed = true; note(nm + ' torn'); }
     if (ch.state === 'open') { ch.fill = Math.min(1, ch.fill + dt / cs.fill); ch.ccda = cs.cda * ch.fill * ch.fill; cda += ch.ccda; }
   }
@@ -2334,7 +2334,7 @@ function step(dt) {
     if (onMoon) for (let i = 0; i < 3; i++) _bR[i] = r[i] - MOON.r[i]; else _bR.set(r);
     const br = Math.hypot(_bR[0], _bR[1], _bR[2]), weight = CRE.zeroG ? 0 : vessel.m * bm / (br * br);
     if (st === 'pad' && vessel.releaseT > 0 && simT >= vessel.releaseT) {
-      if (F > weight) { vessel.status = 'flight'; vessel.releaseT = -1; note('Liftoff'); }
+      if (F > weight) { vessel.status = 'flight'; vessel.releaseT = -1; note('Liftoff'); sndHit('clamp'); }
       else { vessel.releaseT = simT + 1; note('TWR < 1 — clamps held'); }
     } else if (st !== 'pad' && F * PH.axis.dot(_a.set(_bR[0], _bR[1], _bR[2]).divideScalar(br)) > weight) vessel.status = 'flight';
     vessel.aP.set(_bR[0], _bR[1], _bR[2]).multiplyScalar(CRE.zeroG ? 0 : bm / (br * br * br)); vessel.gNow = vessel.aP.length() / G0; return;   // held up by the ground: its weight felt
@@ -2425,7 +2425,8 @@ const _gw = new THREE.Vector3(), _gv = new THREE.Vector3();
 function land(st, lift, body = 'earth') {   // rest on the surface (lift = penetration depth), keep the pose, ride the turning body
   const moon = body === 'moon', r = vessel.r;
   vessel.vTouch = groundVel(r, vessel.v, moon, _gv).length(); vessel.body = body;
-  vessel.status = st; vessel.w.set(0, 0, 0); vessel.throttle = 0; vessel.chuteCdA = 0; if (moon) vessel.moonLanded = true;
+  vessel.status = st; vessel.w.set(0, 0, 0); vessel.throttle = 0; vessel.chuteCdA = 0; if (moon) vessel.moonLanded = true; sndHit('thud');
+  if (moon) milestone(16, 'Touchdown on the Moon'); else if (vessel.minMoonAlt < MOON.soi) milestone(32, 'Home from the Moon');
   for (const ch of vessel.chutes) if (ch.state === 'open') ch.state = 'cut';   // canopies released at touchdown
   if (moon) { vessel.qE.copy(MOON.qi).multiply(vessel.q); _a.set(r[0] - MOON.r[0], r[1] - MOON.r[1], r[2] - MOON.r[2]).applyQuaternion(MOON.qi); }
   else { vessel.qE.copy(earthQi).multiply(vessel.q); _a.set(r[0], r[1], r[2]).applyQuaternion(earthQi); }
@@ -2448,7 +2449,7 @@ function moonContact() {   // touchdown on the Moon: LOLA height under each end 
     return;
   }
 }
-function destroy(why) { vessel.status = 'destroyed'; vessel.msgDestroy = why; vessel.root.visible = false; vessel.assist = null; note(why + ' — Backspace to revert'); }
+function destroy(why) { sndHit('boom'); vessel.status = 'destroyed'; vessel.msgDestroy = why; vessel.root.visible = false; vessel.assist = null; note(why + ' — Backspace to revert'); }
 
 // =============================================================== ascent assist (ease of use: pad -> 200 km circular)
 // Phase 1: pitch program east with a low-AoA limit through max-Q. Phase 2 (> 45 km, q < 3 kPa): closed-loop
@@ -2582,14 +2583,87 @@ function updateFoot(dt) {
 // =============================================================== input
 const dotEl = document.getElementById('dot'), msgEl = document.getElementById('msg'), hintEl = document.getElementById('hint'), hud = document.getElementById('hud'), hud2 = document.getElementById('hud2');
 let msgT = 0;
-function note(s) { msgEl.textContent = s; msgEl.style.display = 'block'; msgT = performance.now() + 3500; }
+// =============================================================== sound (Web Audio, synthesised from noise and tones: no assets)
+// Outside: rocket noise is ~0.5 % of the jet's mechanical power ½ F ve (Eldred, NASA SP-8072); Lp = Lw − 20 log d − 11 dB,
+// carried at 343 m/s through a delay line (you see liftoff before you hear it; the range change Doppler-shifts it), duller
+// with distance, weaker in thin air, none in vacuum. Inside a cabin the structure carries the rumble (in vacuum too), fans hum.
+const SND = { on: localStorage.getItem('fmttm.sound.v1') !== 'off', A: null, air: true, vib: 0 };
+function sndInit() {
+  if (SND.A || !SND.on) return;
+  const A = SND.A = new AudioContext(), N = SND.N = A.createBuffer(1, A.sampleRate * 2, A.sampleRate), d = N.getChannelData(0);
+  for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+  const out = SND.out = A.createGain(); out.gain.value = 0.8; out.connect(A.destination);
+  const chain = (type, f, Q, delay) => {   // looped noise → filter → gain (→ propagation delay)
+    const src = A.createBufferSource(), fl = A.createBiquadFilter(), g = A.createGain(); src.buffer = N; src.loop = true;
+    fl.type = type; fl.frequency.value = f; fl.Q.value = Q; g.gain.value = 0; src.connect(fl).connect(g);
+    if (delay) { g.dl = A.createDelay(20); g.connect(g.dl).connect(out); } else g.connect(out);
+    src.start(0, Math.random() * 2); g.fl = fl; return g;
+  };
+  SND.roar = chain('lowpass', 2000, 0.5, true); SND.rumble = chain('lowpass', 70, 0.7, true); SND.wind = chain('bandpass', 1200, 0.6); SND.surf = chain('lowpass', 700, 0.5);
+  const o = A.createOscillator(), of = A.createBiquadFilter(); o.type = 'sawtooth'; o.frequency.value = 118; of.type = 'lowpass'; of.frequency.value = 380;
+  SND.hum = A.createGain(); SND.hum.gain.value = 0; o.connect(of).connect(SND.hum).connect(out); o.start();   // cabin fans
+}
+function sndToggle() { SND.on = !SND.on; localStorage.setItem('fmttm.sound.v1', SND.on ? 'on' : 'off'); if (SND.on) sndInit(); if (SND.out) SND.out.gain.value = SND.on ? 0.8 : 0; note('Sound ' + (SND.on ? 'on' : 'off')); }
+function sndTick(t, inCab) {   // targets from the flight state; also the vibration level for the camera shake
+  let roar = 0, rf = 2000, del = 0, rum = 0, wind = 0, wf = 1200, hum = 0, surf = 0, vib = 0;
+  if (mode === 'flight' && !EVA.on) {
+    const r = vessel.r, altE = Math.hypot(r[0], r[1], r[2]) - RE, rho = vessel.body === 'moon' || relTo(r, vessel.v).moon ? 0 : atmosphere(altE) / RHO0, F = vessel.thrust, q = vessel.q_dyn;
+    vib = Math.min(1, F / vessel.m / 30) * (altE < 300 ? 2 : 1) + Math.min(1, q / 35e3);   // pad reflection at liftoff, buffet near max-Q
+    if (inCab) { rum = 0.9 * Math.min(1, F / vessel.m / 25) + Math.min(0.5, q / 6e4); roar = F > 0 ? 0.3 : 0; rf = 260; hum = 0.06; wind = Math.min(0.25, q / 1e5); wf = 420; SND.air = true; }
+    else {
+      const d = Math.max(10, Math.hypot(camECI.x - r[0], camECI.y - r[1], camECI.z - r[2])), Lp = 10 * Math.log10(0.0025 * F * 3000 / 1e-12 + 1) - 20 * Math.log10(d) - 11;
+      del = Math.min(19.9, d / 343); roar = F > 0 ? Math.min(1, 10 ** ((Lp - 145) / 40)) * Math.sqrt(rho) : 0; rf = 9000 / (1 + d / 250); rum = 0.8 * roar;
+      wind = rho > 0.01 ? Math.min(0.6, Math.sqrt(q / 4e4)) : 0; wf = 600 + Math.min(2500, q / 10); SND.air = rho > 1e-3;
+    }
+    rum = Math.min(1, rum); if (MAP.on) { roar *= 0.4; rum *= 0.4; wind *= 0.4; }
+  } else if (mode === 'foot') {   // the beach: a swell breaking every ~9.5 s; the trade wind
+    surf = 0.45 * clamp(1 - Math.abs(P.x - C.shoreX) / 500, 0, 1) * (0.35 + 0.65 * Math.max(0, Math.sin(t * 0.66)) ** 3);
+    wind = 0.03 + 0.15 * Math.min(1, windAt(10, simT, _wn).length() / 12); wf = 500; SND.air = true;
+  } else SND.air = mode !== 'flight';
+  SND.vib = vib;
+  const A = SND.A; if (!A) return; const at = A.currentTime, set = (p, v, tc = 0.08) => p.setTargetAtTime(v, at, tc);
+  set(SND.roar.gain, roar); set(SND.roar.fl.frequency, rf, 0.3); set(SND.roar.dl.delayTime, del, 0.5); set(SND.rumble.gain, rum); set(SND.rumble.dl.delayTime, del, 0.5);
+  set(SND.wind.gain, wind, 0.3); set(SND.wind.fl.frequency, wf, 0.3); set(SND.hum.gain, hum, 0.5); set(SND.surf.gain, surf, 0.2);
+}
+const SND_HIT = { pyro: [3000, 0.25, 0.8], clamp: [400, 0.6, 0.6], thud: [180, 0.6, 0.7], chute: [900, 0.4, 0.35], boom: [120, 2.5, 1] };
+function sndHit(k) {   // one-shots: pyro bolts, clamps, touchdown, chute, break-up (only where air or structure carries them); chime, tick
+  const A = SND.A; if (!A || !SND.on) return; const t = A.currentTime;
+  if (k === 'chime' || k === 'tick') {
+    for (const [f, dt] of k === 'chime' ? [[784, 0], [1175, 0.13]] : [[1500, 0]]) {
+      const o = A.createOscillator(), g = A.createGain(), L = k === 'chime' ? 1.6 : 0.06; o.frequency.value = f;
+      g.gain.setValueAtTime(0, t + dt); g.gain.linearRampToValueAtTime(k === 'chime' ? 0.16 : 0.025, t + dt + 0.01); g.gain.exponentialRampToValueAtTime(1e-4, t + dt + L);
+      o.connect(g).connect(SND.out); o.start(t + dt); o.stop(t + dt + L + 0.05);
+    }
+    return;
+  }
+  if (!SND.air) return;
+  const [f, L, v] = SND_HIT[k], src = A.createBufferSource(), fl = A.createBiquadFilter(), g = A.createGain();
+  src.buffer = SND.N; fl.type = 'lowpass'; fl.frequency.value = f; g.gain.setValueAtTime(v, t); g.gain.exponentialRampToValueAtTime(1e-3, t + L);
+  src.connect(fl).connect(g).connect(SND.out); src.start(t, Math.random()); src.stop(t + L);
+}
+// ---- milestones: a chime and a word each flight, "a first for you" the first time ever (localStorage fmttm.milestones.v1)
+let MS_EVER = +localStorage.getItem('fmttm.milestones.v1') || 0;
+function milestone(bit, text) {
+  if (vessel.ms & bit) return; vessel.ms |= bit; const first = !(MS_EVER & bit);
+  if (first) { MS_EVER |= bit; localStorage.setItem('fmttm.milestones.v1', MS_EVER); }
+  const m = text + (first ? ' — a first for you!' : ''); note(msgT > performance.now() + 2000 ? msgEl.textContent + ' · ' + m : m); sndHit('chime');   // a fresh message stays: append
+}
+function milestones(altE, o, moon) {
+  if (vessel.status !== 'flight') return;
+  if (altE > 100e3) milestone(1, 'Welcome to space');
+  if (!moon && o.pe > ATM_TOP) milestone(2, "You're in orbit");
+  if (moon) milestone(4, 'In the Moon’s pull');
+  if (moon && o.pe > 15e3 && o.ap < MOON.soi) milestone(8, 'In orbit around the Moon');
+}
+
+function note(s) { msgEl.textContent = s; msgEl.style.display = 'block'; msgT = performance.now() + 3500; sndHit('tick'); }
 const startEl = document.getElementById('start'), helpEl = document.getElementById('help');
 renderer.domElement.addEventListener('click', () => { if (mode !== 'build' && !MOBILE) renderer.domElement.requestPointerLock(); });
 renderer.domElement.addEventListener('mousedown', e => { if (mode !== 'build') return; if (e.button === 0) edPress(); if (e.button === 2) ED.rmb = true; });
 addEventListener('mouseup', e => { if (e.button === 2) ED.rmb = false; if (e.button === 0 && mode === 'build') edRelease(); });
 renderer.domElement.addEventListener('contextmenu', e => e.preventDefault());
 function begin(net, auto) {
-  startEl.style.display = 'none';
+  startEl.style.display = 'none'; sndInit();
   if (MOBILE) { if (!auto) { document.documentElement.requestFullscreen?.()?.then(() => screen.orientation?.lock?.('landscape'))?.catch?.(() => {}); } touchShow(); }
   else if (!auto && !renderer.xr.isPresenting) renderer.domElement.requestPointerLock()?.catch?.(() => {});
   net?.();
@@ -3539,6 +3613,7 @@ function boardDraw() {
     t.onclick = () => { VRC[k] = !VRC[k]; try { localStorage.setItem('fmttm.vr.v1', JSON.stringify(VRC)); } catch { } boardDraw(); };
     box.append(t);
   }
+  { const t = document.createElement('button'); t.textContent = `Sound: ${SND.on ? 'ON' : 'OFF'}`; t.style.marginLeft = '8px'; t.onclick = () => { sndToggle(); boardDraw(); }; box.append(t); }
   if (CAR.on) { const rb = document.createElement('button'); rb.textContent = 'Restart career'; rb.style.marginLeft = '8px';
     rb.onclick = () => { if (!confirm('Restart the career with ' + fmtM(CAR_START) + '?')) return; Object.assign(CAR, { funds: CAR_START, n: 0, done: [], rec: [] }); vessel.flight = 0; careerSave(); boardDraw(); }; box.append(rb); }
   box.append(document.createElement('br'));
@@ -4667,6 +4742,10 @@ function place() {
     camera.position.copy(camECI).sub(origin);
     if (mode === 'flight' && MAP.on) camera.lookAt(mapCentre(_a).sub(origin));
     else if (mode === 'flight' && !inCab && !EVA.on) { const tr = (watched() || vessel).r; camera.lookAt(tr[0] - origin.x, tr[1] - origin.y, tr[2] - origin.z); }
+    if (SND.vib > 0.05 && mode === 'flight' && !MAP.on && !WATCH.on) {   // shake: engine vibration and buffet (screen only, never in VR), sum of incommensurate sines
+      const a = 0.0035 * SND.vib * (inCab ? 1 : 0.6), ts = performance.now() / 1000;
+      camera.quaternion.multiply(_q.setFromEuler(_eul.set(a * (Math.sin(ts * 37) + Math.sin(ts * 23.3 + 1)), a * (Math.sin(ts * 31.7 + 2) + Math.sin(ts * 19.1)), 0.5 * a * Math.sin(ts * 27.9 + 3), 'YXZ')));
+    }
   }
   // vessel
   vessel.root.position.set(vessel.r[0] - origin.x, vessel.r[1] - origin.y, vessel.r[2] - origin.z); vessel.root.quaternion.copy(vessel.q);
@@ -4786,7 +4865,7 @@ function updateHud(warp) {
   const next = [...new Set(stageActions(vessel.stageIdx).map(q => (q.tp.eng ? 'ignite ' : q.tp.act === 'decouple' ? 'drop ' : q.tp.act === 'jettison' ? 'fairing ' : 'arm ') + q.tp.name.split(' (')[0].split(',')[0]))];
   const chutes = vessel.chutes.map(c => c.state || 'stowed').join(' / ');
   const F = vessel.thrust, twr = F / weight;
-  const A = vessel.assist;
+  const A = vessel.assist; milestones(altE, o, moon);
   if (!hudFull) {   // the few numbers that matter, and the one thing worth doing next
     hud.textContent =
 `${STATUS_NAME[vessel.status]}${vessel.status === 'destroyed' ? ' — ' + vessel.msgDestroy : ''}
@@ -4873,6 +4952,7 @@ renderer.setAnimationLoop(t => {
   if (TLI.gen) tliPump();
   const warp = simulate(fdt);
   if (vessel.status === 'pad' || vessel.status === 'landed' || vessel.status === 'splashed') attach();
+  sndTick(t / 1000, mode === 'flight' && CAB.on && !WATCH.on && !EVA.on);
   C.beacon.visible = t % 2000 < 600 && sunElev() < 0.05;   // obstruction lights: night only, 30 flashes a minute
   place(); cozyTick(fdt, mode === 'flight' && CAB.on && !WATCH.on && !MAP.on && !EVA.on && vessel.parts.includes(CAB.part)); vigTick(fdt, VRC.vig && mode === 'flight' && renderer.xr.isPresenting); if (mode === 'build') { rig.updateMatrixWorld(true); complexRoot.updateMatrixWorld(true); edPointer(); }   // the site moves ~8 m a frame in ECI: pick with this frame's matrices
   smokeTick(fdt * warp); cloudTick(fdt * warp); netTick(fdt); remoteVessel(fdt); remoteAvatar(); touchUpdate();
@@ -4881,7 +4961,7 @@ renderer.setAnimationLoop(t => {
   renderer.render(scene, camera);
 });
 
-if (TEST) window.__sim = { COZY, CMX, SKY, ENV, envUpdate, CL, CLOUD, clTau, clMapAt, cloudLight, clHashT: clHash, MAT, sun, SMK, smokeTick, GLOW, PLUME_LIGHT, renderer, VRC, VIG, vigTarget, vigTick, horizonQ, rig, CRE, warpJump, updateFoot, P, EVA, evaStart, evaEnd, evaTick, evaTurn, evaInput, ladderDist, hatchECI, CAB, cabEnter, cabToggle, cabBuckle, cabMove, CABIN, TGT, tgtAt, rdvWindow, rdvPark, IN, vessel, C, P, surfaceBelow, droneAhead, ORB, elements, CAR, craftCost, careerSave, FAIL, failLine, MIS, WX, IMP, contracts, missionAccept, windAt, predictImpact, boardToggle, contractWindow, missionCheck, raanOf, stage, board, keys, debris, get simT() { return simT; },
+if (TEST) window.__sim = { SND, COZY, CMX, SKY, ENV, envUpdate, CL, CLOUD, clTau, clMapAt, cloudLight, clHashT: clHash, MAT, sun, SMK, smokeTick, GLOW, PLUME_LIGHT, renderer, VRC, VIG, vigTarget, vigTick, horizonQ, rig, CRE, warpJump, updateFoot, P, EVA, evaStart, evaEnd, evaTick, evaTurn, evaInput, ladderDist, hatchECI, CAB, cabEnter, cabToggle, cabBuckle, cabMove, CABIN, TGT, tgtAt, rdvWindow, rdvPark, IN, vessel, C, P, surfaceBelow, droneAhead, ORB, elements, CAR, craftCost, careerSave, FAIL, failLine, MIS, WX, IMP, contracts, missionAccept, windAt, predictImpact, boardToggle, contractWindow, missionCheck, raanOf, stage, board, keys, debris, get simT() { return simT; },
   assist() { vessel.assist = null; toggleAssist(); },
   run(sec) { const n = Math.round(sec / DT); for (let i = 0; i < n; i++) { simT += DT; updateEarth(); step(DT); dronesTick(DT); if (EVA.on) evaTick(DT); assistT += DT; if (assistT >= 0.1) { assistT = 0; assistUpdate(); } } }, DRONES, WATCH, toggleAssist,
   coast(sec) { propagate(vessel.r, vessel.v, simT, sec, RAIL.hv, railMoon); simT += sec; updateEarth(); }, propagate, ephAt, EPH, MOON, relElements, REL, moonH, moonHd, mPatches, CR, SUN, mapFocus, pathUpdate,
