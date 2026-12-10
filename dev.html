@@ -453,7 +453,13 @@ const STATION = document.createElement('canvas'); STATION.width = 1536; STATION.
 MAT.station = new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(STATION) }); MAT.station.map.colorSpace = THREE.SRGBColorSpace;
 // cozy flight-deck look: cream padded couches, a charcoal console with rows of lit push-button lamps, warm ceiling light panels
 MAT.seat = std(0xe8e1d0, 0.9); MAT.console = std(0x1b1c1f, 0.55);
-MAT.desk = std(0x7a5a3c, 0.5); MAT.carpet = std(0x6e5c4a, 0.98);   // control room: walnut-laminate worktops, warm brown carpet tiles
+MAT.desk = std(0x7a5a3c, 0.5); MAT.carpet = std(0x9c8670, 0.98);   // control room: walnut-laminate worktops and wainscot, warm brown carpet tiles
+MAT.wall = std(0xe4d9c4, 0.9); MAT.sofa = std(0x9a5a3c, 0.95); MAT.rug = std(0x3f4b55, 0.98); MAT.counter = std(0xd3ccbf, 0.4); MAT.white = std(0xeae8e2, 0.35);   // cream plaster, rust wool sofa, slate rug, stone worktop, enamel
+MAT.shade = new THREE.MeshBasicMaterial({ color: new THREE.Color(1.3, 1.05, 0.75), side: THREE.DoubleSide });   // lit linen lampshade (~2700 K)
+MAT.pin = std(0xd8261e, 0.4);
+MAT.ceil = new THREE.MeshBasicMaterial({ color: new THREE.Color(0.15, 0.14, 0.12) });   // plaster ceiling, lit only by light bounced off the room (the panels shine down)
+MAT.binder = [0x1f3a5f, 0x7d2a22, 0x2b2b2e, 0xd8cfb8].map(c => std(c, 0.6));   // ring binders: flight rules, procedures, checklists
+for (const m of [MAT.desk, MAT.carpet, MAT.wall, MAT.sofa, MAT.rug, MAT.counter, MAT.white, ...MAT.binder]) m.envMapIntensity = 0.3;   // indoors: the sky only through the windows; the ceiling panels light the room (ROOM_I)
 MAT.rail = std(0xe8b923, 0.45); MAT.rail.metalness = 0.3;
 MAT.flood = new THREE.MeshBasicMaterial({ color: 0x666666 });   // floodlight lenses: lit at night (colour set each frame)   // safety-yellow powder-coated handrails (ANSI Z535.1)
 MAT.trim = std(0x4a4640, 0.7); MAT.trim.side = THREE.DoubleSide;   // padded window frames
@@ -574,6 +580,7 @@ const atmo = [atmoPass(false), atmoPass(true)].map((m, i) => { const x = new THR
 const TEXL = new THREE.TextureLoader();
 const EARTH_DAY = TEXL.load('assets/earth_day.jpg', () => { PLUSH_TX.needsUpdate = true; }), EARTH_NIGHT = TEXL.load('assets/earth_night.jpg');
 const PLUSH_TX = EARTH_DAY.clone(); PLUSH_TX.colorSpace = THREE.SRGBColorSpace;   // the cabin plush: same image (shared source), read as colour
+MAT.wmap = new THREE.MeshStandardMaterial({ map: PLUSH_TX, roughness: 0.75 });   // the control room's framed world map (Blue Marble, equirectangular)
 { const tx = TEXL.load('assets/concrete.jpg'); tx.colorSpace = THREE.SRGBColorSpace; tx.wrapS = tx.wrapT = THREE.RepeatWrapping; tx.anisotropy = 8;
   MAT.ground.map = tx;   // ambientCG Concrete048 (CC0), 2 m tile, mapped triplanar in the complex's own frame (no UVs on the boxes)
   MAT.ground.onBeforeCompile = sh => {
@@ -611,7 +618,7 @@ function detail(m, tx, s, k, d) {
 { const P = detTex('assets/detail_paint.jpg'), Cl = detTex('assets/detail_cloth.jpg'), Me = detTex('assets/detail_metal.jpg');
   // scale (1/m), strength, relief (m): painted steel (worn chips), rocket paint, beta cloth, carbon twill, brushed and oxidised metal, foam, ablator
   detail(MAT.struct, P, 0.5, 0.3, 0.004); detail(MAT.inter, P, 0.5, 0.25, 0.003); detail(MAT.paint, P, 0.25, 0.22, 0.0015); detail(MAT.console, P, 1.5, 0.25, 0.001); detail(MAT.desk, P, 1, 0.12, 0.0003); detail(MAT.rail, P, 2, 0.15, 0.0005);
-  detail(MAT.cabin, Cl, 2, 0.8, 0.003); detail(MAT.seat, Cl, 3, 0.7, 0.004); detail(MAT.carpet, Cl, 4, 0.9, 0.003); detail(MAT.trim, Cl, 3, 0.5, 0.003); detail(MAT.mli, Cl, 2, 0.6, 0.004);
+  detail(MAT.cabin, Cl, 2, 0.8, 0.003); detail(MAT.seat, Cl, 3, 0.7, 0.004); detail(MAT.carpet, Cl, 4, 0.9, 0.003); detail(MAT.sofa, Cl, 4, 0.8, 0.003); detail(MAT.rug, Cl, 5, 0.9, 0.004); detail(MAT.wall, P, 2, 0.04, 0.0002); detail(MAT.trim, Cl, 3, 0.5, 0.003); detail(MAT.mli, Cl, 2, 0.6, 0.004);
   detail(MAT.carbon, detTex('assets/detail_carbon.jpg'), 8, 0.8, 0.0008);
   for (const k of ['steel', 'alu', 'titanium', 'niobium', 'shingle']) detail(MAT[k], Me, 1.5, 0.6, 0.0006);
   detail(MAT.nozzle, detTex('assets/detail_heat.jpg'), 1, 0.9, 0.001);
@@ -1294,37 +1301,101 @@ function buildComplex() {
   addGeo(MAT.console, new RoundedBoxGeometry(0.06, 0.55, 1.15, 2, 0.025).rotateZ(0.9).translate(VX + 36, 1.12, 36));
   addGeo(MAT.station, stationQuad(3, 0.96, 0.36).rotateY(Math.PI / 2).rotateZ(0.9).translate(VX + 36 + 0.032 * Math.cos(0.9), 1.12 + 0.032 * Math.sin(0.9), 36));
   C.hangarConsole = new THREE.Vector3(VX + 36, 1, 36);
-  // ---------- launch control bunker (blockhouse), door on the east
-  const BX = -420, BZ = -260, bx = 10, bz = 6, bh = 4; C.bunker = [BX, BZ]; C.teleports = [null, null, null, null, null, null, null];
-  box(MAT.struct, BX - bx - 1, -1, BZ - bz - 1, BX + bx + 1, 0.2, BZ + bz + 1);
+  // ---------- launch control bunker (blockhouse): door and blast-glass windows on the east wall, looking toward the pads
+  const BX = -420, BZ = -260, bx = 10, bz = 6, bh = 4, fl = 0.2, wy0 = 1.1, wy1 = 2.7, ex = BX + bx; C.bunker = [BX, BZ]; C.teleports = [null, null, null, null, null, null, null];
+  const WIN = [[BZ - 5.5, BZ - 1.1], [BZ + 1.1, BZ + 5.5]];   // window openings (z), sill 0.9 m above the floor, head 2.5 m
+  box(MAT.struct, BX - bx - 1, -1, BZ - bz - 1, ex + 1, fl, BZ + bz + 1);
   box(MAT.struct, BX - bx - 1, -1, BZ - bz - 1, BX - bx, bh, BZ + bz + 1);
-  box(MAT.struct, BX - bx, -1, BZ - bz - 1, BX + bx, bh, BZ - bz); box(MAT.struct, BX - bx, -1, BZ + bz, BX + bx, bh, BZ + bz + 1);
-  box(MAT.struct, BX + bx, -1, BZ - bz - 1, BX + bx + 1, bh, BZ - 0.6); box(MAT.struct, BX + bx, -1, BZ + 0.6, BX + bx + 1, bh, BZ + bz + 1);
-  box(MAT.struct, BX + bx, 2.1, BZ - 0.6, BX + bx + 1, bh, BZ + 0.6);
-  box(MAT.struct, BX - bx - 1, bh, BZ - bz - 1, BX + bx + 1, bh + 1.5, BZ + bz + 1);
-  // control room: three operator desks facing the west wall (you sit on their east side), chairs, carpet, ceiling panels, a wall clock
-  C.consoles = []; const fl = 0.2;
-  addGeo(MAT.carpet, new THREE.PlaneGeometry(19.8, 11.8).rotateX(-Math.PI / 2).translate(BX - 0.1, fl + 0.003, BZ));
-  for (const [i, dz] of [-3.5, 0, 3.5].entries()) {
-    const z = BZ + dz;
-    box(MAT.desk, BX - 6.05, fl + 0.71, z - 1.05, BX - 5.1, fl + 0.75, z + 1.05, false, 0.015);   // worktop at 0.75 m
-    box(MAT.console, BX - 6.05, fl, z - 1.0, BX - 5.75, fl + 0.71, z + 1.0, false, 0.02);          // cabinet under the display (leg room in front)
-    for (const s of [-1, 1]) box(MAT.console, BX - 5.75, fl, z + s * 0.98 - 0.02, BX - 5.15, fl + 0.71, z + s * 0.98 + 0.02, false);   // side panels
-    box(null, BX - 6.05, fl, z - 1.05, BX - 5.1, fl + 0.75, z + 1.05);
-    addGeo(MAT.console, new RoundedBoxGeometry(0.1, 0.56, 1.5, 2, 0.03).rotateZ(0.22).translate(BX - 5.88, fl + 1.04, z));   // display housing, leaning back 13°
-    addGeo(MAT.station, stationQuad(i, 1.28, 0.48).rotateY(Math.PI / 2).rotateZ(0.22).translate(BX - 5.88 + 0.052 * Math.cos(0.22), fl + 1.04 + 0.052 * Math.sin(0.22), z));
-    box(MAT.console, BX - 5.5, fl + 0.75, z - 0.24, BX - 5.33, fl + 0.77, z + 0.24, false, 0.008);   // keyboard
-    const cx = BX - 4.75;   // chair: five-star base, gas column, padded seat and back (back toward the room)
+  box(MAT.struct, BX - bx, -1, BZ - bz - 1, ex, bh, BZ - bz); box(MAT.struct, BX - bx, -1, BZ + bz, ex, bh, BZ + bz + 1);
+  for (const [z0, z1] of [[BZ - bz - 1, BZ - 0.6], [BZ + 0.6, BZ + bz + 1]]) box(MAT.struct, ex, -1, z0, ex + 1, wy0, z1);   // under the sills
+  box(MAT.struct, ex, wy1, BZ - bz - 1, ex + 1, bh, BZ + bz + 1); box(MAT.struct, ex, 2.1, BZ - 0.6, ex + 1, wy1, BZ + 0.6);   // over the windows, door lintel
+  for (const [z0, z1] of [[BZ - bz - 1, WIN[0][0]], [WIN[0][1], BZ - 0.6], [BZ + 0.6, WIN[1][0]], [WIN[1][1], BZ + bz + 1]]) box(MAT.struct, ex, wy0, z0, ex + 1, wy1, z1);   // piers
+  box(MAT.struct, BX - bx - 1, bh, BZ - bz - 1, ex + 1, bh + 1.5, BZ + bz + 1);
+  for (const [z0, z1] of WIN) {   // laminated glass in bronze frames (mullions every 1.1 m), oak sills
+    addGeo(MAT.glass, new THREE.PlaneGeometry(z1 - z0, wy1 - wy0).rotateY(Math.PI / 2).translate(ex + 0.5, (wy0 + wy1) / 2, (z0 + z1) / 2)); box(null, ex, wy0, z0, ex + 1, wy1, z1);
+    for (let z = z0; z <= z1 + 1e-6; z += (z1 - z0) / 4) box(MAT.console, ex + 0.44, wy0, z - 0.04, ex + 0.56, wy1, z + 0.04, false);
+    for (const y of [wy0, wy1]) box(MAT.console, ex + 0.44, y - 0.04, z0, ex + 0.56, y + 0.04, z1, false);
+    box(MAT.desk, ex - 0.08, wy0 - 0.04, z0 - 0.05, ex + 0.46, wy0, z1 + 0.05, false, 0.01);
+  }
+  // interior: cream plaster above an oak wainscot (to sill height), plaster ceiling, carpet
+  const lin = (x0, z0, x1, z1, y0, y1) => box(MAT.wall, x0, y0, z0, x1, y1, z1, false);
+  const wain = (x0, z0, x1, z1) => { box(MAT.desk, x0, fl, z0, x1, wy0, z1, false); };
+  lin(BX - bx, BZ - bz, BX - bx + 0.02, BZ + bz, wy0, bh); wain(BX - bx, BZ - bz, BX - bx + 0.03, BZ + bz);
+  lin(BX - bx, BZ - bz, ex, BZ - bz + 0.02, wy0, bh); wain(BX - bx, BZ - bz, ex, BZ - bz + 0.03);
+  lin(BX - bx, BZ + bz - 0.02, ex, BZ + bz, wy0, bh); wain(BX - bx, BZ + bz - 0.03, ex, BZ + bz);
+  lin(ex - 0.02, BZ - bz, ex, BZ + bz, wy1, bh); for (const [z0, z1] of [[BZ - bz, BZ - 0.6], [BZ + 0.6, BZ + bz]]) wain(ex - 0.03, z0, ex, z1);
+  for (const [z0, z1] of [[BZ - bz, WIN[0][0]], [WIN[0][1], BZ - 0.6], [BZ + 0.6, WIN[1][0]], [WIN[1][1], BZ + bz]]) lin(ex - 0.02, z0, ex, z1, wy0, wy1);
+  for (const z of [BZ - 0.68, BZ + 0.6]) box(MAT.desk, ex - 0.06, fl, z, ex, 2.18, z + 0.08, false);   // door casing
+  box(MAT.desk, ex - 0.06, 2.1, BZ - 0.68, ex, 2.18, BZ + 0.68, false);
+  addGeo(MAT.ceil, new THREE.PlaneGeometry(2 * bx, 2 * bz).rotateX(Math.PI / 2).translate(BX, bh - 0.005, BZ));
+  addGeo(MAT.carpet, new THREE.PlaneGeometry(2 * bx, 2 * bz).rotateX(-Math.PI / 2).translate(BX, fl + 0.003, BZ));
+  for (const x of [BX - 7, BX - 2, BX + 3, BX + 7.5]) for (const dz of [-3, 3]) addGeo(MAT.lightp, new THREE.PlaneGeometry(1.2, 0.6).rotateX(Math.PI / 2).translate(x, bh - 0.012, BZ + dz));
+  const chair = (cx, z, dir) => {   // swivel chair, its back toward -dir (dir +1: you face +X)
     addGeo(MAT.console, new THREE.CylinderGeometry(0.3, 0.32, 0.05, 5).translate(cx, fl + 0.03, z));
     addGeo(MAT.steel, new THREE.CylinderGeometry(0.03, 0.03, 0.4, 12).translate(cx, fl + 0.25, z));
     addGeo(MAT.seat, new RoundedBoxGeometry(0.48, 0.09, 0.46, 2, 0.035).translate(cx, fl + 0.48, z));
-    addGeo(MAT.seat, new RoundedBoxGeometry(0.08, 0.5, 0.44, 2, 0.035).rotateZ(-0.12).translate(cx + 0.24, fl + 0.82, z));
-    box(null, cx - 0.25, fl, z - 0.25, cx + 0.3, fl + 1.05, z + 0.25);
-    C.consoles.push(new THREE.Vector3(BX - 5.6, 1, z));
+    addGeo(MAT.seat, new RoundedBoxGeometry(0.08, 0.5, 0.44, 2, 0.035).rotateZ(0.12 * dir).translate(cx - 0.24 * dir, fl + 0.82, z));
+    box(null, cx - 0.28, fl, z - 0.25, cx + 0.28, fl + 1.05, z + 0.25);
+  };
+  // consoles, all facing the windows (+X): the flight director's desk at the back, two operator desks at the glass
+  C.consoles = [];
+  for (const [i, xo, z] of [[0, BX + 3.6, BZ], [1, BX + 7.6, BZ - 3.3], [2, BX + 7.6, BZ + 3.3]]) {   // xo: the desk's front edge (your side)
+    box(MAT.desk, xo, fl + 0.71, z - 1.05, xo + 0.95, fl + 0.75, z + 1.05, false, 0.015);   // worktop at 0.75 m
+    box(MAT.console, xo + 0.65, fl, z - 1.0, xo + 0.95, fl + 0.71, z + 1.0, false, 0.02);   // cabinet under the display (leg room in front)
+    for (const sd of [-1, 1]) box(MAT.console, xo + 0.05, fl, z + sd * 0.98 - 0.02, xo + 0.65, fl + 0.71, z + sd * 0.98 + 0.02, false);
+    box(null, xo, fl, z - 1.05, xo + 0.95, fl + 0.75, z + 1.05);
+    const hx = xo + 0.8, hy = fl + 0.99, tl = 0.22;   // display housing, leaning back 13°
+    addGeo(MAT.console, new RoundedBoxGeometry(0.1, 0.52, 1.5, 2, 0.03).rotateZ(-tl).translate(hx, hy, z));
+    addGeo(MAT.station, stationQuad(i, 1.28, 0.48).rotateY(-Math.PI / 2).rotateZ(-tl).translate(hx - 0.052 * Math.cos(tl), hy + 0.052 * Math.sin(tl), z));
+    box(MAT.console, xo + 0.28, fl + 0.75, z - 0.24, xo + 0.45, fl + 0.77, z + 0.24, false, 0.008);   // keyboard
+    chair(xo - 0.35, z, 1);
+    C.consoles.push(new THREE.Vector3(xo + 0.5, 1, z));
   }
-  for (const x of [BX - 5, BX + 2]) for (const dz of [-3.5, 0, 3.5]) addGeo(MAT.lightp, new THREE.PlaneGeometry(1.2, 0.6).rotateX(Math.PI / 2).translate(x, bh - 0.01, BZ + dz));
-  box(MAT.console, BX - bx, 2.05, BZ - 1.32, BX - bx + 0.06, 2.65, BZ + 1.32, false, 0.02);   // wall clock
-  addGeo(MAT.station, stationQuad(4, 2.4, 0.45).rotateY(Math.PI / 2).translate(BX - bx + 0.062, 2.35, BZ));
+  C.roomLamp = new THREE.PointLight(0xffd2a0, 0, 16, 2); C.roomLamp.position.set(BX + 1, 3.3, BZ);   // the ceiling panels (~3000 K), on while you are inside
+  box(MAT.console, ex - 0.06, 3.07, BZ - 1.32, ex, 3.63, BZ + 1.32, false, 0.02);   // countdown clock over the door
+  addGeo(MAT.station, stationQuad(4, 2.4, 0.45).rotateY(-Math.PI / 2).translate(ex - 0.062, 3.35, BZ));
+  // lounge (north-west corner): rug, sofa, coffee table, reading lamp, the world map with the site pinned
+  addGeo(MAT.rug, new THREE.PlaneGeometry(3.4, 4.2).rotateX(-Math.PI / 2).translate(BX - 8.1, fl + 0.006, BZ - 3.6));
+  const sx = BX - bx + 0.48, sz = BZ - 3.8;
+  addGeo(MAT.sofa, new RoundedBoxGeometry(0.9, 0.4, 2.4, 2, 0.05).translate(sx, fl + 0.22, sz));
+  for (const d of [-0.58, 0.58]) addGeo(MAT.sofa, new RoundedBoxGeometry(0.66, 0.16, 1.14, 3, 0.07).translate(sx + 0.1, fl + 0.49, sz + d));
+  addGeo(MAT.sofa, new RoundedBoxGeometry(0.22, 0.52, 2.3, 3, 0.09).rotateZ(-0.12).translate(sx - 0.33, fl + 0.72, sz));
+  for (const d of [-1.12, 1.12]) addGeo(MAT.sofa, new RoundedBoxGeometry(0.9, 0.62, 0.18, 3, 0.08).translate(sx, fl + 0.31, sz + d));
+  box(null, sx - 0.45, fl, sz - 1.2, sx + 0.45, fl + 0.62, sz + 1.2);
+  box(MAT.desk, BX - 8.1, fl + 0.4, sz - 0.55, BX - 7.5, fl + 0.44, sz + 0.55, true, 0.012);   // coffee table
+  for (const [dx, dz] of [[-0.25, -0.5], [-0.25, 0.5], [0.25, -0.5], [0.25, 0.5]]) addGeo(MAT.steel, new THREE.CylinderGeometry(0.015, 0.015, 0.4, 8).translate(BX - 7.8 + dx, fl + 0.2, sz + dz));
+  for (const dz of [-0.2, 0.15]) addGeo(MAT.seat, new THREE.CylinderGeometry(0.042, 0.038, 0.1, 16).translate(BX - 7.85, fl + 0.49, sz + dz));   // mugs
+  { const lx = BX - 9.45, lz = BZ - 1.2;   // floor lamp
+    addGeo(MAT.console, new THREE.CylinderGeometry(0.16, 0.18, 0.03, 24).translate(lx, fl + 0.015, lz));
+    addGeo(MAT.steel, new THREE.CylinderGeometry(0.012, 0.012, 1.5, 8).translate(lx, fl + 0.77, lz));
+    addGeo(MAT.shade, new THREE.CylinderGeometry(0.15, 0.22, 0.3, 24, 1, true).translate(lx, fl + 1.6, lz)); box(null, lx - 0.2, fl, lz - 0.2, lx + 0.2, fl + 1.8, lz + 0.2); }
+  { const mz = BZ - 3.8, my = 2.35, mw = 2.2;   // world map: u = east longitude, v = north latitude; pin at the site
+    box(MAT.desk, BX - bx, my - 0.6, mz - 1.15, BX - bx + 0.04, my + 0.6, mz + 1.15, false, 0.01);
+    addGeo(MAT.wmap, new THREE.PlaneGeometry(mw, mw / 2).rotateY(Math.PI / 2).translate(BX - bx + 0.045, my, mz));
+    addGeo(MAT.pin, new THREE.SphereGeometry(0.018, 12, 8).translate(BX - bx + 0.06, my + (SITE_LAT / D2R) / 180 * mw / 2, mz - (SITE_LON / D2R) / 360 * mw)); }
+  // kitchenette (south-west corner): base units with a stone top, wall cabinets, coffee machine, refrigerator; a round table by it
+  { const kz = BZ + bz, kx0 = BX - bx, kx1 = BX - 6.6;
+    box(MAT.desk, kx0, fl + 0.1, kz - 0.6, kx1, fl + 0.88, kz, true, 0.01); box(MAT.console, kx0, fl, kz - 0.55, kx1, fl + 0.1, kz, false);
+    box(MAT.counter, kx0, fl + 0.88, kz - 0.63, kx1, fl + 0.92, kz, false, 0.008);
+    box(MAT.desk, kx0, 1.55, kz - 0.35, kx1, 2.25, kz, false, 0.01);
+    box(MAT.console, BX - 9.4, fl + 0.92, kz - 0.45, BX - 9.05, fl + 1.32, kz - 0.1, false, 0.03);   // coffee machine
+    addGeo(MAT.steel, new THREE.CylinderGeometry(0.06, 0.06, 0.14, 16).translate(BX - 9.22, fl + 1.0, kz - 0.4));
+    for (const x of [BX - 8.6, BX - 8.45]) addGeo(MAT.seat, new THREE.CylinderGeometry(0.042, 0.038, 0.1, 16).translate(x, fl + 0.97, kz - 0.35));
+    box(MAT.white, kx1 + 0.05, fl, kz - 0.7, kx1 + 0.75, fl + 1.8, kz, true, 0.03);   // refrigerator
+    box(MAT.steel, kx1 + 0.08, fl + 0.9, kz - 0.72, kx1 + 0.11, fl + 1.5, kz - 0.7, false);
+    const tx = BX - 7.6, tz = BZ + 2.6;
+    addGeo(MAT.desk, new THREE.CylinderGeometry(0.55, 0.55, 0.04, 40).translate(tx, fl + 0.74, tz));
+    addGeo(MAT.steel, new THREE.CylinderGeometry(0.04, 0.04, 0.72, 12).translate(tx, fl + 0.37, tz));
+    addGeo(MAT.console, new THREE.CylinderGeometry(0.28, 0.3, 0.03, 24).translate(tx, fl + 0.015, tz)); box(null, tx - 0.4, fl, tz - 0.4, tx + 0.4, fl + 0.76, tz + 0.4);
+    chair(tx - 0.85, tz, 1); chair(tx + 0.85, tz, -1); }
+  { let sd = 11; const rnd = () => (sd = (Math.imul(sd, 1664525) + 1013904223) >>> 0) / 4294967296;   // bookshelf of flight-rule binders (north wall)
+    const x0 = BX - 4.2, x1 = BX - 2.2, z0 = BZ - bz, z1 = z0 + 0.34;
+    box(MAT.desk, x0, fl, z0, x0 + 0.03, fl + 2, z1, false); box(MAT.desk, x1 - 0.03, fl, z0, x1, fl + 2, z1, false); box(null, x0, fl, z0, x1, fl + 2, z1);
+    for (let k = 0; k < 5; k++) {
+      const y = fl + 0.05 + k * 0.48; box(MAT.desk, x0, y - 0.025, z0, x1, y, z1, false);
+      if (k === 4) break;
+      for (let x = x0 + 0.06; x < x1 - 0.12; ) { const w = 0.05 + 0.04 * rnd(); if (rnd() > 0.12) box(MAT.binder[(rnd() * 4) | 0], x, y, z0 + 0.04, x + w - 0.008, y + 0.3, z1 - 0.02, false); x += w; }
+    } }
   // ---------- Landing Zone 1 (LZ-1 class: a levelled concrete pad 2 km south-east of pad A, for boosters flying back)
   { const LX = 1500, LZ = 1500, hw = 40; let lo = Infinity, hi = -Infinity;
     for (let x = -hw; x <= hw; x += 10) for (let z = -hw; z <= hw; z += 10) { const y = terrainHLocal(LX + x, LZ + z) - ((LX + x) ** 2 + (LZ + z) ** 2) / (2 * RE); lo = Math.min(lo, y); hi = Math.max(hi, y); }
@@ -1342,7 +1413,7 @@ function buildComplex() {
   C.beacon = new THREE.Points(new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(C.beacons, 3)),
     new THREE.PointsMaterial({ color: 0xff1808, size: 6, sizeAttenuation: false, fog: false, toneMapped: false }));
   root.add(C.beacon);
-  C.teleports[2] = [VX + 40, 0.3, 40, -1.6]; C.teleports[3] = [ix0 + 2, 120, 0, -1.6]; C.teleports[4] = [BX + 6, 0.2, BZ, 1.6];
+  C.teleports[2] = [VX + 40, 0.3, 40, -1.6]; C.teleports[3] = [ix0 + 2, 120, 0, -1.6]; C.teleports[4] = [BX + 1.5, 0.2, BZ + 1.8, -1.75];
   let cx = 200; while (cx < 30000 && terrainHLocal(cx, 0) + SITE_ELEV > 0) cx += 25;   // beach: first water due east
   C.shoreX = cx; C.teleports[5] = [cx - 40, terrainHLocal(cx - 40, 0) - (cx - 40) ** 2 / (2 * RE), 0, -Math.PI / 2];
   scene.add(root); return root;
@@ -2976,7 +3047,7 @@ const _cg = new THREE.Vector3(), _cq = new THREE.Quaternion(), _cm = new THREE.M
 // stop (SpaceX Demo-1 flew a plush Earth). Here a 12 cm plush Earth (Blue Marble map) on a tether: a pendulum in the felt gravity
 // (minus the proper acceleration) with air drag (relaxes in 0.7 s) and the cabin fans' circulation; unstrapped, you can bat it.
 const COZY = { toy: new THREE.Group(), lamp: new THREE.PointLight(0xffdcb4, 0, 4, 2), line: null, p: new THREE.Vector3(), v: new THREE.Vector3(), spin: 0, t: 0, part: null };
-const COZY_I = 1.4;   // cabin lights, candela in scene units (sun 3.2): bright warm-white (~3800 K) like a flight deck's overhead panels
+const COZY_I = 1.4, ROOM_I = 12;   // cabin lights, candela in scene units (sun 3.2): bright warm-white (~3800 K) like a flight deck's overhead panels; control room panels: ~1.2 at the desks 3.4 m below
 {
   const ink = new THREE.MeshStandardMaterial({ color: 0x111111, roughness: 0.6 });
   const fleece = new THREE.MeshStandardMaterial({ map: PLUSH_TX, color: new THREE.Color(2, 2, 2), roughness: 1 });   // printed fleece, brighter than the real albedo
@@ -5131,7 +5202,8 @@ function place() {
   // eye adaptation: exposure follows the light reaching the eye (sun through the air and clouds, sky; in a cabin the windows let in
   // ~12 % and the cabin lamp adds its own), on a square-root law (night stays darker, but readable); dark-adapts in ~3 s, back in ~0.5 s
   const inCabin = mode === 'flight' && CAB.on && !MAP.on && !EVA.on && !WATCH.on, Eo = sun.intensity * (SKY.t[0] + SKY.t[1] + SKY.t[2]) / 3 + Math.PI * (SKY.z[1] + SKY.h[1]) / 2;
-  const La = inCabin ? 0.12 * Eo + 0.25 * COZY_I : Eo, now = performance.now(), dt = Math.min(0.1, (now - EYE.t) / 1000), ex = 1.4 * clamp(Math.sqrt(3.4 / Math.max(La, 1e-4)), 1, 10);
+  const inRoom = mode === 'foot' && Math.abs(P.x - C.bunker[0]) < 10 && Math.abs(P.z - C.bunker[1]) < 6 && P.feet < 4; C.roomLamp.intensity = inRoom ? ROOM_I : 0;
+  const La = inCabin ? 0.12 * Eo + 0.25 * COZY_I : inRoom ? 0.12 * Eo + 0.08 * ROOM_I : Eo, now = performance.now(), dt = Math.min(0.1, (now - EYE.t) / 1000), ex = 1.4 * clamp(Math.sqrt(3.4 / Math.max(La, 1e-4)), 1, 10);
   EYE.t = now; renderer.toneMappingExposure += (ex - renderer.toneMappingExposure) * (1 - Math.exp(-dt / (ex > renderer.toneMappingExposure ? 3 : 0.5)));
   // sky light and earthshine: the environment cube, refreshed every 30 frames (the sky changes slowly)
   if (++ENV.n >= 30 || Math.abs(sunUp - ENV.su) > 0.02) { ENV.n = 0; ENV.su = sunUp; envUpdate(_b, sunUp, air, cAlt); }   // and at once after a jump in time
@@ -5286,7 +5358,7 @@ function nodeLine() {
   return `\nNODE ${tn >= 0 ? 'in ' + fmtT(tn) : fmtT(-tn) + ' ago'}  Δv ${dl.toFixed(1)} m/s\nburn ${isFinite(bt) ? bt.toFixed(0) + ' s, start at T−' + fmtT(tn - bt / 2) : '— (no engine)'}`;
 }
 // =============================================================== boot + loop
-complexRoot = buildComplex();
+complexRoot = buildComplex(); complexRoot.add(C.roomLamp);   // in the scene from the start: no shader recompile when it lights
 updateEarth(); edInit(); resetVessel();
 { const q = new URLSearchParams(location.search); if (q.has('host')) begin(netHost, true); else if (q.get('join')) begin(() => netJoin(q.get('join')), true); }
 let last = performance.now();
