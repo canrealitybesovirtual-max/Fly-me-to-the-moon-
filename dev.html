@@ -98,6 +98,7 @@ import { VRButton } from 'three/addons/webxr/VRButton.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { clone as skClone } from 'three/addons/utils/SkeletonUtils.js';
+import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 
 // =============================================================== constants (SI, Float64)
 const MU = 3.986004418e14, RE = 6371000, OMEGA = 7.2921159e-5; // 464.6 m/s at the equator
@@ -429,9 +430,18 @@ const MAT = { struct: std(0x8a8d90, 0.6), tank: std(0x9a9a9a), engine: std(0x555
   cell: std(0x14203f, 0.2, 0.2),        // solar cells under cover glass
   shingle: std(0x2e2e32, 0.6, 0.6),     // oxidised René 41 shingles (Mercury-class pod)
   mli: std(0xe9e6dc, 0.85) };           // beta-cloth MLI blankets: habs, cupola
-MAT.cabin = std(0xe2dccd, 0.95); MAT.cabin.side = THREE.BackSide;   // cabin lining (off-white beta cloth): drawn from inside only, invisible from outside
+MAT.cabin = std(0xe6dfcc, 0.95); MAT.cabin.side = THREE.BackSide;   // cabin lining (off-white beta cloth): drawn from inside only, invisible from outside
 const SCREEN = document.createElement('canvas'); SCREEN.width = 1024; SCREEN.height = 512;
 MAT.screen = new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(SCREEN) });   // cockpit display: the flight numbers
+// cozy flight-deck look: cream padded couches, a charcoal console with rows of lit push-button lamps, warm ceiling light panels
+MAT.seat = std(0xe8e1d0, 0.9); MAT.console = std(0x1b1c1f, 0.55);
+MAT.lightp = new THREE.MeshBasicMaterial({ color: new THREE.Color(1.5, 1.38, 1.18) });   // diffuser panels (~3500 K), brighter than the lit walls
+{ const cv = document.createElement('canvas'); cv.width = 512; cv.height = 128; const x = cv.getContext('2d'); let sd = 7;
+  const rnd = () => (sd = (Math.imul(sd, 1664525) + 1013904223) >>> 0) / 4294967296, LAMP = ['#ffb347', '#fff2d8', '#ff5a3c', '#7dff9a', '#ffd23f'];
+  x.fillStyle = '#000'; x.fillRect(0, 0, 512, 128);
+  for (let b = 0; b < 4; b++) for (let r = 0; r < 4; r++) for (let c = 0; c < 6; c++) { x.fillStyle = rnd() < 0.55 ? LAMP[(rnd() * LAMP.length) | 0] : '#1e1b18'; x.fillRect(b * 128 + 10 + c * 19, 12 + r * 28, 13, 16); }
+  const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4;
+  MAT.keys = new THREE.MeshStandardMaterial({ color: 0x15161a, roughness: 0.5, emissive: 0xffffff, emissiveIntensity: 0.55, emissiveMap: t }); }
 
 // =============================================================== starfield (one draw call)
 const stars = (() => {
@@ -563,7 +573,7 @@ function detail(m, tx, s, k) {
 }
 { const P = detTex('assets/detail_paint.jpg'), Cl = detTex('assets/detail_cloth.jpg');   // painted steel and rocket paint (worn chips), beta cloth, carbon twill
   detail(MAT.struct, P, 0.5, 0.3); detail(MAT.inter, P, 0.5, 0.25); detail(MAT.paint, P, 0.25, 0.22);
-  detail(MAT.cabin, Cl, 2, 0.8); detail(MAT.mli, Cl, 2, 0.6); detail(MAT.carbon, detTex('assets/detail_carbon.jpg'), 8, 0.8); }
+  detail(MAT.cabin, Cl, 2, 0.8); detail(MAT.seat, Cl, 3, 0.7); detail(MAT.mli, Cl, 2, 0.6); detail(MAT.carbon, detTex('assets/detail_carbon.jpg'), 8, 0.8); }
 EARTH_DAY.colorSpace = THREE.SRGBColorSpace;
 for (const t of [EARTH_DAY, EARTH_NIGHT]) { t.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy()); t.wrapS = THREE.RepeatWrapping; }
 const WATER = (() => {   // 1 = ocean (ETOPO <= 0), 0.1° cells
@@ -1338,9 +1348,9 @@ const CABIN = {
   cap3: { prof: [[0.4, 1.6], [2.0, 1.33], [2.5, 1.22], [3.0, 1.07], [3.35, 0.75], [3.95, 0.42]], walk: true, seats: [[-0.62, 1.3, 0.45, 0], [0, 1.3, 0.45, 0], [0.62, 1.3, 0.45, 0]],
     in: [1.0, 2.0, 0], lamp: [0, 3.0, 0], plush: [0.35, 2.6, -0.5, 0.3], win: [[0, 2.25, -1.27, 0, 0, -1], [1.27, 2.25, 0, 1, 0, 0], [0, 2.25, 1.27, 0, 0, 1], [-1.27, 2.25, 0, -1, 0, 0]],
     bands: [[[0.4, 2.0], []], [[2.0, 2.5], [[0, 0.45], [Math.PI / 2, 0.45], [Math.PI, 0.45], [1.5 * Math.PI, 0.45]]], [[2.5, 3.95], []]] },
-  hab: { prof: [[0.3, 1.13], [4.2, 1.13]], walk: true, seats: [[-0.5, 1.95, 0, Math.PI / 2]], lock: [1.13, 2.3, 0.55, 0.4, 2.7],   // airlock: x from, x to, half width, floor, top
-    in: [1.75, 2.0, 0], lamp: [0, 3.6, 0], plush: [-0.6, 3.2, 0.4, 0.3], win: [[0, 1.7, -1.13, 0, 0, -1], [0, 1.7, 1.13, 0, 0, 1]],
-    bands: [[[0.3, 1.4], [[Math.PI / 2, 0.85]]], [[1.4, 2.0], [[Math.PI / 2, 0.85], [0, 0.4], [Math.PI, 0.4]]], [[2.0, 2.45], [[Math.PI / 2, 0.85]]], [[2.45, 4.2], []]] },
+  hab: { prof: [[0.3, 1.13], [4.2, 1.13]], walk: true, seats: [[-0.45, 1.95, -0.4, Math.PI / 2], [-0.45, 1.95, 0.4, Math.PI / 2]], lock: [1.13, 2.3, 0.55, 0.4, 2.7],   // airlock: x from, x to, half width, floor, top
+    in: [1.75, 2.0, 0], lamp: [0, 3.6, 0], plush: [-0.6, 3.2, 0.4, 0.3], win: [[-1.13, 2.22, 0, -1, 0, 0], [0, 1.7, -1.13, 0, 0, -1], [0, 1.7, 1.13, 0, 0, 1]],
+    bands: [[[0.3, 1.4], [[Math.PI / 2, 0.85]]], [[1.4, 2.0], [[Math.PI / 2, 0.85], [0, 0.4], [Math.PI, 0.4]]], [[2.0, 2.45], [[Math.PI / 2, 0.85], [1.5 * Math.PI, 0.75]]], [[2.45, 4.2], []]] },
   // Apollo CM (the scanned cabin): free volume above the aft bulkhead, up the tunnel; couches side by side, crew on their backs,
   // heads toward the side hatch (+Z), eyes up at the main display console (seat pitch 0.75 rad).
   cm: { prof: [[0.25, 1.05], [1.1, 1.1], [1.75, 1.15], [1.9, 0.75], [2.0, 0.45], [2.7, 0.42]], walk: true,
@@ -1361,17 +1371,30 @@ function cabinGeo(k, add) {
   }
   add('inter', new THREE.CircleGeometry(cabR(k, fl), 32).rotateX(-Math.PI / 2).translate(0, fl, 0));   // floor
   add('cabin', new THREE.CircleGeometry(cabR(k, ce), 24).rotateX(-Math.PI / 2).translate(0, ce, 0));   // ceiling (seen from below)
+  const pad = (w, h, d) => new RoundedBoxGeometry(w, h, d, 2, Math.min(w, h, d) * 0.35);   // padded upholstery
+  // console: charcoal board tilted toward the crew, the display above rows of lit push-button lamps (frame: faces +Z)
+  const desk = (w, h, tilt, ry, x, y, z) => { for (const [m, g] of [['console', new THREE.BoxGeometry(w + 0.1, h + 0.1, 0.06).translate(0, 0, -0.035)],
+    ['screen', new THREE.PlaneGeometry(w * 0.8, h * 0.55).translate(0, h * 0.2, 0)], ['keys', new THREE.PlaneGeometry(w, h * 0.32).translate(0, -h * 0.32, 0)]])
+    add(m, g.rotateX(tilt).rotateY(ry).translate(x, y, z)); };   // tilt > 0: the face leans toward the crew (a console above the eyes)
   if (k === 'pod1') {
-    add('struct', new THREE.BoxGeometry(0.45, 0.1, 0.5).translate(0, 0.35, 0.15));   // contour couch
-    add('screen', new THREE.PlaneGeometry(0.36, 0.2).rotateX(0.5).translate(0, 0.75, -0.33));
-  } else if (k === 'cap3') {
-    for (const [x] of C.seats) { add('struct', new THREE.BoxGeometry(0.5, 0.1, 0.55).translate(x, 0.85, 0.45)); add('struct', new THREE.BoxGeometry(0.5, 0.75, 0.1).rotateX(-0.35).translate(x, 1.2, 0.8)); }
-    add('struct', new THREE.BoxGeometry(1.5, 0.7, 0.06).rotateX(0.32).translate(0, 1.7, -0.78));
-    add('screen', new THREE.PlaneGeometry(1.2, 0.5).rotateX(0.32).translate(0, 1.7, -0.74));
-  } else {   // hab: control station on the -X wall, airlock room behind the door (+X)
-    add('struct', new THREE.BoxGeometry(0.06, 0.7, 1.2).translate(-1.08, 1.8, 0));
-    add('screen', new THREE.PlaneGeometry(1.0, 0.5).rotateY(Math.PI / 2).translate(-1.04, 1.85, 0));
-    add('cabin', new THREE.BoxGeometry(1.3, 2.3, 1.3).translate(1.75, 1.6, 0));
+    add('seat', pad(0.45, 0.12, 0.5).translate(0, 0.35, 0.15));   // contour couch
+    desk(0.4, 0.36, 0.5, 0, 0, 0.75, -0.3);
+    add('lightp', new THREE.RingGeometry(0.12, 0.2, 24).rotateX(Math.PI / 2).translate(0, ce - 0.005, 0));
+  } else {
+    for (const [x, ey, z, yaw] of C.seats) {   // couches: cushion, back, headrest, arms, pedestal to the floor (seat frame faces -Z)
+      const y = ey - 0.72, parts = [pad(0.54, 0.14, 0.56).translate(0, y, 0.05), pad(0.54, 0.8, 0.14).rotateX(-0.3).translate(0, y + 0.42, 0.38),
+        pad(0.34, 0.2, 0.13).rotateX(-0.3).translate(0, y + 0.9, 0.52), pad(0.08, 0.12, 0.46).translate(-0.31, y + 0.16, 0.08), pad(0.08, 0.12, 0.46).translate(0.31, y + 0.16, 0.08)];
+      if (y - 0.07 - fl > 0.05) parts.push(pad(0.3, y - 0.07 - fl, 0.3).translate(0, (y - 0.07 + fl) / 2, 0.1));
+      for (const g of parts) add('seat', g.rotateY(yaw).translate(x, 0, z));
+    }
+    if (k === 'cap3') {
+      desk(1.4, 0.7, 0.32, 0, 0, 1.68, -0.8); add('console', new THREE.BoxGeometry(0.45, 1.3 - fl, 0.3).translate(0, (1.3 + fl) / 2, -0.82));
+      add('lightp', new THREE.RingGeometry(0.22, 0.36, 32).rotateX(Math.PI / 2).translate(0, ce - 0.005, 0));
+    } else {   // hab: control station under the -X window, airlock room behind the door (+X)
+      desk(1.1, 0.6, -0.4, Math.PI / 2, -1.0, 1.65, 0); add('console', new THREE.BoxGeometry(0.3, 1.3 - fl, 0.5).translate(-0.98, (1.3 + fl) / 2, 0));
+      for (const x of [-0.45, 0.45]) add('lightp', new THREE.PlaneGeometry(0.22, 1.3).rotateX(Math.PI / 2).translate(x, ce - 0.005, 0));
+      add('cabin', new THREE.BoxGeometry(1.3, 2.3, 1.3).translate(1.75, 1.6, 0));
+    }
   }
 }
 // ---- Apollo-class command module: the Smithsonian's scans of Apollo 11 "Columbia" (assets/apollo_cm.glb by tools/make_capsule.mjs;
@@ -2695,8 +2718,8 @@ const _cg = new THREE.Vector3(), _cq = new THREE.Quaternion(), _cm = new THREE.M
 // ---- cozy cabin: a warm cabin light, and the zero-g indicator crews fly: a small plush toy that floats free the moment the engines
 // stop (SpaceX Demo-1 flew a plush Earth). Here a 12 cm plush Earth (Blue Marble map) on a tether: a pendulum in the felt gravity
 // (minus the proper acceleration) with air drag (relaxes in 0.7 s) and the cabin fans' circulation; unstrapped, you can bat it.
-const COZY = { toy: new THREE.Group(), lamp: new THREE.PointLight(0xffbb7a, 0, 4, 2), line: null, p: new THREE.Vector3(), v: new THREE.Vector3(), spin: 0, t: 0, part: null };
-const COZY_I = 0.9;   // lamp, candela in scene units (sun 3.2 lux-units): ~a fifth of daylight on the panels a metre away, warm 3200 K
+const COZY = { toy: new THREE.Group(), lamp: new THREE.PointLight(0xffdcb4, 0, 4, 2), line: null, p: new THREE.Vector3(), v: new THREE.Vector3(), spin: 0, t: 0, part: null };
+const COZY_I = 1.4;   // cabin lights, candela in scene units (sun 3.2): bright warm-white (~3800 K) like a flight deck's overhead panels
 {
   const ink = new THREE.MeshStandardMaterial({ color: 0x111111, roughness: 0.6 });
   const fleece = new THREE.MeshStandardMaterial({ map: PLUSH_TX, color: new THREE.Color(2, 2, 2), roughness: 1 });   // printed fleece, brighter than the real albedo
@@ -2788,9 +2811,10 @@ function cabEye(out) {   // eye in ECI and the camera quaternion (head yaw / pit
   return _cq.setFromAxisAngle(Y_AXIS, CAB.part.ry).premultiply(vessel.q);
 }
 function screenDraw() {   // the cockpit display: the flight HUD on the console (all cabins share one canvas)
-  const x = SCREEN.getContext('2d'); x.fillStyle = '#1a1a1a'; x.fillRect(0, 0, 1024, 512); x.fillStyle = '#e0e0e0'; x.font = '22px monospace';
+  const x = SCREEN.getContext('2d'); x.fillStyle = '#08160d'; x.fillRect(0, 0, 1024, 512); x.fillStyle = '#9ff0b0'; x.font = '26px monospace';   // green phosphor CRT
   const L = (hud.textContent + '\n' + hud2.textContent).split('\n');
-  for (let i = 0; i < L.length && i < 40; i++) x.fillText(L[i], i < 20 ? 14 : 524, 30 + (i % 20) * 24);
+  for (let i = 0; i < L.length && i < 32; i++) x.fillText(L[i], i < 16 ? 16 : 528, 36 + (i % 16) * 30);
+  x.fillStyle = 'rgba(0,0,0,0.25)'; for (let y = 0; y < 512; y += 4) x.fillRect(0, y, 1024, 2);   // scan lines
   MAT.screen.map.needsUpdate = true;
 }
 // ---- EVA: out through the hab's airlock, or the capsule / pod hatch (the whole cabin is let down to vacuum), only in free
@@ -4787,6 +4811,11 @@ function place() {
   skyL(camECI, _b, SKY.z); skyL(camECI, _c, SKY.h);
   cloudLight(EARTH_U.uCamE.value, cAlt, sunUp); sun.intensity = SUN_E * CL.sun * moonVeil(camECI);   // and through the clouds, and the Moon in an eclipse
   moonPlace(cAlt);
+  // eye adaptation: exposure follows the light reaching the eye (sun through the air and clouds, sky; in a cabin the windows let in
+  // ~12 % and the cabin lamp adds its own), on a square-root law (night stays darker, but readable); dark-adapts in ~3 s, back in ~0.5 s
+  const inCabin = mode === 'flight' && CAB.on && !MAP.on && !EVA.on && !WATCH.on, Eo = sun.intensity * (SKY.t[0] + SKY.t[1] + SKY.t[2]) / 3 + Math.PI * (SKY.z[1] + SKY.h[1]) / 2;
+  const La = inCabin ? 0.12 * Eo + 0.25 * COZY_I : Eo, now = performance.now(), dt = Math.min(0.1, (now - EYE.t) / 1000), ex = 1.4 * clamp(Math.sqrt(3.4 / Math.max(La, 1e-4)), 1, 10);
+  EYE.t = now; renderer.toneMappingExposure += (ex - renderer.toneMappingExposure) * (1 - Math.exp(-dt / (ex > renderer.toneMappingExposure ? 3 : 0.5)));
   // sky light and earthshine: the environment cube, refreshed every 30 frames (the sky changes slowly)
   if (++ENV.n >= 30 || Math.abs(sunUp - ENV.su) > 0.02) { ENV.n = 0; ENV.su = sunUp; envUpdate(_b, sunUp, air, cAlt); }   // and at once after a jump in time
   // aerial haze for nearby things (the sky shader does the Earth): ~40 km visibility at sea level; fog mixes after tone
@@ -4796,6 +4825,7 @@ function place() {
   cloudPlace(EARTH_U.uCamE.value, cAlt);
   stars.visible = CL.z[2] < 0.004; stars.position.copy(camera.position);   // a sky brighter than deep twilight hides them
 }
+const EYE = { t: 0 };
 const SKY = { t: [0, 0, 0], z: [0, 0, 0], h: [0, 0, 0], d: [0, 0, 0], st: [0, 0, 0], tau: [0, 0, 0], ts: [0, 0, 0] };   // scratch, no per-frame allocation
 const toScreen = L => { const x = L * renderer.toneMappingExposure / 0.6, y = clamp(x * (2.51 * x + 0.03) / (x * (2.43 * x + 0.59) + 0.14), 0, 1); return y <= 0.0031308 ? 12.92 * y : 1.055 * y ** (1 / 2.4) - 0.055; };   // ACES fit + sRGB
 function skyL(p, d, out) {   // CPU twin of the sky shader (single scattering, 16 steps): radiance along d from ECI point p (m)
