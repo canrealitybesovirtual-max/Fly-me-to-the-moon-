@@ -111,7 +111,7 @@ Fixed in pass 2:
 - Staging confusion → auto staging by stack depth (engines deepest first, decoupler fires with the next ignition, separators / fairings after, chutes last); drag chips for manual; HUD lists what the next stage does; Δv / TWR / burn time per burn from a staged burn-out simulation.
 
 Planned (each later pass must add its part):
-- Pass 4 done. Art pass (approved): 1 Earth + atmosphere (done), 2 launch complex + part materials (done), 3 engine plumes / re-entry plasma / smoke (done), 4 clouds (done). Moon pass: M1 ephemerides, n-body flight, map, landing (done); M2 craters, shadows, 1/6 g walking, Moon landing assist (done); M3 lunar contracts, free return, 11 km/s re-entry (done). Art step 5: scanned Apollo CM + cozy cabins (done). Cozy step: windows, simple HUD (done). Art step 6: detail textures + tower lights (done). Fun step: sound, shake, milestones (done). Cozy flight deck + eye adaptation (done). Interior redo + smooth geometry (done). Shadows + relief textures (done). Real-hardware exterior detail (done).
+- Pass 4 done. Art pass (approved): 1 Earth + atmosphere (done), 2 launch complex + part materials (done), 3 engine plumes / re-entry plasma / smoke (done), 4 clouds (done). Moon pass: M1 ephemerides, n-body flight, map, landing (done); M2 craters, shadows, 1/6 g walking, Moon landing assist (done); M3 lunar contracts, free return, 11 km/s re-entry (done). Art step 5: scanned Apollo CM + cozy cabins (done). Cozy step: windows, simple HUD (done). Art step 6: detail textures + tower lights (done). Fun step: sound, shake, milestones (done). Cozy flight deck + eye adaptation (done). Interior redo + smooth geometry (done). Shadows + relief textures (done). Real-hardware exterior detail (done). Map design: handrails + pad furniture (done).
 
 ## Pass log
 ### Pass 1 (done; in-game check needed)
@@ -332,3 +332,9 @@ Planned (each later pass must add its part):
 - Capsule (Dragon class): four faired SuperDraco pairs with nozzles, four Draco quads on the upper cone, nose-cap hinge line.
 - Landing legs: tapered carbon box beam, telescoping damper (cylinder + piston rod, knee ball), dished foot pad on a socket; foot position unchanged.
 - Tested headless: pad views (lettering reads bottom to top, raceway, rings, domes, legs, bells from below); regressions pass.
+
+### Map design: handrails + pad furniture (done; in-game check needed)
+- Guard rails to OSHA 1910.29 sizes: 48 mm safety-yellow pipe, top rail 1.07 m, mid rail 0.53 m, posts about every 2 m, toe board; stair handrails at 0.9 m on both sides of every flight, landings railed on three sides; pad-deck edge rails (open where the crawlerway arrives), rails round the flame trench.
+- Crawlerway ramp is solid earth fill (a wedge to below grade) with sloped edge rails.
+- Pad furniture at real scale: lightning mast with beacon on the gantry roof; water tower (6.5 m sphere at 60 m, battered braced legs, riser, 1.4 m water main to the pad); propellant farm (9.5 m LOX sphere on 8 braced columns, three horizontal RP-1 tanks on saddles, a 2.6 m pipe rack carrying the LOX and RP-1 lines to the pad); four 40 m floodlight masts aimed at the pad, lit only at night (beacons too).
+- Tested headless: stairs, deck, ramp, farm, tower, floodlights; regressions pass.

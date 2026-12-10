@@ -450,6 +450,8 @@ const SCREEN = document.createElement('canvas'); SCREEN.width = 1024; SCREEN.hei
 MAT.screen = new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(SCREEN) });   // cockpit display: the flight numbers
 // cozy flight-deck look: cream padded couches, a charcoal console with rows of lit push-button lamps, warm ceiling light panels
 MAT.seat = std(0xe8e1d0, 0.9); MAT.console = std(0x1b1c1f, 0.55);
+MAT.rail = std(0xe8b923, 0.45); MAT.rail.metalness = 0.3;
+MAT.flood = new THREE.MeshBasicMaterial({ color: 0x666666 });   // floodlight lenses: lit at night (colour set each frame)   // safety-yellow powder-coated handrails (ANSI Z535.1)
 MAT.trim = std(0x4a4640, 0.7); MAT.trim.side = THREE.DoubleSide;   // padded window frames
 MAT.glass = std(0x0a0d11, 0.05);
 for (const m of [MAT.cabin, MAT.seat, MAT.console, MAT.trim]) m.envMapIntensity = 0.15;   // indoors: sky light only through the windows (~15 % of the sky in view)   // window panes from outside (front side only: from inside you look straight out)
@@ -607,7 +609,7 @@ function detail(m, tx, s, k, d) {
 }
 { const P = detTex('assets/detail_paint.jpg'), Cl = detTex('assets/detail_cloth.jpg'), Me = detTex('assets/detail_metal.jpg');
   // scale (1/m), strength, relief (m): painted steel (worn chips), rocket paint, beta cloth, carbon twill, brushed and oxidised metal, foam, ablator
-  detail(MAT.struct, P, 0.5, 0.3, 0.004); detail(MAT.inter, P, 0.5, 0.25, 0.003); detail(MAT.paint, P, 0.25, 0.22, 0.0015); detail(MAT.console, P, 1.5, 0.25, 0.001);
+  detail(MAT.struct, P, 0.5, 0.3, 0.004); detail(MAT.inter, P, 0.5, 0.25, 0.003); detail(MAT.paint, P, 0.25, 0.22, 0.0015); detail(MAT.console, P, 1.5, 0.25, 0.001); detail(MAT.rail, P, 2, 0.15, 0.0005);
   detail(MAT.cabin, Cl, 2, 0.8, 0.003); detail(MAT.seat, Cl, 3, 0.7, 0.004); detail(MAT.trim, Cl, 3, 0.5, 0.003); detail(MAT.mli, Cl, 2, 0.6, 0.004);
   detail(MAT.carbon, detTex('assets/detail_carbon.jpg'), 8, 0.8, 0.0008);
   for (const k of ['steel', 'alu', 'titanium', 'niobium', 'shingle']) detail(MAT[k], Me, 1.5, 0.6, 0.0006);
@@ -1070,6 +1072,11 @@ function ramp(mat, x0, z0, x1, z1, axis, c0, c1, h0, h1, thick, visThick) {
   ramps.push({ x0, z0, x1, z1, axis, c0, c1, h0, h1, thick });
   if (!mat) return;
   const run = c1 - c0, L = Math.hypot(run, h1 - h0), ang = Math.atan2(h1 - h0, Math.abs(run)) * Math.sign(run);
+  if (thick === Infinity) {   // solid ramp (earth fill between retaining walls): a wedge down to below grade
+    const g = new THREE.BoxGeometry(x1 - x0, 1, z1 - z0).translate((x0 + x1) / 2, 0, (z0 + z1) / 2), q = g.attributes.position;
+    for (let i = 0; i < q.count; i++) q.setY(i, q.getY(i) > 0 ? rampY({ axis, c0, c1, h0, h1 }, q.getX(i), q.getZ(i)) : -1);
+    g.computeVertexNormals(); addGeo(mat, g); return;
+  }
   const t = visThick ?? Math.min(thick, 1.5);
   if (axis === 'x') { const g = new THREE.BoxGeometry(L, t, z1 - z0); g.translate(0, -t / 2, 0); g.rotateZ(ang); g.translate((x0 + x1) / 2, (h0 + h1) / 2, (z0 + z1) / 2); addGeo(mat, g); }
   else { const g = new THREE.BoxGeometry(x1 - x0, t, L); g.translate(0, -t / 2, 0); g.rotateX(-ang); g.translate((x0 + x1) / 2, (h0 + h1) / 2, (z0 + z1) / 2); addGeo(mat, g); }
@@ -1079,15 +1086,25 @@ function rampY(r, x, z) { const c = r.axis === 'x' ? x : z; return r.h0 + (r.h1 
 function rail(x0, z0, x1, z1, y) {
   const t = 0.03, ax = Math.min(x0, x1), az = Math.min(z0, z1), bx = Math.max(x0, x1), bz = Math.max(z0, z1);
   box(null, ax - t, y, az - t, bx + t, y + 1.1, bz + t);
-  for (const [y0, y1, th] of [[1.04, 1.1, 0.05], [0.52, 0.56, 0.04], [0, 0.1, 0.012]]) box(MAT.struct, ax - th / 2, y + y0, az - th / 2, bx + th / 2, y + y1, bz + th / 2, false);
+  for (const [h, d] of [[1.07, 0.048], [0.53, 0.042]]) member(MAT.rail, ax, y + h, az, bx, y + h, bz, d, true);   // 48 mm top rail, mid rail
+  box(MAT.struct, ax - 0.006, y, az - 0.006, bx + 0.006, y + 0.1, bz + 0.006, false);   // toe board
   const n = Math.max(1, Math.round(Math.max(bx - ax, bz - az) / 2));
-  for (let i = 0; i <= n; i++) { const x = ax + (bx - ax) * i / n, z = az + (bz - az) * i / n; box(MAT.struct, x - 0.025, y, z - 0.025, x + 0.025, y + 1.04, z + 0.025, false); }
+  for (let i = 0; i <= n; i++) { const x = ax + (bx - ax) * i / n, z = az + (bz - az) * i / n; member(MAT.rail, x, y, z, x, y + 1.07, z, 0.048, true); }
 }
+// stair handrail along one side of a flight, from (za, ya) to (zb, yb) at x: 0.9 m above the nosings (OSHA 1910.29(f)), mid rail, posts ≤ 1.5 m;
+// to walking a thin wall the height of the flight
+function slopeRail(xa, ya, za, xb, yb, zb, h) {   // sloped rail along one axis, top rail h above the walking surface
+  box(null, Math.min(xa, xb) - 0.03, Math.min(ya, yb), Math.min(za, zb) - 0.03, Math.max(xa, xb) + 0.03, Math.max(ya, yb) + h + 0.1, Math.max(za, zb) + 0.03);
+  for (const [k, d] of [[1, 0.048], [0.5, 0.042]]) member(MAT.rail, xa, ya + h * k, za, xb, yb + h * k, zb, d, true);
+  const n = Math.max(1, Math.ceil(Math.hypot(xb - xa, zb - za) / 1.5));
+  for (let i = 0; i <= n; i++) { const f = i / n, x = xa + (xb - xa) * f, y = ya + (yb - ya) * f, z = za + (zb - za) * f; member(MAT.rail, x, y, z, x, y + h, z, 0.048, true); }
+}
+const handrail = (x, za, ya, zb, yb) => slopeRail(x, ya, za, x, yb, zb, 0.9);
 // a straight steel member between two points (square section th)
 const _bA = new THREE.Vector3(), _bU = new THREE.Vector3(0, 1, 0), _bQ = new THREE.Quaternion();
-function member(mat, x0, y0, z0, x1, y1, z1, th) {
+function member(mat, x0, y0, z0, x1, y1, z1, th, round = false) {   // round: a pipe of diameter th
   _bA.set(x1 - x0, y1 - y0, z1 - z0); const L = _bA.length();
-  addGeo(mat, new THREE.BoxGeometry(th, L, th).applyQuaternion(_bQ.setFromUnitVectors(_bU, _bA.divideScalar(L))).translate((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2));
+  addGeo(mat, (round ? new THREE.CylinderGeometry(th / 2, th / 2, L, 8, 1, true) : new THREE.BoxGeometry(th, L, th)).applyQuaternion(_bQ.setFromUnitVectors(_bU, _bA.divideScalar(L))).translate((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2));
 }
 // floor slab with rectangular holes
 function slab(mat, x0, x1, z0, z1, yTop, th, holes = []) {
@@ -1111,7 +1128,10 @@ function stairs(x0, x1, z0, z1, yA, yB) {
     box(MAT.struct, x0, yA + (s + 1) * rr - 0.1, z1 - (s + 1) * tread, xm - 0.03, yA + (s + 1) * rr, z1 - s * tread, false);
     box(MAT.struct, xm + 0.03, yA + rise + (s + 1) * rr - 0.1, zL + s * tread, x1, yA + rise + (s + 1) * rr, zL + (s + 1) * tread, false);
   }
-  box(MAT.struct, xm - 0.03, yA, zL, xm + 0.03, yB, z1);                 // divider between the flights
+  box(null, xm - 0.03, yA, zL, xm + 0.03, yB, z1);                      // between the flights: a handrail each side
+  handrail(x0 + 0.04, z1, yA, zL, yA + rise); handrail(xm - 0.06, z1, yA, zL, yA + rise);
+  handrail(x1 - 0.04, zL, yA + rise, z1, yB); handrail(xm + 0.06, zL, yA + rise, z1, yB);
+  rail(x0, z0, x0, zL, yA + rise); rail(x0, z0, x1, z0, yA + rise); rail(x1, z0, x1, zL, yA + rise);   // landing guard rails
 }
 
 class Elevator {   // car in a shaft hole [x0,x1]x[z0,z1]; door on the z1 side; levels = floor tops
@@ -1164,6 +1184,7 @@ function padAt(idx, oz) {
   ramp(MAT.struct, -9, oz - 8, 9, oz + 8, 'z', oz - 8, oz + 8, deck - 2, tf, 0.6, 0.6); // flame deflector
   box(MAT.ground, -10, -1, oz + 45, -9, 1.2, oz + 75); box(MAT.ground, 9, -1, oz + 45, 10, 1.2, oz + 75); // exit channel walls
   ramp(MAT.ground, -285, oz - 24, -45, oz + 24, 'x', -285, -45, 0, deck, Infinity, 1.5); // crawlerway ramp (5 %)
+  for (const z of [oz - 24, oz + 24]) slopeRail(-261, 1.2, z, -45, deck, z, 1.07);   // its edges, from 1.2 m of drop up to the deck
   // launch mount + hold-down table, 3 m over the deck; the crew arm swings to whichever level meets the hatch
   const lv = []; for (let y = deck; y <= deck + 6 * 13; y += 6) lv.push(y);
   const b = deck + 3;
@@ -1180,6 +1201,48 @@ function padAt(idx, oz) {
     for (const [p, q, r, u] of [[a, d, c, d], [a, e, c, e], [a, d, a, e], [c, d, c, e]]) { member(MAT.struct, p, ya, q, r, yb, u, 0.25); member(MAT.struct, r, ya, u, p, yb, q, 0.25); }
   }
   for (const y of [top + 0.6, lv[7]]) for (const [x, z] of [[GX0, GZ0], [GX1, GZ0], [GX0, GZ1], [GX1, GZ1]]) C.beacons.push(x, y, z);
+  { const zc = (GZ0 + GZ1) / 2;   // lightning mast on the roof (LC-39A class: a fibreglass mast and a steel air terminal), its own obstruction light
+    addGeo(MAT.paint, new THREE.CylinderGeometry(0.12, 0.35, 24, 16).translate(0, top + 12.4, zc)); member(MAT.steel, 0, top + 24.4, zc, 0, top + 27, zc, 0.04, true); C.beacons.push(0, top + 24.6, zc); }
+  // ---------- pad furniture, sized from real pads (LC-39A / SLC-40 class)
+  // guard rails at every drop: the 12 m mound edge (open at the crawlerway ramp) and the flame hole under the mount
+  rail(-45, oz - 45, 45, oz - 45, deck); rail(-45, oz + 45, 45, oz + 45, deck); rail(45, oz - 45, 45, oz + 45, deck);
+  rail(-45, oz - 45, -45, oz - 24, deck); rail(-45, oz + 24, -45, oz + 45, deck);
+  rail(-9, oz - 8, -9, oz + 8, deck); rail(9, oz - 8, 9, oz + 8, deck); rail(-9, oz - 8, 9, oz - 8, deck); rail(-9, oz + 8, 9, oz + 8, deck);
+  { const X = -100, Z = oz - 85, H = 60, R = 6.5, cy = H + 1.7;   // sound-suppression water tower: 1.15 million L sphere on four battered legs, X-braced
+    const off = y => 7 - 3.8 * y / (H - 3), L = [[-1, -1], [1, -1], [1, 1], [-1, 1]];
+    addGeo(MAT.paint, new THREE.SphereGeometry(R, 40, 24).translate(X, cy, Z)); box(null, X - 4.6, cy - 4.6, Z - 4.6, X + 4.6, cy + 4.6, Z + 4.6);
+    for (const [a, b] of L) { member(MAT.paint, X + a * 7, 0, Z + b * 7, X + a * 3.2, H - 3, Z + b * 3.2, 0.7, true); box(MAT.ground, X + a * 7 - 1, 0, Z + b * 7 - 1, X + a * 7 + 1, 0.6, Z + b * 7 + 1); }
+    for (let k = 0; k < 4; k++) { const y0 = (H - 3) * k / 4, y1 = (H - 3) * (k + 1) / 4, o0 = off(y0), o1 = off(y1);
+      for (let i = 0; i < 4; i++) { const [a, b] = L[i], [c, d] = L[(i + 1) % 4];
+        member(MAT.paint, X + a * o1, y1, Z + b * o1, X + c * o1, y1, Z + d * o1, 0.35, true);
+        member(MAT.paint, X + a * o0, y0, Z + b * o0, X + c * o1, y1, Z + d * o1, 0.2, true); member(MAT.paint, X + c * o0, y0, Z + d * o0, X + a * o1, y1, Z + b * o1, 0.2, true); } }
+    member(MAT.paint, X, 0, Z, X, cy - R + 0.2, Z, 1.2, true);   // riser
+    for (const [x0, z0, x1, z1] of [[X, Z, X, oz - 50], [X, oz - 50, -45, oz - 50]]) { member(MAT.steel, x0, 0.8, z0, x1, 0.8, z1, 1.4, true); box(null, Math.min(x0, x1) - 0.7, 0, Math.min(z0, z1) - 0.7, Math.max(x0, x1) + 0.7, 1.5, Math.max(z0, z1) + 0.7); }   // 1.4 m main to the pad
+  }
+  { const X = -85, Z = oz + 70;   // propellant farm: LOX sphere (3.4 million L class, 19 m) on 8 equator columns; three RP-1 tanks on saddles
+    box(MAT.ground, X - 12, 0, Z - 12, X + 12, 0.3, Z + 12); addGeo(MAT.paint, new THREE.SphereGeometry(9.5, 48, 28).translate(X, 12, Z)); box(null, X - 6.7, 5.3, Z - 6.7, X + 6.7, 18.7, Z + 6.7);
+    for (let k = 0; k < 8; k++) { const a = k * Math.PI / 4, x = X + 9.6 * Math.cos(a), z = Z + 9.6 * Math.sin(a), b = (k + 1) * Math.PI / 4;
+      member(MAT.struct, x, 0.3, z, x, 12, z, 0.6, true); box(null, x - 0.3, 0, z - 0.3, x + 0.3, 12, z + 0.3);
+      member(MAT.struct, x, 0.5, z, X + 9.6 * Math.cos(b), 7, Z + 9.6 * Math.sin(b), 0.15, true); }
+    for (const x of [X - 30, X - 36, X - 42]) {
+      addGeo(MAT.paint, new THREE.CylinderGeometry(1.8, 1.8, 16, 32).rotateX(Math.PI / 2).translate(x, 2.6, Z));
+      for (const e of [-8, 8]) addGeo(MAT.paint, new THREE.SphereGeometry(1.8, 24, 12, 0, 2 * Math.PI, 0, Math.PI / 2).scale(1, 0.5, 1).rotateX(Math.sign(e) * Math.PI / 2).translate(x, 2.6, Z + e));
+      for (const e of [-5, 5]) box(MAT.ground, x - 1.4, 0, Z + e - 0.4, x + 1.4, 1.4, Z + e + 0.4);
+      box(null, x - 1.8, 0, Z - 8.9, x + 1.8, 4.4, Z + 8.9); }
+    // pipe rack to the pad at 2.6 m (walk under it): vacuum-jacketed LOX line and the RP-1 line, T-frames every 6 m
+    const run = [[X, Z - 9.6, X, oz + 32], [X, oz + 32, -45, oz + 32]];
+    for (const [x0, z0, x1, z1] of run) { member(MAT.alu, x0, 2.9, z0, x1, 2.9, z1, 0.6, true); member(MAT.steel, x0 + (x0 === x1 ? 0.8 : 0), 2.8, z0 + (z0 === z1 ? 0.8 : 0), x1 + (x0 === x1 ? 0.8 : 0), 2.8, z1 + (z0 === z1 ? 0.8 : 0), 0.3, true);
+      const n = Math.ceil(Math.hypot(x1 - x0, z1 - z0) / 6);
+      for (let i = 0; i <= n; i++) { const x = x0 + (x1 - x0) * i / n, z = z0 + (z1 - z0) * i / n; box(MAT.struct, x - 0.12, 0, z - 0.12, x + 0.12, 2.5, z + 0.12, true, 0.02);
+        box(MAT.struct, x - (x0 === x1 ? 0.6 : 0.12), 2.5, z - (z0 === z1 ? 0.6 : 0.12), x + (x0 === x1 ? 1.3 : 0.12), 2.6, z + (z0 === z1 ? 1.3 : 0.12), false); } }
+    member(MAT.alu, -45, 2.9, oz + 32, -45, deck + 0.6, oz + 32, 0.6, true);   // up the mound wall
+  }
+  for (const [a, b] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) {   // floodlight masts: 40 m poles, a bank of 8 lamps aimed at the rocket
+    const x = 55 * a, z = oz + 55 * b, yaw = Math.atan2(-x, oz - z);
+    addGeo(MAT.struct, new THREE.CylinderGeometry(0.22, 0.45, 40, 16).translate(x, 20, z)); box(MAT.ground, x - 1.2, 0, z - 1.2, x + 1.2, 0.5, z + 1.2); box(null, x - 0.45, 0, z - 0.45, x + 0.45, 40, z + 0.45);
+    addGeo(MAT.struct, new RoundedBoxGeometry(4.2, 2.2, 0.35, 1, 0.05).rotateX(0.35).rotateY(yaw).translate(x, 40.5, z));
+    for (let i = 0; i < 8; i++) addGeo(MAT.flood, new THREE.CircleGeometry(0.4, 16).translate(-1.5 + (i % 4), i < 4 ? 0.5 : -0.5, 0.18).rotateX(0.35).rotateY(yaw).translate(x, 40.5, z));
+  }
   for (let k = 1; k < lv.length; k++) {
     const L = lv[k];
     slab(MAT.struct, GX0, GX1, GZ0, GZ1, L, 0.3, [stairH, elevH]);
@@ -5148,7 +5211,8 @@ renderer.setAnimationLoop(t => {
   const warp = simulate(fdt);
   if (vessel.status === 'pad' || vessel.status === 'landed' || vessel.status === 'splashed') attach();
   sndTick(t / 1000, mode === 'flight' && CAB.on && !WATCH.on && !EVA.on);
-  C.beacon.visible = t % 2000 < 600 && sunElev() < 0.05;   // obstruction lights: night only, 30 flashes a minute
+  const night = sunElev() < 0.05; C.beacon.visible = t % 2000 < 600 && night;   // obstruction lights: night only, 30 flashes a minute
+  MAT.flood.color.setRGB(night ? 9 : 0.4, night ? 8.6 : 0.4, night ? 7.6 : 0.4);   // floodlights: ~4000 K metal-halide at night
   place(); cozyTick(fdt, mode === 'flight' && CAB.on && !WATCH.on && !MAP.on && !EVA.on && vessel.parts.includes(CAB.part)); vigTick(fdt, VRC.vig && mode === 'flight' && renderer.xr.isPresenting); if (mode === 'build') { rig.updateMatrixWorld(true); complexRoot.updateMatrixWorld(true); edPointer(); }   // the site moves ~8 m a frame in ECI: pick with this frame's matrices
   smokeTick(fdt * warp); cloudTick(fdt * warp); netTick(fdt); remoteVessel(fdt); remoteAvatar(); touchUpdate();
   if (t > hudT) { hudT = t + 100; updateHud(warp); }
