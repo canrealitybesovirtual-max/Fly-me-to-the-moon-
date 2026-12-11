@@ -10,6 +10,10 @@ Game bible (shared doc): https://claude.ai/artifact/UwCz7M7ctDbXDHkKhfQNKF
 ## Cozy rule (user)
 - Cozy over complication. Don't over-complicate anything: comfy controls, good window views, easy UI. Realism stays, but the player sees the few numbers that matter and one suggestion at a time; everything else is one key away.
 
+## PS1 style rule (user, Dec 11)
+- Everything is drawn in the PS1 / PSX era style, on every device, for the look and for speed: 240-line frame with hard pixels, 15-bit colour with the PlayStation's 4x4 ordered dither, vertex wobble (pixel snapping), affine texture mapping, point-sampled textures, no anti-aliasing, no shadow maps. Physics and data stay fully realistic; only the rendering is period.
+- The hangar editor panel renders at full resolution (readable UI, cozy rule). VR keeps sub-pixel vertices (wobble in a headset sickens) and renders at half the headset's resolution.
+
 ## Multiplayer rules (PC, VR and phone cross-play, must stay compatible)
 - One protocol for every device (`NET_PROTO`; bump it on ANY message or physics-constant change; a mismatch refuses the link with "both reload").
 - Device-independent data only: people in the site-local frame (head pose; VR adds hand poses, PC hands are drawn at the sides), vessels in ECI (Earth-fixed when attached), craft as a parts list. Never send screen, input or device-specific values.
@@ -65,7 +69,7 @@ Game bible (shared doc): https://claude.ai/artifact/UwCz7M7ctDbXDHkKhfQNKF
 - Fixed `dt = 1/120` with an accumulator. Rendering is fully decoupled.
 
 ## Architecture Rules
-- `WebGLRenderer({ antialias: true, logarithmicDepthBuffer: true })`.
+- `WebGLRenderer({ antialias: false, logarithmicDepthBuffer: true })` (PS1 style: no anti-aliasing).
 - **Floating origin:** true positions are Float64. Rebase the scene when the ship is more than 2,000 m from the origin.
 - **Interiors:** the player moves inside a stationary local proxy box. Only the camera is transformed to world space, so walking stays stable under thrust and rotation.
 - EVA: zero-G jetpack exit through the airlock while in orbit.
@@ -111,7 +115,7 @@ Fixed in pass 2:
 - Staging confusion → auto staging by stack depth (engines deepest first, decoupler fires with the next ignition, separators / fairings after, chutes last); drag chips for manual; HUD lists what the next stage does; Δv / TWR / burn time per burn from a staged burn-out simulation.
 
 Planned (each later pass must add its part):
-- Pass 4 done. Art pass (approved): 1 Earth + atmosphere (done), 2 launch complex + part materials (done), 3 engine plumes / re-entry plasma / smoke (done), 4 clouds (done). Moon pass: M1 ephemerides, n-body flight, map, landing (done); M2 craters, shadows, 1/6 g walking, Moon landing assist (done); M3 lunar contracts, free return, 11 km/s re-entry (done). Art step 5: scanned Apollo CM + cozy cabins (done). Cozy step: windows, simple HUD (done). Art step 6: detail textures + tower lights (done). Fun step: sound, shake, milestones (done). Cozy flight deck + eye adaptation (done). Interior redo + smooth geometry (done). Shadows + relief textures (done). Real-hardware exterior detail (done). Map design: handrails + pad furniture (done). Cozy minimal consoles (done). Control room level design (done). Realistic site: roads, fences, real props (done).
+- Pass 4 done. Art pass (approved): 1 Earth + atmosphere (done), 2 launch complex + part materials (done), 3 engine plumes / re-entry plasma / smoke (done), 4 clouds (done). Moon pass: M1 ephemerides, n-body flight, map, landing (done); M2 craters, shadows, 1/6 g walking, Moon landing assist (done); M3 lunar contracts, free return, 11 km/s re-entry (done). Art step 5: scanned Apollo CM + cozy cabins (done). Cozy step: windows, simple HUD (done). Art step 6: detail textures + tower lights (done). Fun step: sound, shake, milestones (done). Cozy flight deck + eye adaptation (done). Interior redo + smooth geometry (done). Shadows + relief textures (done). Real-hardware exterior detail (done). Map design: handrails + pad furniture (done). Cozy minimal consoles (done). Control room level design (done). Realistic site: roads, fences, real props (done). PS1 style step 1: 240p, dither, wobble, affine textures, point sampling, no shadow maps (done).
 
 ## Pass log
 ### Pass 1 (done; in-game check needed)
@@ -356,4 +360,10 @@ Planned (each later pass must add its part):
 - In game (`PROP`, `prop()`, `fence()`, `camPole()`): one InstancedMesh per prop piece and site area (pad A, pad B, bunker, VAB: each frustum-culled), solid to walking by the rotated footprint. Wire is blended (fades to a haze at range instead of vanishing).
 - Each pad: a 2.4 m chain-link perimeter round pad, tower, water tower and farm (open where the crawlerway ramp passes), a gate toward the service road lined with barriers, CCTV poles on the corners and gate, power cabinets at the floodlight masts, hydrants, RP-1 drums by the fuel tanks.
 - Service roads (FHWA 3.65 m lanes, white edge and yellow centre lines, ambientCG Asphalt031 detail `assets/detail_asphalt.jpg`): bunker car park with stalls, lamps and a vehicle-barrier line facing the pads, a road east to a T with the road between the two pad gates, on into each pad. Bunker: condensers on wall brackets, a cabinet, a camera over the door. VAB door: hydrants, lamps, cabinets.
+
+### PS1 style, step 1: the renderer (done; in-game check needed)
+- User: all graphics PS1 / PSX era, for optimization. 240-line frame (`PS1_H`, `ps1Size`: pixel ratio = 240 / window height, CSS `pixelated` upscale), no MSAA. Built-in materials patched through `THREE.ShaderChunk`: `project_vertex` snaps clip-space xy to whole pixels (grid from the projection's aspect; off-axis headset eyes skip it) and carries (uv·w, w) so `map_fragment` samples screen-linear (affine, the PS1 warp); `dithering_*` = 8-bit colour + the PlayStation GPU's 4x4 offset table (−4..+3), truncated to 5 bits a channel. The Earth and Moon shaders use the same snap and dither.
+- Point sampling (`PX`, `pxMat`): colour, detail, canvas displays, Earth / Moon colour, the scanned CM and the site props (nearest texels, nearest mip). Data textures (air LUT, water mask, clouds, Moon normals) stay filtered.
+- Shadow maps removed (`shadowFit`, `shade()`, cast / receive flags): the PS1 had none; per-vertex Moon terrain shadows and cloud shadows on the Earth stay.
+- Hangar editor: full resolution while its panel is up (readable). VR: framebuffer scale 0.5, no vertex snap.
 

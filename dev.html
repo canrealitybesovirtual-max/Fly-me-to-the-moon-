@@ -364,12 +364,34 @@ function localToEcef(l, out) { return out.copy(l).applyQuaternion(siteQ).add(SIT
 function ecefToLocal(p, out) { return out.copy(p).sub(SITE_O).applyQuaternion(siteQi); }
 
 // =============================================================== renderer / scene
-const renderer = new THREE.WebGLRenderer({ antialias: true, logarithmicDepthBuffer: true });
+const renderer = new THREE.WebGLRenderer({ antialias: false, logarithmicDepthBuffer: true });
 renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.4;   // HDR sun / sky / night lights onto the screen; exposure ~ a daylight-adapted eye
 const MOBILE = matchMedia('(pointer: coarse)').matches || new URLSearchParams(location.search).has('mobile');   // phones / tablets: touch controls
-renderer.setPixelRatio(Math.min(devicePixelRatio, MOBILE ? 1.5 : 2));
-renderer.setSize(innerWidth, innerHeight);
-renderer.xr.enabled = true;
+// PS1-era look (user: the whole game, every device; it is also far cheaper): a 240-line frame upscaled with hard pixels, the
+// PlayStation GPU's 15-bit colour with its 4×4 ordered dither, vertices snapped to whole pixels (no sub-pixel precision: the
+// wobble), affine (screen-linear) texture mapping, point-sampled textures, no anti-aliasing and no shadow maps.
+const PS1_H = 240;
+let ps1Full = false;   // the hangar editor's panel is a 3D quad: drawn at full resolution so it stays readable (cozy rule)
+const ps1Size = () => { renderer.setPixelRatio(ps1Full ? Math.min(devicePixelRatio, 2) : PS1_H / innerHeight); renderer.setSize(innerWidth, innerHeight); };
+ps1Size(); renderer.domElement.style.imageRendering = 'pixelated';
+THREE.ShaderChunk.project_vertex += `
+if (gl_Position.w > 0.0 && projectionMatrix[2][0] == 0.0) {   // headset eyes (off-axis) keep sub-pixel precision: wobble in VR sickens
+  vec2 ps1G = vec2(${PS1_H / 2}.0 * projectionMatrix[1][1] / projectionMatrix[0][0], ${PS1_H / 2}.0);   // pixels per NDC unit
+  gl_Position.xy = floor(gl_Position.xy / gl_Position.w * ps1G + 0.5) / ps1G * gl_Position.w; }
+#ifdef USE_MAP
+  vAffUv = vec3(vMapUv * gl_Position.w, gl_Position.w);   // (uv·w, w), each interpolated with perspective: their ratio is screen-linear
+#endif`;
+THREE.ShaderChunk.uv_pars_vertex += '\n#ifdef USE_MAP\nvarying vec3 vAffUv;\n#endif';
+THREE.ShaderChunk.uv_pars_fragment += '\n#ifdef USE_MAP\nvarying vec3 vAffUv;\n#endif';
+THREE.ShaderChunk.map_fragment = THREE.ShaderChunk.map_fragment.replace('texture2D( map, vMapUv )', 'texture2D( map, vAffUv.xy / vAffUv.z )');
+THREE.ShaderChunk.dithering_pars_fragment = `vec3 ps1Dither(vec3 c) {   // 8-bit colour + the GPU's 4×4 offset table (−4…+3), truncated to 5 bits a channel
+  const float D[16] = float[16](-4.0, 0.0, -3.0, 1.0, 2.0, -2.0, 3.0, -1.0, -3.0, 1.0, -4.0, 0.0, 3.0, -1.0, 2.0, -2.0);
+  ivec2 p = ivec2(gl_FragCoord.xy) & 3;
+  return floor(clamp(floor(c * 255.0 + 0.5) + D[p.x + 4 * p.y], 0.0, 255.0) / 8.0) / 31.0; }`;
+THREE.ShaderChunk.dithering_fragment = 'gl_FragColor.rgb = ps1Dither(gl_FragColor.rgb);';
+const PX = t => { t.magFilter = THREE.NearestFilter; t.minFilter = THREE.NearestMipmapNearestFilter; return t; };   // point sampling
+const pxMat = m => { for (const k of ['map', 'normalMap', 'roughnessMap', 'metalnessMap', 'emissiveMap', 'aoMap']) if (m[k]) PX(m[k]); };
+renderer.xr.enabled = true; renderer.xr.setFramebufferScaleFactor(0.5);
 document.body.prepend(renderer.domElement);
 { const vb = VRButton.createButton(renderer); document.body.appendChild(vb);   // phones without a headset: no VR button over the touch controls
   if (MOBILE) navigator.xr?.isSessionSupported('immersive-vr').then(ok => { if (!ok) vb.remove(); }) ?? vb.remove(); }
@@ -377,24 +399,9 @@ const scene = new THREE.Scene();
 scene.fog = new THREE.FogExp2(0x000000, 0);
 const camera = new THREE.PerspectiveCamera(70, innerWidth / innerHeight, 0.05, 2e9);
 const rig = new THREE.Group(); rig.add(camera); scene.add(rig);   // XR: the headset pose is relative to the rig
-addEventListener('resize', () => { camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); renderer.setSize(innerWidth, innerHeight); });
+addEventListener('resize', () => { camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); ps1Size(); });
 
 const sun = new THREE.DirectionalLight(0xffffff, 2.6); scene.add(sun, sun.target);
-// sun shadows: one soft shadow map on a box round the eye (sized per situation: cabin, on foot, flight), texel-snapped so it does not
-// crawl as you move; drawn only while the sun is up and the map view is off (the map keeps its last frame, no shader change)
-renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFShadowMap; renderer.shadowMap.autoUpdate = false;
-sun.castShadow = true; sun.shadow.mapSize.setScalar(MOBILE ? 1024 : 2048); sun.shadow.bias = -0.0004;
-Object.assign(sun.shadow.camera, { near: 1, far: 700 });
-const SHD = { half: 0, p: new THREE.Vector3() };
-function shadowFit(half) {   // half-size of the shadowed box (m) round the eye; sun 350 m up its own ray
-  const c = sun.shadow.camera;
-  if (half !== SHD.half) { SHD.half = half; c.left = c.bottom = -half; c.right = c.top = half; c.updateProjectionMatrix(); sun.shadow.normalBias = half * 1.5 / sun.shadow.mapSize.x; }
-  const q = 2 * half / sun.shadow.mapSize.x; camera.getWorldPosition(SHD.p);
-  SHD.p.set(Math.round(SHD.p.x / q) * q, Math.round(SHD.p.y / q) * q, Math.round(SHD.p.z / q) * q);
-  sun.target.position.copy(SHD.p); sun.position.copy(SHD.p).addScaledVector(SUN, 350);
-}
-// every lit (standard) mesh casts and takes sun shadow; window glass lets the light through
-const shade = o => (o.traverse(x => { if (x.isMesh && x.material.isMeshStandardMaterial) { x.castShadow = !x.material.transparent && x.material !== MAT.glass && x.material !== MAT.decal; x.receiveShadow = true; } }), o);
 // sky light: scene.environment is a prefiltered cube of the sky around the camera (zenith / horizon radiance from the air
 // model, the lit ground or Earth below the horizon), so paint gets sky fill and metals reflect the sky. Rebuilt every 30 frames.
 const ENV = (() => {
@@ -447,10 +454,10 @@ const MAT = { struct: std(0x8a8d90, 0.6), tank: std(0x9a9a9a), engine: std(0x555
   mli: std(0xe9e6dc, 0.85) };           // beta-cloth MLI blankets: habs, cupola
 MAT.cabin = std(0xe6dfcc, 0.95); MAT.cabin.side = THREE.BackSide;   // cabin lining (off-white beta cloth): drawn from inside only, invisible from outside
 const SCREEN = document.createElement('canvas'); SCREEN.width = 1024; SCREEN.height = 384;
-MAT.screen = new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(SCREEN) });   // cockpit display: four big numbers and the one suggestion
+MAT.screen = new THREE.MeshBasicMaterial({ map: PX(new THREE.CanvasTexture(SCREEN)) });   // cockpit display: four big numbers and the one suggestion
 MAT.screen.map.colorSpace = THREE.SRGBColorSpace;
 const STATION = document.createElement('canvas'); STATION.width = 1536; STATION.height = 864;   // ground displays: 3 bunker consoles, the hangar console (768 x 288 each), the bunker wall clock (1536 x 288)
-MAT.station = new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(STATION) }); MAT.station.map.colorSpace = THREE.SRGBColorSpace;
+MAT.station = new THREE.MeshBasicMaterial({ map: PX(new THREE.CanvasTexture(STATION)) }); MAT.station.map.colorSpace = THREE.SRGBColorSpace;
 // cozy flight-deck look: cream padded couches, a charcoal console with rows of lit push-button lamps, warm ceiling light panels
 MAT.seat = std(0xe8e1d0, 0.9); MAT.console = std(0x1b1c1f, 0.55);
 MAT.desk = std(0x7a5a3c, 0.5); MAT.carpet = std(0x9c8670, 0.98);   // control room: walnut-laminate worktops and wainscot, warm brown carpet tiles
@@ -470,16 +477,16 @@ MAT.nozzle.side = MAT.niobium.side = THREE.DoubleSide;   // open bells: the insi
 { const cv = document.createElement('canvas'); cv.width = cv.height = 128; const x = cv.getContext('2d');   // one 156 mm monocrystalline cell: chamfered corners, 3 busbars, fine fingers
   x.fillStyle = '#c8ccd2'; x.fillRect(0, 0, 128, 128); x.fillStyle = '#14203f'; x.beginPath(); x.moveTo(12, 2); x.lineTo(116, 2); x.lineTo(126, 12); x.lineTo(126, 116); x.lineTo(116, 126); x.lineTo(12, 126); x.lineTo(2, 116); x.lineTo(2, 12); x.fill();
   x.fillStyle = 'rgba(200,205,215,0.35)'; for (let i = 6; i < 126; i += 4) x.fillRect(2, i, 124, 0.6); x.fillStyle = '#c8ccd2'; for (const u of [32, 64, 96]) x.fillRect(u - 1.5, 2, 3, 124);
-  const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(4.0 / 0.156, 1.2 / 0.156); t.anisotropy = 8;
+  const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(4.0 / 0.156, 1.2 / 0.156); PX(t);
   MAT.cell.map = t; MAT.cell.color.set(0xffffff); }
 { const cv = document.createElement('canvas'); cv.width = 160; cv.height = 1024; const x = cv.getContext('2d');   // vertical lettering on the first stage, read bottom to top
   x.translate(80, 512); x.rotate(-Math.PI / 2); x.font = 'bold 78px system-ui, sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillStyle = '#111';
   x.fillText('FLY ME TO THE MOON', 0, 0, 1000);
-  const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;
+  const t = PX(new THREE.CanvasTexture(cv)); t.colorSpace = THREE.SRGBColorSpace;
   MAT.decal = new THREE.MeshStandardMaterial({ map: t, alphaTest: 0.5, roughness: 0.5 }); }
 MAT.lightp = new THREE.MeshBasicMaterial({ color: new THREE.Color(1.5, 1.38, 1.18) });   // diffuser panels (~3500 K), brighter than the lit walls
 const KEYS = document.createElement('canvas'); KEYS.width = 512; KEYS.height = 128;   // the console's backlit keys: lit = on (same keys as the keyboard)
-MAT.keys = new THREE.MeshStandardMaterial({ color: 0x15161a, roughness: 0.5, emissive: 0xffffff, emissiveIntensity: 0.6, emissiveMap: new THREE.CanvasTexture(KEYS) });
+MAT.keys = new THREE.MeshStandardMaterial({ color: 0x15161a, roughness: 0.5, emissive: 0xffffff, emissiveIntensity: 0.6, emissiveMap: PX(new THREE.CanvasTexture(KEYS)) });
 MAT.keys.emissiveMap.colorSpace = THREE.SRGBColorSpace;
 
 // =============================================================== starfield (one draw call)
@@ -580,9 +587,9 @@ const atmo = [atmoPass(false), atmoPass(true)].map((m, i) => { const x = new THR
 // sky-light term; Lambert + GGX on water. One material per patch (its own centre, float32-safe).
 const TEXL = new THREE.TextureLoader();
 const EARTH_DAY = TEXL.load('assets/earth_day.jpg', () => { PLUSH_TX.needsUpdate = true; }), EARTH_NIGHT = TEXL.load('assets/earth_night.jpg');
-const PLUSH_TX = EARTH_DAY.clone(); PLUSH_TX.colorSpace = THREE.SRGBColorSpace;   // the cabin plush: same image (shared source), read as colour
+const PLUSH_TX = PX(EARTH_DAY.clone()); PLUSH_TX.colorSpace = THREE.SRGBColorSpace;   // the cabin plush: same image (shared source), read as colour
 MAT.wmap = new THREE.MeshStandardMaterial({ map: PLUSH_TX, roughness: 0.75 });   // the control room's framed world map (Blue Marble, equirectangular)
-{ const tx = TEXL.load('assets/concrete.jpg'); tx.colorSpace = THREE.SRGBColorSpace; tx.wrapS = tx.wrapT = THREE.RepeatWrapping; tx.anisotropy = 8;
+{ const tx = TEXL.load('assets/concrete.jpg'); tx.colorSpace = THREE.SRGBColorSpace; tx.wrapS = tx.wrapT = THREE.RepeatWrapping; PX(tx);
   MAT.ground.map = tx;   // ambientCG Concrete048 (CC0), 2 m tile, mapped triplanar in the complex's own frame (no UVs on the boxes)
   MAT.ground.onBeforeCompile = sh => {
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vOP, vON;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvOP = position; vON = normal;');
@@ -597,7 +604,7 @@ MAT.wmap = new THREE.MeshStandardMaterial({ map: PLUSH_TX, roughness: 0.75 });  
 }
 // Detail textures (ambientCG CC0, tools/make_detail_tex.py, mean luminance 0.5): albedo × mix(1, 2 × texel, k), the texel
 // mapped triplanar in the object frame at 1/s metres and again at 6.8/s (hides the tile repeat). Keeps each measured colour.
-const detTex = f => { const t = TEXL.load(f); t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 8; return t; };
+const detTex = f => { const t = PX(TEXL.load(f)); t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; return t; };
 // Relief: the texel luminance is also a height (depth d m at full contrast) for derivative bump mapping (Mikkelsen 2010,
 // "Bump mapping unparametrized surfaces on the GPU"): heights in metres, so the relief is the same size at every distance.
 const DET_BUMP = d => `#include <normal_fragment_maps>
@@ -626,7 +633,7 @@ function detail(m, tx, s, k, d) {
   detail(MAT.foam, detTex('assets/detail_foam.jpg'), 0.7, 0.7, 0.006); detail(MAT.pica, detTex('assets/detail_pica.jpg'), 0.8, 0.8, 0.005);
   detail(MAT.road, detTex('assets/detail_asphalt.jpg'), 0.5, 0.9, 0.002); }
 EARTH_DAY.colorSpace = THREE.SRGBColorSpace;
-for (const t of [EARTH_DAY, EARTH_NIGHT]) { t.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy()); t.wrapS = THREE.RepeatWrapping; }
+for (const t of [EARTH_DAY, EARTH_NIGHT]) { PX(t); t.wrapS = THREE.RepeatWrapping; }
 const WATER = (() => {   // 1 = ocean (ETOPO <= 0), 0.1° cells
   const G = DEM.g, d = new Uint8Array(G.nlat * G.nlon); for (let k = 0; k < d.length; k++) d[k] = G.h[k] <= -0.999 ? 255 : 0;
   const t = new THREE.DataTexture(d, G.nlon, G.nlat, THREE.RedFormat); t.minFilter = THREE.LinearMipmapLinearFilter; t.magFilter = THREE.LinearFilter; t.generateMipmaps = true; t.needsUpdate = true;
@@ -703,12 +710,14 @@ function earthMat() {
     #include <common>
     #include <logdepthbuf_pars_vertex>
     uniform vec3 uC; varying vec3 vE, vN;
-    void main() { vE = uC + position; vN = normal; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+    void main() { vE = uC + position; vN = normal; vec3 transformed = position;
+      #include <project_vertex>
       #include <logdepthbuf_vertex>
     }`,
     fragmentShader: `
     #include <common>
     #include <logdepthbuf_pars_fragment>
+    #include <dithering_pars_fragment>
     ${AT_GLSL}
     ${CLOUD_GLSL_F}
     uniform sampler2D uDay, uNight, uWater; uniform vec4 uWB; uniform vec3 uSunE, uCamE; uniform float uE; varying vec3 vE, vN;
@@ -739,6 +748,7 @@ function earthMat() {
       gl_FragColor = vec4(c, 1.0);
       #include <tonemapping_fragment>
       #include <colorspace_fragment>
+      #include <dithering_fragment>
     }` });
 }
 const farEarth = (() => {
@@ -753,7 +763,7 @@ sunDisc.frustumCulled = false; sunDisc.renderOrder = -4; scene.add(sunDisc);
 // factor (uF) chosen so the whole disc follows the Moon's measured fading with phase (0.026 mag/° + 4e-9 α⁴); earthshine on the
 // night side (the Earth: geometric albedo 0.367, a Lambert sphere at its phase); the Earth's umbra and penumbra in an eclipse.
 // Seen from the Earth it is drawn before the air passes (they veil and redden it); from space after them, depth-tested.
-const MOON_U = { uCol: { value: TEXL.load(MOON_JPG, t => { t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; }) }, uNrm: { value: TEXL.load('assets/moon_nrm.jpg') },
+const MOON_U = { uCol: { value: PX(TEXL.load(MOON_JPG, t => { t.colorSpace = THREE.SRGBColorSpace; })) }, uNrm: { value: TEXL.load('assets/moon_nrm.jpg') },
   uSun: { value: new THREE.Vector3() }, uEarth: { value: new THREE.Vector3() }, uEP: { value: new THREE.Vector3() }, uCam: { value: new THREE.Vector3() }, uE: { value: SUN_E }, uF: { value: 1 }, uEs: { value: 0 } };
 // one shading for the sphere and the LOD patches: vP is the Moon-fixed point (patch origin uC + vertex); the sphere skips the
 // cells the outer visible patch covers (uHh = its half size / R, 0 = none), measured on the patch's tangent plane
@@ -762,12 +772,14 @@ const moonMat = (geo = 0) => new THREE.ShaderMaterial({ uniforms: { ...MOON_U, u
   #include <common>
   #include <logdepthbuf_pars_vertex>
   uniform vec3 uC; attribute float aS, aA; varying vec3 vP, vN; varying float vS, vA;
-  void main() { vP = uC + position; vN = normal; vS = aS; vA = aA; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+  void main() { vP = uC + position; vN = normal; vS = aS; vA = aA; vec3 transformed = position;
+    #include <project_vertex>
     #include <logdepthbuf_vertex>
   }`,
   fragmentShader: `
   #include <common>
   #include <logdepthbuf_pars_fragment>
+  #include <dithering_pars_fragment>
   uniform sampler2D uCol, uNrm; uniform vec3 uSun, uEarth, uEP, uCam, uHc, uHE, uHN; uniform float uE, uF, uEs, uHh, uGeo; varying vec3 vP, vN; varying float vS, vA;
   vec4 equi(sampler2D s, vec2 uv) {   // seam-safe mip selection across 180°
     vec2 dx = dFdx(uv), dy = dFdy(uv); float u2 = fract(uv.x + 0.5), ax = dFdx(u2), ay = dFdy(u2);
@@ -793,6 +805,7 @@ const moonMat = (geo = 0) => new THREE.ShaderMaterial({ uniforms: { ...MOON_U, u
     gl_FragColor = vec4(c, 1.0);
     #include <tonemapping_fragment>
     #include <colorspace_fragment>
+    #include <dithering_fragment>
   }` });
 const moonMesh = new THREE.Mesh((() => {   // LOLA relief on the sphere (limb and far views); the patches carry it near the camera
   const g = new THREE.SphereGeometry(MOON.R, 256, 128), P = g.attributes.position.array;
@@ -1121,7 +1134,7 @@ const PROP = await (async () => {
   gl.scene.updateMatrixWorld(true);
   for (const r of gl.scene.children) {
     const parts = [], bb = new THREE.Box3();
-    r.traverse(o => { if (o.isMesh) { if (o.material.alphaTest > 0) Object.assign(o.material, { alphaTest: 0, transparent: true, depthWrite: false }); const g = floatGeo(o.geometry, o.matrixWorld); g.computeBoundingBox(); bb.union(g.boundingBox); parts.push({ g, m: o.material }); } });
+    r.traverse(o => { if (o.isMesh) { pxMat(o.material); if (o.material.alphaTest > 0) Object.assign(o.material, { alphaTest: 0, transparent: true, depthWrite: false }); const g = floatGeo(o.geometry, o.matrixWorld); g.computeBoundingBox(); bb.union(g.boundingBox); parts.push({ g, m: o.material }); } });
     out[r.name] = { parts, bb, at: new Map() };   // at: site area -> instance matrices
   }
   return out;
@@ -1484,7 +1497,6 @@ function buildComplex() {
   for (const pd of C.pads) root.add(pd.arm.group, pd.arm.gateGroup);
   for (const k in PROP) for (const [, ms] of PROP[k].at) for (const { g, m } of PROP[k].parts) {   // instance the props
     const im = new THREE.InstancedMesh(g, m, ms.length); ms.forEach((M, i) => im.setMatrixAt(i, M)); im.computeBoundingSphere(); root.add(im); }
-  shade(root);
   C.beacon = new THREE.Points(new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(C.beacons, 3)),
     new THREE.PointsMaterial({ color: 0xff1808, size: 6, sizeAttenuation: false, fog: false, toneMapped: false }));
   root.add(C.beacon);
@@ -1811,7 +1823,7 @@ const CMX = await (async () => {
     if (!o.isMesh) return;
     let inside = false; for (let a = o; a; a = a.parent) if (a.name === 'int') inside = true;
     if (!keys.has(o.material)) {
-      const k = 'cm' + keys.size; keys.set(o.material, k);
+      const k = 'cm' + keys.size; pxMat(o.material); keys.set(o.material, k);
       MAT[k] = o.material.map ? o.material : new THREE.MeshStandardMaterial({ color: 0x0b0e12, roughness: 0.06 });   // window glass
       if (inside) MAT[k].side = THREE.DoubleSide;   // scanned from within: some faces are wound either way
     }
@@ -1838,7 +1850,7 @@ function mergeByMat(list) {   // { mat: [geo] } items -> one Group, one mesh per
   const by = {}; for (const o of list) for (const k in o) (by[k] ??= []).push(...o[k]);
   const g = new THREE.Group();
   for (const k in by) { const m = mergeGeometries(by[k].map(x => x.index ? x.toNonIndexed() : x)); by[k].forEach(x => x.dispose()); g.add(new THREE.Mesh(m, MAT[k])); }
-  return shade(g);
+  return g;
 }
 
 // =============================================================== craft: instance tree -> flight parts, chunks, stages
@@ -2116,7 +2128,7 @@ function spawnDebris(groups, dc, m, dir) {   // dc: the piece's CoM in body axes
 // flips and burns back instead: the boostback's heading and length are found by shooting (the same deterministic flight,
 // flown ahead with Newton / Broyden steps on the touchdown miss) so it comes down on Landing Zone 1.
 const DRONES = [], DDT = 1 / 60, BOOST_DV = 900, BARGE_DECK = 3, BARGE_R = 30;   // reserve Δv: entry ~450 + landing ~300 m/s + margin
-const BARGE = (() => { const g = new THREE.Group(); g.add(new THREE.Mesh(new THREE.BoxGeometry(52, 7.5, 91).translate(0, BARGE_DECK - 3.75, 0), MAT.struct), new THREE.Mesh(new THREE.BoxGeometry(52, 4, 1.5).translate(0, BARGE_DECK + 2, -44.5), MAT.struct)); return shade(g); })();   // OCISLY-class 91 x 52 m, deck 3 m above the sea
+const BARGE = (() => { const g = new THREE.Group(); g.add(new THREE.Mesh(new THREE.BoxGeometry(52, 7.5, 91).translate(0, BARGE_DECK - 3.75, 0), MAT.struct), new THREE.Mesh(new THREE.BoxGeometry(52, 4, 1.5).translate(0, BARGE_DECK + 2, -44.5), MAT.struct)); return g; })();   // OCISLY-class 91 x 52 m, deck 3 m above the sea
 const _dw = new THREE.Vector3(), _doff = new THREE.Vector3(), LG = { dir: new THREE.Vector3(), thr: 0 }, _lgh = new THREE.Vector3(), _du = new THREE.Vector3(), _dv = new THREE.Vector3(), _de = new THREE.Vector3(), _dn = new THREE.Vector3(), _dq = new THREE.Quaternion();
 function boosterSpec(parts) {   // can this stage fly itself home? legs, grid fins or a guidance unit, throttleable engines, no crew
   let legs = 0, guide = false, crew = 0, n = 0, F = 0; const engs = [];
@@ -2367,7 +2379,7 @@ function setArm(pad, parts) {
   const L = pad.levels[k]; let zs = cp.z - cp.d / 2;   // north face of whatever stands in the arm's path at walkway height
   for (const p of parts) if (!p.tp.radial && pad.baseY + p.y <= L + 1 && pad.baseY + p.y + p.h >= L + 1 && Math.abs(p.x) < p.d / 2 + 1) zs = Math.min(zs, p.z - p.d / 2);
   const z0 = pad.oz - 14, z1 = pad.oz + zs - 0.15; if (z1 < z0 + 1) return;
-  const add = (x0, y0, za, x1, y1, zb, mat) => { const g = new THREE.BoxGeometry(x1 - x0, y1 - y0, zb - za).translate((x0 + x1) / 2, (y0 + y1) / 2, (za + zb) / 2); A.group.add(shade(new THREE.Mesh(g, mat))); };
+  const add = (x0, y0, za, x1, y1, zb, mat) => { const g = new THREE.BoxGeometry(x1 - x0, y1 - y0, zb - za).translate((x0 + x1) / 2, (y0 + y1) / 2, (za + zb) / 2); A.group.add(new THREE.Mesh(g, mat)); };
   const sets = [[-1, L - 0.3, z0, 1, L, z1], [-1.03, L, z0, -0.97, L + 1.1, z1], [0.97, L, z0, 1.03, L + 1.1, z1], [-1, L, z1 - 0.03, 1, L + 1.1, z1 + 0.03]];
   sets.forEach((b, i) => { add(...b, MAT.struct); Object.assign(A.boxes[i], { x0: b[0], y0: b[1], z0: b[2], x1: b[3], y1: b[4], z1: b[5], on: true }); });
   add(-1, L + 2.2, z0, 1, L + 2.4, z1, MAT.inter);
@@ -3298,7 +3310,7 @@ function evaMesh() {   // suit: soft torso, limbs, bubble helmet with a dark vis
     new THREE.Mesh(new THREE.SphereGeometry(0.17, 32, 24).translate(0, 0, 0.04), MAT.inter),
     new THREE.Mesh(new THREE.SphereGeometry(0.172, 32, 16, -Math.PI / 2 - 0.9, 1.8, 0.9, 1.0).translate(0, 0, 0.04), MAT.glass),   // visor (faces -Z, the suit's front)
     new THREE.Mesh(new RoundedBoxGeometry(0.8, 1.0, 0.3, 2, 0.06).translate(0, -0.45, 0.4), MAT.struct));
-  scene.add(shade(g)); return g;
+  scene.add(g); return g;
 }
 function evaStart() {
   const r = vessel.r, k = CAB.part.tp.kind;
@@ -3982,7 +3994,7 @@ function tgtMesh() {   // grey-box Centaur: tank, aft dome, RL-10 bell, forward 
   const g = new THREE.Group();
   g.add(new THREE.Mesh(new THREE.CylinderGeometry(1.525, 1.525, 9.6, 24), MAT.tank), new THREE.Mesh(new THREE.SphereGeometry(1.525, 24, 8, 0, 2 * Math.PI, Math.PI / 2, Math.PI / 2).translate(0, -4.8, 0), MAT.tank),
     new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.585, 2.3, 16, 1, true).translate(0, -6.9, 0), MAT.engine), new THREE.Mesh(new THREE.CylinderGeometry(1.4, 1.525, 0.8, 24).translate(0, 5.2, 0), MAT.struct));
-  scene.add(shade(g)); return g;
+  scene.add(g); return g;
 }
 function tgtDraw() {   // every frame: place the target (hidden beyond 300 km or without the contract)
   const c = MIS.active?.c, on = c?.type === 'rdv' && mode === 'flight';
@@ -4387,7 +4399,7 @@ async function avatarLoad() {
 }
 function makeAvatar() {
   const g = skClone(AVA.scene), B = {};
-  g.traverse(o => { if (o.isBone) B[o.name] = o; if (o.isMesh) o.frustumCulled = false, o.castShadow = true; });   // skinned bounds do not follow the bones
+  g.traverse(o => { if (o.isBone) B[o.name] = o; if (o.isMesh) o.frustumCulled = false; });   // skinned bounds do not follow the bones
   complexRoot.add(g);
   return { g, B, phase: 0, idlePh: 0, yaw: 0, pos: new THREE.Vector3(), prev: null, vel: new THREE.Vector3() };
 }
@@ -4615,7 +4627,7 @@ function xrInput(dt) {
 function xrHud(text) {   // head-locked readout panel (the DOM HUD is not visible in the headset)
   if (!XR.hud) {
     const c = document.createElement('canvas'); c.width = 1024; c.height = 512; XR.ctx = c.getContext('2d');
-    XR.tex = new THREE.CanvasTexture(c); XR.tex.colorSpace = THREE.SRGBColorSpace;
+    XR.tex = PX(new THREE.CanvasTexture(c)); XR.tex.colorSpace = THREE.SRGBColorSpace;
     XR.hud = new THREE.Mesh(new THREE.PlaneGeometry(0.64, 0.32), new THREE.MeshBasicMaterial({ map: XR.tex, transparent: true, depthTest: false, fog: false }));
     XR.hud.position.set(0, -0.3, -0.85); XR.hud.rotation.x = -0.35; XR.hud.renderOrder = 1e4; camera.add(XR.hud);
   }
@@ -5252,7 +5264,7 @@ function place() {
   glowPlace(live);
   for (const ch of vessel.chutes) {   // canopy over the chute on its riser, sized by the filled area (Cd 0.8)
     const open = live && ch.state === 'open'; if (!open && !ch.canopy) continue;
-    if (!ch.canopy) { ch.canopy = shade(new THREE.Mesh(CANOPY_GEO, MAT.inter)); vessel.inner.add(ch.canopy); vessel.canopies.push(ch.canopy); }
+    if (!ch.canopy) { ch.canopy = new THREE.Mesh(CANOPY_GEO, MAT.inter); vessel.inner.add(ch.canopy); vessel.canopies.push(ch.canopy); }
     ch.canopy.visible = open; if (!open) continue;
     const rf = Math.sqrt(ch.tp.chute.cda / 0.8 / Math.PI), r = Math.max(0.3, rf * ch.fill);
     ch.canopy.position.set(ch.cx, ch.y + ch.h + 1.4 * rf + 2, ch.cz); ch.canopy.scale.set(r, 0.6 * r, r);
@@ -5275,7 +5287,6 @@ function place() {
   _c.copy(_b).cross(SUN); if (_c.lengthSq() < 1e-6) _c.set(1, 0, 0).cross(_b); _c.normalize();   // horizontal, 90° from the sun
   skyL(camECI, _b, SKY.z); skyL(camECI, _c, SKY.h);
   cloudLight(EARTH_U.uCamE.value, cAlt, sunUp); sun.intensity = SUN_E * CL.sun * moonVeil(camECI);   // and through the clouds, and the Moon in an eclipse
-  shadowFit(mode === 'flight' ? (CAB.on && !EVA.on && !WATCH.on ? 6 : 90) : 45); renderer.shadowMap.needsUpdate = !MAP.on && sun.intensity > 1e-3;
   moonPlace(cAlt);
   // eye adaptation: exposure follows the light reaching the eye (sun through the air and clouds, sky; in a cabin the windows let in
   // ~12 % and the cabin lamp adds its own), on a square-root law (night stays darker, but readable); dark-adapts in ~3 s, back in ~0.5 s
@@ -5453,6 +5464,7 @@ renderer.setAnimationLoop(t => {
   sndTick(t / 1000, mode === 'flight' && CAB.on && !WATCH.on && !EVA.on);
   const night = sunElev() < 0.05; C.beacon.visible = t % 2000 < 600 && night;   // obstruction lights: night only, 30 flashes a minute
   MAT.flood.color.setRGB(night ? 9 : 0.4, night ? 8.6 : 0.4, night ? 7.6 : 0.4);   // floodlights: ~4000 K metal-halide at night
+  if (ps1Full !== (mode === 'build')) { ps1Full = !ps1Full; ps1Size(); }
   place(); cozyTick(fdt, mode === 'flight' && CAB.on && !WATCH.on && !MAP.on && !EVA.on && vessel.parts.includes(CAB.part)); vigTick(fdt, VRC.vig && mode === 'flight' && renderer.xr.isPresenting); if (mode === 'build') { rig.updateMatrixWorld(true); complexRoot.updateMatrixWorld(true); edPointer(); }   // the site moves ~8 m a frame in ECI: pick with this frame's matrices
   smokeTick(fdt * warp); cloudTick(fdt * warp); netTick(fdt); remoteVessel(fdt); remoteAvatar(); touchUpdate();
   if (t > hudT) { hudT = t + 100; updateHud(warp); }
