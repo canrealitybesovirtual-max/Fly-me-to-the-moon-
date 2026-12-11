@@ -7,16 +7,17 @@ Source: ambientCG (CC0 1.0, credit ambientCG.com), the 1K colour maps of
   Metal011 (mottled, oxidised metal)             -> detail_heat.jpg    heat-darkened engine bells
   Cork002 (fine grain)                           -> detail_foam.jpg    spray-on foam insulation (hydrolox tanks)
   Cork004 (coarse grain)                         -> detail_pica.jpg    PICA ablator (heat shields, capsule bases)
+  Asphalt031 (worn dense-graded asphalt)         -> detail_asphalt.jpg service roads and parking
 Each is scaled so its mean luminance is 0.5: the game multiplies the part's own measured albedo by 2 x texel (mean 1),
 so the materials keep their colours and only gain the texture's variation (chips, weave). The game also takes the
 luminance as a height for derivative bump mapping (relief that catches the light and the shadows).
-Usage: for m in PaintedMetal012 Fabric036 Fabric004 Metal009 Metal011 Cork002 Cork004; do curl -sL -o $m.zip "https://ambientcg.com/get?file=${m}_1K-JPG.zip"; done
+Usage: for m in PaintedMetal012 Fabric036 Fabric004 Metal009 Metal011 Cork002 Cork004 Asphalt031; do curl -sL -o $m.zip "https://ambientcg.com/get?file=${m}_1K-JPG.zip"; done
        python3 tools/make_detail_tex.py <folder with the zips> assets/
 """
 import sys, io, zipfile, numpy as np
 from PIL import Image
 
-SRC = {'paint': 'PaintedMetal012', 'cloth': 'Fabric036', 'carbon': 'Fabric004', 'metal': 'Metal009', 'heat': 'Metal011', 'foam': 'Cork002', 'pica': 'Cork004'}
+SRC = {'paint': 'PaintedMetal012', 'cloth': 'Fabric036', 'carbon': 'Fabric004', 'metal': 'Metal009', 'heat': 'Metal011', 'foam': 'Cork002', 'pica': 'Cork004', 'asphalt': 'Asphalt031'}
 for name, acg in SRC.items():
     z = zipfile.ZipFile(f'{sys.argv[1]}/{acg}.zip')
     im = Image.open(io.BytesIO(z.read(f'{acg}_1K-JPG_Color.jpg'))).convert('RGB').resize((512, 512), Image.LANCZOS)

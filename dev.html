@@ -33,7 +33,7 @@ h1{font-size:18px;margin:0 0 10px}
 PC and VR play together: host on one, join with the 4-digit code on the other, then press ENTER VR in the headset.
 H shows all controls. N opens multiplayer in game.
 Phone / tablet: hold it sideways. Left thumb stick (push to the rim to run), right thumb drag to look (pinch zoom in flight), buttons on the right.
-Crew figure: "Cooper" by Julien Hondaa, CC BY-SA 4.0 (adapted: rigged, grey). Motion: Mixamo locomotion. Earth imagery: NASA Earth Observatory (Blue Marble NG, Black Marble 2016). Terrain: NOAA ETOPO1. Clouds: NASA EOSDIS GIBS (NOAA GOES-East / West, JMA Himawari, NASA Aqua MODIS infrared, 1 Dec 2026 12:00 UTC). Concrete: ambientCG (CC0). Moon: NASA Scientific Visualization Studio CGI Moon Kit (LRO LROC WAC colour, LRO LOLA elevation).
+Crew figure: "Cooper" by Julien Hondaa, CC BY-SA 4.0 (adapted: rigged, grey). Motion: Mixamo locomotion. Earth imagery: NASA Earth Observatory (Blue Marble NG, Black Marble 2016). Terrain: NOAA ETOPO1. Clouds: NASA EOSDIS GIBS (NOAA GOES-East / West, JMA Himawari, NASA Aqua MODIS infrared, 1 Dec 2026 12:00 UTC). Concrete, asphalt and detail textures: ambientCG (CC0). Site props: Poly Haven (CC0; J. Camacho, A. Kumar, G. Felício, Monsta3D, J. R. Cock, A. Otterbeck, Y. Kervran, J. Dean). Apollo 11 CM: Smithsonian NASM 3D (CC0). Moon: NASA Scientific Visualization Studio CGI Moon Kit (LRO LROC WAC colour, LRO LOLA elevation).
 
 On foot: WASD walk, Shift run, mouse look, E/Q elevator up/down (or call),
 F interact (hangar console: design + launch · crew-arm hatch: board · bunker: mission board), 1-7 fast travel, B board now, P missions.
@@ -394,7 +394,7 @@ function shadowFit(half) {   // half-size of the shadowed box (m) round the eye;
   sun.target.position.copy(SHD.p); sun.position.copy(SHD.p).addScaledVector(SUN, 350);
 }
 // every lit (standard) mesh casts and takes sun shadow; window glass lets the light through
-const shade = o => (o.traverse(x => { if (x.isMesh && x.material.isMeshStandardMaterial) { x.castShadow = x.material !== MAT.glass && x.material !== MAT.decal; x.receiveShadow = true; } }), o);
+const shade = o => (o.traverse(x => { if (x.isMesh && x.material.isMeshStandardMaterial) { x.castShadow = !x.material.transparent && x.material !== MAT.glass && x.material !== MAT.decal; x.receiveShadow = true; } }), o);
 // sky light: scene.environment is a prefiltered cube of the sky around the camera (zenith / horizon radiance from the air
 // model, the lit ground or Earth below the horizon), so paint gets sky fill and metals reflect the sky. Rebuilt every 30 frames.
 const ENV = (() => {
@@ -460,11 +460,12 @@ MAT.pin = std(0xd8261e, 0.4);
 MAT.ceil = new THREE.MeshBasicMaterial({ color: new THREE.Color(0.15, 0.14, 0.12) });   // plaster ceiling, lit only by light bounced off the room (the panels shine down)
 MAT.binder = [0x1f3a5f, 0x7d2a22, 0x2b2b2e, 0xd8cfb8].map(c => std(c, 0.6));   // ring binders: flight rules, procedures, checklists
 for (const m of [MAT.desk, MAT.carpet, MAT.wall, MAT.sofa, MAT.rug, MAT.counter, MAT.white, ...MAT.binder]) m.envMapIntensity = 0.3;   // indoors: the sky only through the windows; the ceiling panels light the room (ROOM_I)
-MAT.rail = std(0xe8b923, 0.45); MAT.rail.metalness = 0.3;
-MAT.flood = new THREE.MeshBasicMaterial({ color: 0x666666 });   // floodlight lenses: lit at night (colour set each frame)   // safety-yellow powder-coated handrails (ANSI Z535.1)
+MAT.rail = std(0xe8b923, 0.45); MAT.rail.metalness = 0.3;   // safety-yellow powder-coated handrails (ANSI Z535.1)
+MAT.flood = new THREE.MeshBasicMaterial({ color: 0x666666 });   // floodlight lenses: lit at night (colour set each frame)
+MAT.road = std(0x5b5b58, 0.95); MAT.lineW = std(0xd8d8d0, 0.7); MAT.lineY = std(0xd9a21e, 0.7);   // aged asphalt (albedo ~0.1), white and yellow road paint
 MAT.trim = std(0x4a4640, 0.7); MAT.trim.side = THREE.DoubleSide;   // padded window frames
-MAT.glass = std(0x0a0d11, 0.05);
-for (const m of [MAT.cabin, MAT.seat, MAT.console, MAT.trim]) m.envMapIntensity = 0.15;   // indoors: sky light only through the windows (~15 % of the sky in view)   // window panes from outside (front side only: from inside you look straight out)
+MAT.glass = std(0x0a0d11, 0.05);   // window panes from outside (front side only: from inside you look straight out)
+for (const m of [MAT.cabin, MAT.seat, MAT.console, MAT.trim]) m.envMapIntensity = 0.15;   // indoors: sky light only through the windows (~15 % of the sky in view)
 MAT.nozzle.side = MAT.niobium.side = THREE.DoubleSide;   // open bells: the inside shows from below
 { const cv = document.createElement('canvas'); cv.width = cv.height = 128; const x = cv.getContext('2d');   // one 156 mm monocrystalline cell: chamfered corners, 3 busbars, fine fingers
   x.fillStyle = '#c8ccd2'; x.fillRect(0, 0, 128, 128); x.fillStyle = '#14203f'; x.beginPath(); x.moveTo(12, 2); x.lineTo(116, 2); x.lineTo(126, 12); x.lineTo(126, 116); x.lineTo(116, 126); x.lineTo(12, 126); x.lineTo(2, 116); x.lineTo(2, 12); x.fill();
@@ -622,7 +623,8 @@ function detail(m, tx, s, k, d) {
   detail(MAT.carbon, detTex('assets/detail_carbon.jpg'), 8, 0.8, 0.0008);
   for (const k of ['steel', 'alu', 'titanium', 'niobium', 'shingle']) detail(MAT[k], Me, 1.5, 0.6, 0.0006);
   detail(MAT.nozzle, detTex('assets/detail_heat.jpg'), 1, 0.9, 0.001);
-  detail(MAT.foam, detTex('assets/detail_foam.jpg'), 0.7, 0.7, 0.006); detail(MAT.pica, detTex('assets/detail_pica.jpg'), 0.8, 0.8, 0.005); }
+  detail(MAT.foam, detTex('assets/detail_foam.jpg'), 0.7, 0.7, 0.006); detail(MAT.pica, detTex('assets/detail_pica.jpg'), 0.8, 0.8, 0.005);
+  detail(MAT.road, detTex('assets/detail_asphalt.jpg'), 0.5, 0.9, 0.002); }
 EARTH_DAY.colorSpace = THREE.SRGBColorSpace;
 for (const t of [EARTH_DAY, EARTH_NIGHT]) { t.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy()); t.wrapS = THREE.RepeatWrapping; }
 const WATER = (() => {   // 1 = ocean (ETOPO <= 0), 0.1° cells
@@ -1108,6 +1110,48 @@ function slopeRail(xa, ya, za, xb, yb, zb, h) {   // sloped rail along one axis,
   for (let i = 0; i <= n; i++) { const f = i / n, x = xa + (xb - xa) * f, y = ya + (yb - ya) * f, z = za + (zb - za) * f; member(MAT.rail, x, y, z, x, y + h, z, 0.048, true); }
 }
 const handrail = (x, za, ya, zb, yb) => slopeRail(x, ya, za, x, yb, zb, 0.9);
+const groundY = (x, z) => terrainHLocal(x, z) - (x * x + z * z) / (2 * RE);
+// ---- site props: real objects scanned / modelled by Poly Haven artists (CC0; assets/props.glb by tools/make_props.mjs, authors
+// credited there): oil drums, concrete barriers, hydrants, condensers, electrical cabinets, CCTV cameras, path lamps, chain-link fence.
+// One InstancedMesh per prop piece and site area (each area is frustum-culled on its own); solid to walking by the rotated footprint.
+// Cut-outs (wire mesh, grilles) are blended, not alpha-tested: thin wire fades to the faint haze a chain-link fence is from afar
+// (its mip levels average the coverage) instead of vanishing; one plane per panel, so draw order hardly matters.
+const PROP = await (async () => {
+  const gl = await new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).loadAsync('assets/props.glb'), out = {};
+  gl.scene.updateMatrixWorld(true);
+  for (const r of gl.scene.children) {
+    const parts = [], bb = new THREE.Box3();
+    r.traverse(o => { if (o.isMesh) { if (o.material.alphaTest > 0) Object.assign(o.material, { alphaTest: 0, transparent: true, depthWrite: false }); const g = floatGeo(o.geometry, o.matrixWorld); g.computeBoundingBox(); bb.union(g.boundingBox); parts.push({ g, m: o.material }); } });
+    out[r.name] = { parts, bb, at: new Map() };   // at: site area -> instance matrices
+  }
+  return out;
+})();
+let propArea = '';
+function prop(k, x, z, ry = 0, y = groundY(x, z), solid = true, sx = 1) {   // sx stretches along the prop's x (fence panels to fit a run)
+  const p = PROP[k], b = p.bb; let a = p.at.get(propArea); if (!a) p.at.set(propArea, a = []);
+  a.push(new THREE.Matrix4().makeRotationY(ry).scale(new THREE.Vector3(sx, 1, 1)).setPosition(x, y, z));
+  if (!solid) return;
+  const c = Math.cos(ry), s = Math.sin(ry), mx = (b.min.x + b.max.x) / 2 * sx, mz = (b.min.z + b.max.z) / 2, hx = (b.max.x - b.min.x) / 2 * sx, hz = (b.max.z - b.min.z) / 2;
+  const ox = x + mx * c + mz * s, oz = z - mx * s + mz * c, ex = Math.abs(c) * hx + Math.abs(s) * hz, ez = Math.abs(s) * hx + Math.abs(c) * hz;
+  addSolid({ x0: ox - ex, y0: y + b.min.y, z0: oz - ez, x1: ox + ex, y1: y + b.max.y, z1: oz + ez });
+}
+function fence(x0, z0, x1, z1) {   // a straight chain-link run (2.4 m): 1.9 m panels stretched to fit, a line post at each end
+  const L = Math.hypot(x1 - x0, z1 - z0), n = Math.max(1, Math.round(L / 1.91)), ry = Math.atan2(z0 - z1, x1 - x0);
+  for (let i = 0; i < n; i++) { const f = (i + 0.5) / n; prop('fence', x0 + (x1 - x0) * f, z0 + (z1 - z0) * f, ry, undefined, true, L / n / 1.91); }
+  prop('post', x0, z0, ry); prop('post', x1, z1, ry);
+}
+function camPole(x, z, tx, tz) {   // CCTV camera on a 4 m galvanised pole, looking toward (tx, tz)
+  member(MAT.steel, x, 0, z, x, 4.2, z, 0.1, true); box(null, x - 0.06, 0, z - 0.06, x + 0.06, 4.2, z + 0.06);
+  prop('camera', x, z, Math.atan2(tx - x, tz - z), groundY(x, z) + 3.9, false);
+}
+// two-lane asphalt road along x or z (FHWA: 3.65 m lanes), white edge lines 0.15 m, yellow centre line; top 6 cm above grade
+function road(x0, z0, x1, z1) {
+  const ax = x0 === x1, a0 = Math.min(ax ? z0 : x0, ax ? z1 : x1), a1 = Math.max(ax ? z0 : x0, ax ? z1 : x1), c = ax ? x0 : z0, y = 0.06;
+  const B = (mat, b0, b1, y0, y1, solid) => ax ? box(mat, c + b0, y0, a0, c + b1, y1, a1, solid) : box(mat, a0, y0, c + b0, a1, y1, c + b1, solid);
+  B(MAT.road, -3.65, 3.65, -0.4, y, true);
+  for (const e of [-3.35, 3.2]) B(MAT.lineW, e, e + 0.15, y, y + 0.004, false);
+  B(MAT.lineY, -0.06, 0.06, y, y + 0.004, false);
+}
 // a straight steel member between two points (square section th)
 const _bA = new THREE.Vector3(), _bU = new THREE.Vector3(0, 1, 0), _bQ = new THREE.Quaternion();
 function member(mat, x0, y0, z0, x1, y1, z1, th, round = false) {   // round: a pipe of diameter th
@@ -1251,6 +1295,18 @@ function padAt(idx, oz) {
     addGeo(MAT.struct, new RoundedBoxGeometry(4.2, 2.2, 0.35, 1, 0.05).rotateX(0.35).rotateY(yaw).translate(x, 40.5, z));
     for (let i = 0; i < 8; i++) addGeo(MAT.flood, new THREE.CircleGeometry(0.4, 16).translate(-1.5 + (i % 4), i < 4 ? 0.5 : -0.5, 0.18).rotateX(0.35).rotateY(yaw).translate(x, 40.5, z));
   }
+  // ---------- security perimeter: chain-link fence round pad, tower, water tower and propellant farm, open where the crawlerway ramp
+  // passes; a gate toward the service road (pad A north, pad B south), barriers lining its approach, CCTV on the corners
+  propArea = 'pad' + idx;
+  { const fx0 = -150, fx1 = 95, fz0 = oz - 130, fz1 = oz + 115, gz = idx ? fz1 : fz0, bz = idx ? fz0 : fz1, out = idx ? 1 : -1, gx = -136;
+    fence(fx0, gz, gx - 4, gz); fence(gx + 4, gz, fx1, gz); fence(fx0, bz, fx1, bz); fence(fx1, fz0, fx1, fz1); fence(fx0, fz0, fx0, oz - 24); fence(fx0, oz + 24, fx0, fz1);
+    road(gx, gz, gx, gz - out * 55);   // in through the gate toward the propellant farm / water tower
+    for (let k = 0; k < 3; k++) for (const x of [gx - 4.6, gx + 4.6]) prop('barrier', x, gz + out * (1.2 + k * 1.6), Math.PI / 2);
+    prop('cabinet', gx + 6.5, gz - out * 1.5, idx ? 0 : Math.PI); prop('hydrant', gx - 6, gz - out * 3, Math.PI / 2);
+    for (const [x, z] of [[fx0, fz0], [fx1, fz0], [fx0, fz1], [fx1, fz1], [gx + 4.5, gz - out * 0.6]]) camPole(x + Math.sign(-x) * 1.5, z + Math.sign(oz - z) * 1.5, 0, oz);
+    for (const [a, b] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) prop('cabinet', 55 * a - 1.9 * a, oz + 55 * b, a > 0 ? -Math.PI / 2 : Math.PI / 2);   // floodlight power
+    for (let i = 0; i < 8; i++) prop('drum', -121 + 0.62 * (i % 4), oz + 86 + 0.62 * (i >> 2), i * 1.3);   // RP-1 drums by the fuel tanks
+    prop('hydrant', -100 + 10, oz - 85 + 10, 0); prop('hydrant', -85 + 14, oz + 70 - 14, 0); }
   for (let k = 1; k < lv.length; k++) {
     const L = lv[k];
     slab(MAT.struct, GX0, GX1, GZ0, GZ1, L, 0.3, [stairH, elevH]);
@@ -1301,6 +1357,9 @@ function buildComplex() {
   addGeo(MAT.console, new RoundedBoxGeometry(0.06, 0.55, 1.15, 2, 0.025).rotateZ(0.9).translate(VX + 36, 1.12, 36));
   addGeo(MAT.station, stationQuad(3, 0.96, 0.36).rotateY(Math.PI / 2).rotateZ(0.9).translate(VX + 36 + 0.032 * Math.cos(0.9), 1.12 + 0.032 * Math.sin(0.9), 36));
   C.hangarConsole = new THREE.Vector3(VX + 36, 1, 36);
+  propArea = 'vab';
+  for (const z of [-30, 30]) { prop('hydrant', VX + hx + 3, z, -Math.PI / 2); prop('lamp', VX + hx + 4, z + Math.sign(z) * 4, Math.PI); }
+  for (const z of [-26, 26]) prop('cabinet', VX + hx + 0.3, z, Math.PI / 2);
   // ---------- launch control bunker (blockhouse): door and blast-glass windows on the east wall, looking toward the pads
   const BX = -420, BZ = -260, bx = 10, bz = 6, bh = 4, fl = 0.2, wy0 = 1.1, wy1 = 2.7, ex = BX + bx; C.bunker = [BX, BZ]; C.teleports = [null, null, null, null, null, null, null];
   const WIN = [[BZ - 5.5, BZ - 1.1], [BZ + 1.1, BZ + 5.5]];   // window openings (z), sill 0.9 m above the floor, head 2.5 m
@@ -1396,6 +1455,20 @@ function buildComplex() {
       if (k === 4) break;
       for (let x = x0 + 0.06; x < x1 - 0.12; ) { const w = 0.05 + 0.04 * rnd(); if (rnd() > 0.12) box(MAT.binder[(rnd() * 4) | 0], x, y, z0 + 0.04, x + w - 0.008, y + 0.3, z1 - 0.02, false); x += w; }
     } }
+  // ---------- service roads: bunker car park, a road east to a T with the road between the two pad gates
+  propArea = 'bunker';
+  { const lx0 = ex + 1, lx1 = -385, lz0 = BZ - 12, lz1 = BZ + 12;
+    box(MAT.road, lx0, -0.4, lz0, lx1, 0.06, lz1);   // car park, 2.7 x 5.5 m stalls along both long sides
+    for (let x = lx0 + 1; x <= lx1 - 1; x += 2.7) for (const [z0, z1] of [[lz0, lz0 + 5.5], [lz1 - 5.5, lz1]]) box(MAT.lineW, x - 0.05, 0.06, z0, x + 0.05, 0.064, z1, false);
+    road(lx1, BZ, -139.65, BZ); road(-136, -285, -136, -130);
+    for (let z = lz0 + 0.8; z < lz1; z += 1.6) if (Math.abs(z - BZ) > 4.4) prop('barrier', lx1 + 0.4, z, Math.PI / 2, 0.06);   // vehicle barrier facing the pads
+    for (const [x, z] of [[lx0 + 0.6, lz0 + 0.4], [lx0 + 0.6, lz1 - 0.4], [lx1 - 0.6, lz0 + 0.4], [lx1 - 0.6, lz1 - 0.4]]) prop('lamp', x, z, Math.PI / 2, 0.06);
+    for (let x = -360; x > -150; x += 40) prop('lamp', x, BZ - 4.4, -Math.PI / 2);
+    for (const z of [-240, -190, -150]) prop('lamp', -140.4, z, 0);
+    prop('hydrant', lx1 - 1, lz1 + 1.5, 0); prop('cabinet', BX - 5, BZ - bz - 1.25, Math.PI);
+    for (const x of [-427, -423, -419]) prop('aircon', x, BZ + bz + 1.25, 0, groundY(x, BZ + bz + 1.25) + 0.9);   // split-system condensers on wall brackets, south wall
+    prop('camera', ex + 1.05, BZ + 1.3, Math.PI / 2, 3.2, false); }
+  propArea = '';
   // ---------- Landing Zone 1 (LZ-1 class: a levelled concrete pad 2 km south-east of pad A, for boosters flying back)
   { const LX = 1500, LZ = 1500, hw = 40; let lo = Infinity, hi = -Infinity;
     for (let x = -hw; x <= hw; x += 10) for (let z = -hw; z <= hw; z += 10) { const y = terrainHLocal(LX + x, LZ + z) - ((LX + x) ** 2 + (LZ + z) ** 2) / (2 * RE); lo = Math.min(lo, y); hi = Math.max(hi, y); }
@@ -1409,6 +1482,8 @@ function buildComplex() {
   C.lifts = [C.pads[0].lift, C.pads[1].lift, C.vabLift];
   for (const L of C.lifts) root.add(L.group);
   for (const pd of C.pads) root.add(pd.arm.group, pd.arm.gateGroup);
+  for (const k in PROP) for (const [, ms] of PROP[k].at) for (const { g, m } of PROP[k].parts) {   // instance the props
+    const im = new THREE.InstancedMesh(g, m, ms.length); ms.forEach((M, i) => im.setMatrixAt(i, M)); im.computeBoundingSphere(); root.add(im); }
   shade(root);
   C.beacon = new THREE.Points(new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(C.beacons, 3)),
     new THREE.PointsMaterial({ color: 0xff1808, size: 6, sizeAttenuation: false, fog: false, toneMapped: false }));
@@ -1740,16 +1815,19 @@ const CMX = await (async () => {
       MAT[k] = o.material.map ? o.material : new THREE.MeshStandardMaterial({ color: 0x0b0e12, roughness: 0.06 });   // window glass
       if (inside) MAT[k].side = THREE.DoubleSide;   // scanned from within: some faces are wound either way
     }
-    const src = o.geometry, g = new THREE.BufferGeometry();
-    for (const n of ['position', 'normal', 'uv']) {
-      const a = src.attributes[n]; if (!a) continue; const f = new Float32Array(a.count * a.itemSize);
-      for (let i = 0; i < a.count; i++) for (let c = 0; c < a.itemSize; c++) f[i * a.itemSize + c] = a.getComponent(i, c);
-      g.setAttribute(n, new THREE.BufferAttribute(f, a.itemSize));
-    }
-    g.setIndex(src.index); g.applyMatrix4(o.matrixWorld); out.push({ k: keys.get(o.material), g });
+    out.push({ k: keys.get(o.material), g: floatGeo(o.geometry, o.matrixWorld) });
   });
   return out;
 })();
+function floatGeo(src, m) {   // a quantized glTF mesh baked to Float32 under matrix m
+  const g = new THREE.BufferGeometry();
+  for (const n of ['position', 'normal', 'uv']) {
+    const a = src.attributes[n]; if (!a) continue; const f = new Float32Array(a.count * a.itemSize);
+    for (let i = 0; i < a.count; i++) for (let c = 0; c < a.itemSize; c++) f[i * a.itemSize + c] = a.getComponent(i, c);
+    g.setAttribute(n, new THREE.BufferAttribute(f, a.itemSize));
+  }
+  return g.setIndex(src.index).applyMatrix4(m);
+}
 function instMatrix(p, out) { return out.makeRotationY(p.ry || 0).setPosition(p.x, p.y, p.z); }
 function partGeo(p) {   // template geometry placed at the part's craft-frame pose
   const o = tplGeo(T[p.t]); instMatrix(p, _m4);
