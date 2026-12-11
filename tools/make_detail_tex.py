@@ -1,4 +1,4 @@
-"""Build the detail textures (assets/detail_*.jpg, 512 px, tileable) that break up the flat part and complex colours.
+"""Build the detail textures (assets/detail_*.jpg, 128 px PS1-era texture size, tileable) that break up the flat part and complex colours.
 Source: ambientCG (CC0 1.0, credit ambientCG.com), the 1K colour maps of
   PaintedMetal012 (white paint, worn chips)      -> detail_paint.jpg   painted steel: gantry, VAB, consoles, rocket paint
   Fabric036 (clean woven cloth)                  -> detail_cloth.jpg   beta-cloth cabin lining and MLI blankets
@@ -20,7 +20,7 @@ from PIL import Image
 SRC = {'paint': 'PaintedMetal012', 'cloth': 'Fabric036', 'carbon': 'Fabric004', 'metal': 'Metal009', 'heat': 'Metal011', 'foam': 'Cork002', 'pica': 'Cork004', 'asphalt': 'Asphalt031'}
 for name, acg in SRC.items():
     z = zipfile.ZipFile(f'{sys.argv[1]}/{acg}.zip')
-    im = Image.open(io.BytesIO(z.read(f'{acg}_1K-JPG_Color.jpg'))).convert('RGB').resize((512, 512), Image.LANCZOS)
+    im = Image.open(io.BytesIO(z.read(f'{acg}_1K-JPG_Color.jpg'))).convert('RGB').resize((128, 128), Image.LANCZOS)
     a = np.asarray(im, np.float32) / 255
     a = a ** 2.2   # to linear: the shader multiplies linear albedo
     a *= 0.5 / (a @ np.float32([0.2126, 0.7152, 0.0722])).mean()

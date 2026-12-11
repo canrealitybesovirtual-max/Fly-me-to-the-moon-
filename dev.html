@@ -389,6 +389,7 @@ THREE.ShaderChunk.dithering_pars_fragment = `vec3 ps1Dither(vec3 c) {   // 8-bit
   ivec2 p = ivec2(gl_FragCoord.xy) & 3;
   return floor(clamp(floor(c * 255.0 + 0.5) + D[p.x + 4 * p.y], 0.0, 255.0) / 8.0) / 31.0; }`;
 THREE.ShaderChunk.dithering_fragment = 'gl_FragColor.rgb = ps1Dither(gl_FragColor.rgb);';
+const lp = n => Math.max(3, Math.round(n / 4));   // low poly: a quarter of the segments (48-sided tanks become 12-sided), chamfers one step
 const PX = t => { t.magFilter = THREE.NearestFilter; t.minFilter = THREE.NearestMipmapNearestFilter; return t; };   // point sampling
 const pxMat = m => { for (const k of ['map', 'normalMap', 'roughnessMap', 'metalnessMap', 'emissiveMap', 'aoMap']) if (m[k]) PX(m[k]); };
 renderer.xr.enabled = true; renderer.xr.setFramebufferScaleFactor(0.5);
@@ -756,7 +757,7 @@ const farEarth = (() => {
   m.frustumCulled = false; m.renderOrder = -3; scene.add(m); return m;
 })();
 // the sun's disc: 0.533° across, far beyond everything; the air's transmittance pass reddens and dims it near the horizon
-const sunDisc = new THREE.Mesh(new THREE.SphereGeometry(1, 24, 12), new THREE.MeshBasicMaterial({ color: new THREE.Color(40, 38, 34), fog: false, depthWrite: false }));
+const sunDisc = new THREE.Mesh(new THREE.SphereGeometry(1, lp(24), lp(12)), new THREE.MeshBasicMaterial({ color: new THREE.Color(40, 38, 34), fog: false, depthWrite: false }));
 sunDisc.frustumCulled = false; sunDisc.renderOrder = -4; scene.add(sunDisc);
 // Moon: LRO LROC WAC colour on the 1737.4 km sphere turned by its IAU rotation (the map's mean 0.30 scaled to the Moon's normal
 // albedo 0.12), relief from LOLA slopes. Light: Lommel-Seeliger (the full Moon is bright out to the limb) times a surface phase
@@ -899,7 +900,7 @@ const CLOUD = (() => {
   const mesh = new THREE.Mesh(g, mat); mesh.frustumCulled = false; scene.add(mesh);
   // inside a cloud: the scene's fog takes the cloud's extinction for what is near; this camera-centred shell at ~3 visibility
   // lengths hides what lies beyond (the sky and Earth shaders take no fog)
-  const fog = new THREE.Mesh(new THREE.SphereGeometry(1, 16, 8), new THREE.MeshBasicMaterial({ transparent: true, side: THREE.BackSide, depthWrite: false, fog: false }));
+  const fog = new THREE.Mesh(new THREE.SphereGeometry(1, lp(16), lp(8)), new THREE.MeshBasicMaterial({ transparent: true, side: THREE.BackSide, depthWrite: false, fog: false }));
   fog.renderOrder = 997; fog.frustumCulled = false; fog.visible = false; camera.add(fog);
   return { u, mat, mesh, fog };
 })();
@@ -1169,7 +1170,7 @@ function road(x0, z0, x1, z1) {
 const _bA = new THREE.Vector3(), _bU = new THREE.Vector3(0, 1, 0), _bQ = new THREE.Quaternion();
 function member(mat, x0, y0, z0, x1, y1, z1, th, round = false) {   // round: a pipe of diameter th
   _bA.set(x1 - x0, y1 - y0, z1 - z0); const L = _bA.length();
-  addGeo(mat, (round ? new THREE.CylinderGeometry(th / 2, th / 2, L, 8, 1, true) : new THREE.BoxGeometry(th, L, th)).applyQuaternion(_bQ.setFromUnitVectors(_bU, _bA.divideScalar(L))).translate((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2));
+  addGeo(mat, (round ? new THREE.CylinderGeometry(th / 2, th / 2, L, lp(8), 1, true) : new THREE.BoxGeometry(th, L, th)).applyQuaternion(_bQ.setFromUnitVectors(_bU, _bA.divideScalar(L))).translate((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2));
 }
 // floor slab with rectangular holes
 function slab(mat, x0, x1, z0, z1, yTop, th, holes = []) {
@@ -1267,7 +1268,7 @@ function padAt(idx, oz) {
   }
   for (const y of [top + 0.6, lv[7]]) for (const [x, z] of [[GX0, GZ0], [GX1, GZ0], [GX0, GZ1], [GX1, GZ1]]) C.beacons.push(x, y, z);
   { const zc = (GZ0 + GZ1) / 2;   // lightning mast on the roof (LC-39A class: a fibreglass mast and a steel air terminal), its own obstruction light
-    addGeo(MAT.paint, new THREE.CylinderGeometry(0.12, 0.35, 24, 16).translate(0, top + 12.4, zc)); member(MAT.steel, 0, top + 24.4, zc, 0, top + 27, zc, 0.04, true); C.beacons.push(0, top + 24.6, zc); }
+    addGeo(MAT.paint, new THREE.CylinderGeometry(0.12, 0.35, 24, lp(16)).translate(0, top + 12.4, zc)); member(MAT.steel, 0, top + 24.4, zc, 0, top + 27, zc, 0.04, true); C.beacons.push(0, top + 24.6, zc); }
   // ---------- pad furniture, sized from real pads (LC-39A / SLC-40 class)
   // guard rails at every drop: the 12 m mound edge (open at the crawlerway ramp) and the flame hole under the mount
   rail(-45, oz - 45, 45, oz - 45, deck); rail(-45, oz + 45, 45, oz + 45, deck); rail(45, oz - 45, 45, oz + 45, deck);
@@ -1275,7 +1276,7 @@ function padAt(idx, oz) {
   rail(-9, oz - 8, -9, oz + 8, deck); rail(9, oz - 8, 9, oz + 8, deck); rail(-9, oz - 8, 9, oz - 8, deck); rail(-9, oz + 8, 9, oz + 8, deck);
   { const X = -100, Z = oz - 85, H = 60, R = 6.5, cy = H + 1.7;   // sound-suppression water tower: 1.15 million L sphere on four battered legs, X-braced
     const off = y => 7 - 3.8 * y / (H - 3), L = [[-1, -1], [1, -1], [1, 1], [-1, 1]];
-    addGeo(MAT.paint, new THREE.SphereGeometry(R, 40, 24).translate(X, cy, Z)); box(null, X - 4.6, cy - 4.6, Z - 4.6, X + 4.6, cy + 4.6, Z + 4.6);
+    addGeo(MAT.paint, new THREE.SphereGeometry(R, lp(40), lp(24)).translate(X, cy, Z)); box(null, X - 4.6, cy - 4.6, Z - 4.6, X + 4.6, cy + 4.6, Z + 4.6);
     for (const [a, b] of L) { member(MAT.paint, X + a * 7, 0, Z + b * 7, X + a * 3.2, H - 3, Z + b * 3.2, 0.7, true); box(MAT.ground, X + a * 7 - 1, 0, Z + b * 7 - 1, X + a * 7 + 1, 0.6, Z + b * 7 + 1); }
     for (let k = 0; k < 4; k++) { const y0 = (H - 3) * k / 4, y1 = (H - 3) * (k + 1) / 4, o0 = off(y0), o1 = off(y1);
       for (let i = 0; i < 4; i++) { const [a, b] = L[i], [c, d] = L[(i + 1) % 4];
@@ -1285,13 +1286,13 @@ function padAt(idx, oz) {
     for (const [x0, z0, x1, z1] of [[X, Z, X, oz - 50], [X, oz - 50, -45, oz - 50]]) { member(MAT.steel, x0, 0.8, z0, x1, 0.8, z1, 1.4, true); box(null, Math.min(x0, x1) - 0.7, 0, Math.min(z0, z1) - 0.7, Math.max(x0, x1) + 0.7, 1.5, Math.max(z0, z1) + 0.7); }   // 1.4 m main to the pad
   }
   { const X = -85, Z = oz + 70;   // propellant farm: LOX sphere (3.4 million L class, 19 m) on 8 equator columns; three RP-1 tanks on saddles
-    box(MAT.ground, X - 12, 0, Z - 12, X + 12, 0.3, Z + 12); addGeo(MAT.paint, new THREE.SphereGeometry(9.5, 48, 28).translate(X, 12, Z)); box(null, X - 6.7, 5.3, Z - 6.7, X + 6.7, 18.7, Z + 6.7);
+    box(MAT.ground, X - 12, 0, Z - 12, X + 12, 0.3, Z + 12); addGeo(MAT.paint, new THREE.SphereGeometry(9.5, lp(48), lp(28)).translate(X, 12, Z)); box(null, X - 6.7, 5.3, Z - 6.7, X + 6.7, 18.7, Z + 6.7);
     for (let k = 0; k < 8; k++) { const a = k * Math.PI / 4, x = X + 9.6 * Math.cos(a), z = Z + 9.6 * Math.sin(a), b = (k + 1) * Math.PI / 4;
       member(MAT.struct, x, 0.3, z, x, 12, z, 0.6, true); box(null, x - 0.3, 0, z - 0.3, x + 0.3, 12, z + 0.3);
       member(MAT.struct, x, 0.5, z, X + 9.6 * Math.cos(b), 7, Z + 9.6 * Math.sin(b), 0.15, true); }
     for (const x of [X - 30, X - 36, X - 42]) {
-      addGeo(MAT.paint, new THREE.CylinderGeometry(1.8, 1.8, 16, 32).rotateX(Math.PI / 2).translate(x, 2.6, Z));
-      for (const e of [-8, 8]) addGeo(MAT.paint, new THREE.SphereGeometry(1.8, 24, 12, 0, 2 * Math.PI, 0, Math.PI / 2).scale(1, 0.5, 1).rotateX(Math.sign(e) * Math.PI / 2).translate(x, 2.6, Z + e));
+      addGeo(MAT.paint, new THREE.CylinderGeometry(1.8, 1.8, 16, lp(32)).rotateX(Math.PI / 2).translate(x, 2.6, Z));
+      for (const e of [-8, 8]) addGeo(MAT.paint, new THREE.SphereGeometry(1.8, lp(24), lp(12), 0, 2 * Math.PI, 0, Math.PI / 2).scale(1, 0.5, 1).rotateX(Math.sign(e) * Math.PI / 2).translate(x, 2.6, Z + e));
       for (const e of [-5, 5]) box(MAT.ground, x - 1.4, 0, Z + e - 0.4, x + 1.4, 1.4, Z + e + 0.4);
       box(null, x - 1.8, 0, Z - 8.9, x + 1.8, 4.4, Z + 8.9); }
     // pipe rack to the pad at 2.6 m (walk under it): vacuum-jacketed LOX line and the RP-1 line, T-frames every 6 m
@@ -1304,9 +1305,9 @@ function padAt(idx, oz) {
   }
   for (const [a, b] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) {   // floodlight masts: 40 m poles, a bank of 8 lamps aimed at the rocket
     const x = 55 * a, z = oz + 55 * b, yaw = Math.atan2(-x, oz - z);
-    addGeo(MAT.struct, new THREE.CylinderGeometry(0.22, 0.45, 40, 16).translate(x, 20, z)); box(MAT.ground, x - 1.2, 0, z - 1.2, x + 1.2, 0.5, z + 1.2); box(null, x - 0.45, 0, z - 0.45, x + 0.45, 40, z + 0.45);
+    addGeo(MAT.struct, new THREE.CylinderGeometry(0.22, 0.45, 40, lp(16)).translate(x, 20, z)); box(MAT.ground, x - 1.2, 0, z - 1.2, x + 1.2, 0.5, z + 1.2); box(null, x - 0.45, 0, z - 0.45, x + 0.45, 40, z + 0.45);
     addGeo(MAT.struct, new RoundedBoxGeometry(4.2, 2.2, 0.35, 1, 0.05).rotateX(0.35).rotateY(yaw).translate(x, 40.5, z));
-    for (let i = 0; i < 8; i++) addGeo(MAT.flood, new THREE.CircleGeometry(0.4, 16).translate(-1.5 + (i % 4), i < 4 ? 0.5 : -0.5, 0.18).rotateX(0.35).rotateY(yaw).translate(x, 40.5, z));
+    for (let i = 0; i < 8; i++) addGeo(MAT.flood, new THREE.CircleGeometry(0.4, lp(16)).translate(-1.5 + (i % 4), i < 4 ? 0.5 : -0.5, 0.18).rotateX(0.35).rotateY(yaw).translate(x, 40.5, z));
   }
   // ---------- security perimeter: chain-link fence round pad, tower, water tower and propellant farm, open where the crawlerway ramp
   // passes; a gate toward the service road (pad A north, pad B south), barriers lining its approach, CCTV on the corners
@@ -1367,7 +1368,7 @@ function buildComplex() {
   box(MAT.struct, VX - 30, 0.3, -25, VX + 30, 7.9, 25);     // mobile launcher platform (49 x 41 x 7.6 m class): the hangar build stand
   // hangar console: a standing podium, its display sloped 38° up toward you (you stand on its +X side)
   box(MAT.console, VX + 35.8, 0.3, 35.5, VX + 36.2, 0.95, 36.5, false, 0.04); box(null, VX + 35.6, 0.3, 35, VX + 36.4, 1.1, 37);
-  addGeo(MAT.console, new RoundedBoxGeometry(0.06, 0.55, 1.15, 2, 0.025).rotateZ(0.9).translate(VX + 36, 1.12, 36));
+  addGeo(MAT.console, new RoundedBoxGeometry(0.06, 0.55, 1.15, 1, 0.025).rotateZ(0.9).translate(VX + 36, 1.12, 36));
   addGeo(MAT.station, stationQuad(3, 0.96, 0.36).rotateY(Math.PI / 2).rotateZ(0.9).translate(VX + 36 + 0.032 * Math.cos(0.9), 1.12 + 0.032 * Math.sin(0.9), 36));
   C.hangarConsole = new THREE.Vector3(VX + 36, 1, 36);
   propArea = 'vab';
@@ -1404,9 +1405,9 @@ function buildComplex() {
   for (const x of [BX - 7, BX - 2, BX + 3, BX + 7.5]) for (const dz of [-3, 3]) addGeo(MAT.lightp, new THREE.PlaneGeometry(1.2, 0.6).rotateX(Math.PI / 2).translate(x, bh - 0.012, BZ + dz));
   const chair = (cx, z, dir) => {   // swivel chair, its back toward -dir (dir +1: you face +X)
     addGeo(MAT.console, new THREE.CylinderGeometry(0.3, 0.32, 0.05, 5).translate(cx, fl + 0.03, z));
-    addGeo(MAT.steel, new THREE.CylinderGeometry(0.03, 0.03, 0.4, 12).translate(cx, fl + 0.25, z));
-    addGeo(MAT.seat, new RoundedBoxGeometry(0.48, 0.09, 0.46, 2, 0.035).translate(cx, fl + 0.48, z));
-    addGeo(MAT.seat, new RoundedBoxGeometry(0.08, 0.5, 0.44, 2, 0.035).rotateZ(0.12 * dir).translate(cx - 0.24 * dir, fl + 0.82, z));
+    addGeo(MAT.steel, new THREE.CylinderGeometry(0.03, 0.03, 0.4, lp(12)).translate(cx, fl + 0.25, z));
+    addGeo(MAT.seat, new RoundedBoxGeometry(0.48, 0.09, 0.46, 1, 0.035).translate(cx, fl + 0.48, z));
+    addGeo(MAT.seat, new RoundedBoxGeometry(0.08, 0.5, 0.44, 1, 0.035).rotateZ(0.12 * dir).translate(cx - 0.24 * dir, fl + 0.82, z));
     box(null, cx - 0.28, fl, z - 0.25, cx + 0.28, fl + 1.05, z + 0.25);
   };
   // consoles, all facing the windows (+X): the flight director's desk at the back, two operator desks at the glass
@@ -1417,7 +1418,7 @@ function buildComplex() {
     for (const sd of [-1, 1]) box(MAT.console, xo + 0.05, fl, z + sd * 0.98 - 0.02, xo + 0.65, fl + 0.71, z + sd * 0.98 + 0.02, false);
     box(null, xo, fl, z - 1.05, xo + 0.95, fl + 0.75, z + 1.05);
     const hx = xo + 0.8, hy = fl + 0.99, tl = 0.22;   // display housing, leaning back 13°
-    addGeo(MAT.console, new RoundedBoxGeometry(0.1, 0.52, 1.5, 2, 0.03).rotateZ(-tl).translate(hx, hy, z));
+    addGeo(MAT.console, new RoundedBoxGeometry(0.1, 0.52, 1.5, 1, 0.03).rotateZ(-tl).translate(hx, hy, z));
     addGeo(MAT.station, stationQuad(i, 1.28, 0.48).rotateY(-Math.PI / 2).rotateZ(-tl).translate(hx - 0.052 * Math.cos(tl), hy + 0.052 * Math.sin(tl), z));
     box(MAT.console, xo + 0.28, fl + 0.75, z - 0.24, xo + 0.45, fl + 0.77, z + 0.24, false, 0.008);   // keyboard
     chair(xo - 0.35, z, 1);
@@ -1429,36 +1430,36 @@ function buildComplex() {
   // lounge (north-west corner): rug, sofa, coffee table, reading lamp, the world map with the site pinned
   addGeo(MAT.rug, new THREE.PlaneGeometry(3.4, 4.2).rotateX(-Math.PI / 2).translate(BX - 8.1, fl + 0.006, BZ - 3.6));
   const sx = BX - bx + 0.48, sz = BZ - 3.8;
-  addGeo(MAT.sofa, new RoundedBoxGeometry(0.9, 0.4, 2.4, 2, 0.05).translate(sx, fl + 0.22, sz));
-  for (const d of [-0.58, 0.58]) addGeo(MAT.sofa, new RoundedBoxGeometry(0.66, 0.16, 1.14, 3, 0.07).translate(sx + 0.1, fl + 0.49, sz + d));
-  addGeo(MAT.sofa, new RoundedBoxGeometry(0.22, 0.52, 2.3, 3, 0.09).rotateZ(-0.12).translate(sx - 0.33, fl + 0.72, sz));
-  for (const d of [-1.12, 1.12]) addGeo(MAT.sofa, new RoundedBoxGeometry(0.9, 0.62, 0.18, 3, 0.08).translate(sx, fl + 0.31, sz + d));
+  addGeo(MAT.sofa, new RoundedBoxGeometry(0.9, 0.4, 2.4, 1, 0.05).translate(sx, fl + 0.22, sz));
+  for (const d of [-0.58, 0.58]) addGeo(MAT.sofa, new RoundedBoxGeometry(0.66, 0.16, 1.14, 1, 0.07).translate(sx + 0.1, fl + 0.49, sz + d));
+  addGeo(MAT.sofa, new RoundedBoxGeometry(0.22, 0.52, 2.3, 1, 0.09).rotateZ(-0.12).translate(sx - 0.33, fl + 0.72, sz));
+  for (const d of [-1.12, 1.12]) addGeo(MAT.sofa, new RoundedBoxGeometry(0.9, 0.62, 0.18, 1, 0.08).translate(sx, fl + 0.31, sz + d));
   box(null, sx - 0.45, fl, sz - 1.2, sx + 0.45, fl + 0.62, sz + 1.2);
   box(MAT.desk, BX - 8.1, fl + 0.4, sz - 0.55, BX - 7.5, fl + 0.44, sz + 0.55, true, 0.012);   // coffee table
-  for (const [dx, dz] of [[-0.25, -0.5], [-0.25, 0.5], [0.25, -0.5], [0.25, 0.5]]) addGeo(MAT.steel, new THREE.CylinderGeometry(0.015, 0.015, 0.4, 8).translate(BX - 7.8 + dx, fl + 0.2, sz + dz));
-  for (const dz of [-0.2, 0.15]) addGeo(MAT.seat, new THREE.CylinderGeometry(0.042, 0.038, 0.1, 16).translate(BX - 7.85, fl + 0.49, sz + dz));   // mugs
+  for (const [dx, dz] of [[-0.25, -0.5], [-0.25, 0.5], [0.25, -0.5], [0.25, 0.5]]) addGeo(MAT.steel, new THREE.CylinderGeometry(0.015, 0.015, 0.4, lp(8)).translate(BX - 7.8 + dx, fl + 0.2, sz + dz));
+  for (const dz of [-0.2, 0.15]) addGeo(MAT.seat, new THREE.CylinderGeometry(0.042, 0.038, 0.1, lp(16)).translate(BX - 7.85, fl + 0.49, sz + dz));   // mugs
   { const lx = BX - 9.45, lz = BZ - 1.2;   // floor lamp
-    addGeo(MAT.console, new THREE.CylinderGeometry(0.16, 0.18, 0.03, 24).translate(lx, fl + 0.015, lz));
-    addGeo(MAT.steel, new THREE.CylinderGeometry(0.012, 0.012, 1.5, 8).translate(lx, fl + 0.77, lz));
-    addGeo(MAT.shade, new THREE.CylinderGeometry(0.15, 0.22, 0.3, 24, 1, true).translate(lx, fl + 1.6, lz)); box(null, lx - 0.2, fl, lz - 0.2, lx + 0.2, fl + 1.8, lz + 0.2); }
+    addGeo(MAT.console, new THREE.CylinderGeometry(0.16, 0.18, 0.03, lp(24)).translate(lx, fl + 0.015, lz));
+    addGeo(MAT.steel, new THREE.CylinderGeometry(0.012, 0.012, 1.5, lp(8)).translate(lx, fl + 0.77, lz));
+    addGeo(MAT.shade, new THREE.CylinderGeometry(0.15, 0.22, 0.3, lp(24), 1, true).translate(lx, fl + 1.6, lz)); box(null, lx - 0.2, fl, lz - 0.2, lx + 0.2, fl + 1.8, lz + 0.2); }
   { const mz = BZ - 3.8, my = 2.35, mw = 2.2;   // world map: u = east longitude, v = north latitude; pin at the site
     box(MAT.desk, BX - bx, my - 0.6, mz - 1.15, BX - bx + 0.04, my + 0.6, mz + 1.15, false, 0.01);
     addGeo(MAT.wmap, new THREE.PlaneGeometry(mw, mw / 2).rotateY(Math.PI / 2).translate(BX - bx + 0.045, my, mz));
-    addGeo(MAT.pin, new THREE.SphereGeometry(0.018, 12, 8).translate(BX - bx + 0.06, my + (SITE_LAT / D2R) / 180 * mw / 2, mz - (SITE_LON / D2R) / 360 * mw)); }
+    addGeo(MAT.pin, new THREE.SphereGeometry(0.018, lp(12), lp(8)).translate(BX - bx + 0.06, my + (SITE_LAT / D2R) / 180 * mw / 2, mz - (SITE_LON / D2R) / 360 * mw)); }
   // kitchenette (south-west corner): base units with a stone top, wall cabinets, coffee machine, refrigerator; a round table by it
   { const kz = BZ + bz, kx0 = BX - bx, kx1 = BX - 6.6;
     box(MAT.desk, kx0, fl + 0.1, kz - 0.6, kx1, fl + 0.88, kz, true, 0.01); box(MAT.console, kx0, fl, kz - 0.55, kx1, fl + 0.1, kz, false);
     box(MAT.counter, kx0, fl + 0.88, kz - 0.63, kx1, fl + 0.92, kz, false, 0.008);
     box(MAT.desk, kx0, 1.55, kz - 0.35, kx1, 2.25, kz, false, 0.01);
     box(MAT.console, BX - 9.4, fl + 0.92, kz - 0.45, BX - 9.05, fl + 1.32, kz - 0.1, false, 0.03);   // coffee machine
-    addGeo(MAT.steel, new THREE.CylinderGeometry(0.06, 0.06, 0.14, 16).translate(BX - 9.22, fl + 1.0, kz - 0.4));
-    for (const x of [BX - 8.6, BX - 8.45]) addGeo(MAT.seat, new THREE.CylinderGeometry(0.042, 0.038, 0.1, 16).translate(x, fl + 0.97, kz - 0.35));
+    addGeo(MAT.steel, new THREE.CylinderGeometry(0.06, 0.06, 0.14, lp(16)).translate(BX - 9.22, fl + 1.0, kz - 0.4));
+    for (const x of [BX - 8.6, BX - 8.45]) addGeo(MAT.seat, new THREE.CylinderGeometry(0.042, 0.038, 0.1, lp(16)).translate(x, fl + 0.97, kz - 0.35));
     box(MAT.white, kx1 + 0.05, fl, kz - 0.7, kx1 + 0.75, fl + 1.8, kz, true, 0.03);   // refrigerator
     box(MAT.steel, kx1 + 0.08, fl + 0.9, kz - 0.72, kx1 + 0.11, fl + 1.5, kz - 0.7, false);
     const tx = BX - 7.6, tz = BZ + 2.6;
-    addGeo(MAT.desk, new THREE.CylinderGeometry(0.55, 0.55, 0.04, 40).translate(tx, fl + 0.74, tz));
-    addGeo(MAT.steel, new THREE.CylinderGeometry(0.04, 0.04, 0.72, 12).translate(tx, fl + 0.37, tz));
-    addGeo(MAT.console, new THREE.CylinderGeometry(0.28, 0.3, 0.03, 24).translate(tx, fl + 0.015, tz)); box(null, tx - 0.4, fl, tz - 0.4, tx + 0.4, fl + 0.76, tz + 0.4);
+    addGeo(MAT.desk, new THREE.CylinderGeometry(0.55, 0.55, 0.04, lp(40)).translate(tx, fl + 0.74, tz));
+    addGeo(MAT.steel, new THREE.CylinderGeometry(0.04, 0.04, 0.72, lp(12)).translate(tx, fl + 0.37, tz));
+    addGeo(MAT.console, new THREE.CylinderGeometry(0.28, 0.3, 0.03, lp(24)).translate(tx, fl + 0.015, tz)); box(null, tx - 0.4, fl, tz - 0.4, tx + 0.4, fl + 0.76, tz + 0.4);
     chair(tx - 0.85, tz, 1); chair(tx + 0.85, tz, -1); }
   { let sd = 11; const rnd = () => (sd = (Math.imul(sd, 1664525) + 1013904223) >>> 0) / 4294967296;   // bookshelf of flight-rule binders (north wall)
     const x0 = BX - 4.2, x1 = BX - 2.2, z0 = BZ - bz, z1 = z0 + 0.34;
@@ -1607,31 +1608,31 @@ function craftCost(parts, fuel) {   // hardware, plus the propellant loaded (fue
 const fmtM = c => `$${(c / 1e6).toFixed(c < 1e7 ? 2 : 1)}M`;
 
 // ---- grey-box geometry per template, in the template's own frame; returns { material: [geometry] }
-const LATHE = (pts, seg = 48, p0 = 0, pl = 2 * Math.PI) => new THREE.LatheGeometry(pts.map(([a, b]) => new THREE.Vector2(a, b)), seg, p0, pl);
+const LATHE = (pts, seg = 48, p0 = 0, pl = 2 * Math.PI) => new THREE.LatheGeometry(pts.map(([a, b]) => new THREE.Vector2(a, b)), lp(seg), p0, pl);
 function tplGeo(t) {
   const out = {}, add = (m, g) => (out[m] ??= []).push(g), r = t.d / 2, h = t.h;
-  const cyl = (m, ra, rb, hh, y, x = 0, z = 0, seg = 48, open = false) => { const g = new THREE.CylinderGeometry(ra, rb, hh, seg, 1, open); g.translate(x, y + hh / 2, z); add(m, g); };
+  const cyl = (m, ra, rb, hh, y, x = 0, z = 0, seg = 48, open = false) => { const g = new THREE.CylinderGeometry(ra, rb, hh, lp(seg), 1, open); g.translate(x, y + hh / 2, z); add(m, g); };
   const box = (m, sx, sy, sz, x, y, z) => { const g = new THREE.BoxGeometry(sx, sy, sz); g.translate(x, y, z); add(m, g); };
-  const rbox = (m, sx, sy, sz, x, y, z, rad = Math.min(sx, sy, sz) * 0.2) => add(m, new RoundedBoxGeometry(sx, sy, sz, 2, rad).translate(x, y, z));
+  const rbox = (m, sx, sy, sz, x, y, z, rad = Math.min(sx, sy, sz) * 0.2) => add(m, new RoundedBoxGeometry(sx, sy, sz, 1, rad).translate(x, y, z));
   // bell nozzle: throat rt at the top (y0 + hh), exit re at y0; contour r = rt + (re - rt)(1 - f)^0.55 (steep after the throat, ~7° at the exit, Rao-like)
   const bellR = (rt, re, f) => rt + (re - rt) * Math.pow(Math.max(0, 1 - f), 0.55);
   // regen: from f = split up to the throat the bell is the darker regeneratively cooled section (material mr), joined by a manifold ring
   const bell = (m, rt, re, hh, y0, x = 0, z = 0, seg = 24, split = 0, mr = m) => {
     const p = [], q = [], is = Math.round(split * 20); for (let i = 0; i <= 20; i++) { const v = [bellR(rt, re, i / 20), y0 + hh * i / 20]; if (i <= is) p.push(v); if (i >= is) q.push(v); }
     if (p.length > 1) add(m, LATHE(p, seg).translate(x, 0, z)); add(mr, LATHE(q, seg).translate(x, 0, z));
-    const fr = split || 0.12; add('steel', new THREE.TorusGeometry(bellR(rt, re, fr) + 0.012, 0.022, 8, seg).rotateX(Math.PI / 2).translate(x, y0 + hh * fr, z)); };   // manifold / stiffener ring
+    const fr = split || 0.12; add('steel', new THREE.TorusGeometry(bellR(rt, re, fr) + 0.012, 0.022, lp(8), lp(seg)).rotateX(Math.PI / 2).translate(x, y0 + hh * fr, z)); };   // manifold / stiffener ring
   // gas-generator exhaust duct (open-cycle engines): from the turbopump beside the throat down the outside of the bell, out at angle a
   const ggDuct = (rt, re, hh, y0, x, z, a, fe = 0.1) => { const c = Math.cos(a), sn = Math.sin(a), pt = (f, o) => new THREE.Vector3(x + c * (bellR(rt, re, f) + o), y0 + hh * f, z + sn * (bellR(rt, re, f) + o));
-    add('nozzle', new THREE.TubeGeometry(new THREE.CatmullRomCurve3([pt(1.05, 0.2), pt(0.8, 0.1), pt((0.8 + fe) / 2, 0.07), pt(fe, 0.06)]), 16, Math.max(0.035, rt * 0.22), 8, false)); };
+    add('nozzle', new THREE.TubeGeometry(new THREE.CatmullRomCurve3([pt(1.05, 0.2), pt(0.8, 0.1), pt((0.8 + fe) / 2, 0.07), pt(fe, 0.06)]), lp(16), Math.max(0.035, rt * 0.22), lp(8), false)); };
   // turbopump: housing, volute ring and inducer inlet, beside the chamber (powerhead below the thrust plate)
-  const tpump = (rt, y, x, z) => { const k = rt / 0.22; cyl('steel', 0.12 * k, 0.12 * k, 0.32 * k, y, x, z, 16); add('steel', new THREE.TorusGeometry(0.13 * k, 0.04 * k, 8, 16).rotateX(Math.PI / 2).translate(x, y + 0.2 * k, z)); };
+  const tpump = (rt, y, x, z) => { const k = rt / 0.22; cyl('steel', 0.12 * k, 0.12 * k, 0.32 * k, y, x, z, 16); add('steel', new THREE.TorusGeometry(0.13 * k, 0.04 * k, lp(8), lp(16)).rotateX(Math.PI / 2).translate(x, y + 0.2 * k, z)); };
   // tank details (Falcon / Atlas class): a cable raceway the full length, ring frames and weld lands every ~3 m, dome welds at the ends
   const tankDetail = (m) => {
     for (const y of [0.08, h - 0.08]) cyl(m === 'foam' ? 'foam' : 'paint', r + 0.008, r + 0.008, 0.07, y - 0.035, 0, 0, 48, true);
     const n = Math.floor(h / 3); for (let i = 1; i <= n; i++) cyl('paint', r + 0.004, r + 0.004, 0.035, i * h / (n + 1), 0, 0, 48, true);
     if (h > 1.2) { rbox(m === 'foam' ? 'foam' : 'paint', 0.07, h - 0.3, 0.17, r + 0.03, h / 2, 0, 0.025); rbox('paint', 0.05, h - 0.4, 0.08, r + 0.02, h / 2, 0.16, 0.02); }   // raceway + a smaller conduit
     if (t.ptype === 'kerolox' && h > 3) { rbox('alu', 0.06, 0.34, 0.26, -r - 0.02, h - 0.5, 0, 0.02); }   // LOX vent / umbilical plate, opposite the raceway
-    if (t.id.startsWith('tank.kl.J.3.75')) add('decal', new THREE.CylinderGeometry(r + 0.004, r + 0.004, 7.2, 12, 1, true, -0.3, 0.6).translate(0, h * 0.52, 0));   // vertical lettering
+    if (t.id.startsWith('tank.kl.J.3.75')) add('decal', new THREE.CylinderGeometry(r + 0.004, r + 0.004, 7.2, lp(12), 1, true, -0.3, 0.6).translate(0, h * 0.52, 0));   // vertical lettering
   };
   switch (t.kind) {
     case 'cyl': { const m = t.ptype === 'hydrolox' ? 'foam' : t.act === 'decouple' || t.control ? 'carbon' : t.mono ? 'titanium' : 'paint'; if (!t.ptype) { cyl(m, r, r, h, 0); break; }
@@ -1643,7 +1644,7 @@ function tplGeo(t) {
     case 'eng2': { const y = h - 0.7; cyl('steel', r * 0.7, r * 0.8, 0.7, y, 0, 0, 32);   // RD-180 class: one pump, two chambers (staged combustion: no exhaust duct)
       tpump(0.4, y - 0.05, 0, 0.6); for (const x of [-0.72, 0.72]) { cyl('steel', 0.3, 0.3, 0.3, y - 0.3, x); bell('nozzle', 0.3, t.bell, y - 0.3, 0, x, 0, 32, 0.6, 'steel'); } break; }
     case 'eng9': { const y = h - 0.6; cyl('paint', r, r, 0.6, y);   // engine section skirt, aft heat shield with a fabric boot round each nozzle (Falcon 9 octaweb)
-      add('carbon', new THREE.CircleGeometry(r - 0.01, 48).rotateX(Math.PI / 2).translate(0, y - 0.005, 0));
+      add('carbon', new THREE.CircleGeometry(r - 0.01, lp(48)).rotateX(Math.PI / 2).translate(0, y - 0.005, 0));
       for (let i = -1; i < 8; i++) { const a = i * Math.PI / 4, rr = i < 0 ? 0 : 1.3, x = Math.cos(a) * rr, z = Math.sin(a) * rr;
         cyl('carbon', 0.25, 0.3, 0.14, y - 0.14, x, z, 16, true); bell('nozzle', 0.22, t.bell, y - 0.1, 0, x, z, 20); ggDuct(0.22, t.bell, y - 0.1, 0, x, z, i < 0 ? Math.PI / 8 : a); } break; }
     case 'vac': { const rt = 0.3 * t.bell / 1.6 + 0.1, y = h - 0.5; cyl('steel', 0.35, 0.35, 0.5, y, 0, 0, 24); tpump(rt, y - 0.05, 0.4, 0);   // dark regen section, then the radiatively cooled niobium extension
@@ -1653,18 +1654,18 @@ function tplGeo(t) {
       for (let i = 0; i < 16; i++) { const y = L * i / 16; p.push([Math.sqrt(rho * rho - y * y) - rho + r, y]); }
       add('paint', LATHE([...p, [0, h], [0, 0]])); break; }
     case 'pod1': { const hull = [[r, 0], [r * 0.95, 0.1], [r * 0.5, h * 0.75], [r * 0.3, h * 0.78], [r * 0.3, h]];
-      add('shingle', LATHE([...hull, [0, h]])); add('pica', new THREE.CircleGeometry(r, 48).rotateX(Math.PI / 2)); cabinGeo(t.kind, add, hull); break; }
+      add('shingle', LATHE([...hull, [0, h]])); add('pica', new THREE.CircleGeometry(r, lp(48)).rotateX(Math.PI / 2)); cabinGeo(t.kind, add, hull); break; }
     case 'cap3': { const hull = [[1.85, 0.25], [1.25, 3.0], [0.9, 3.4], [0.55, h]];
       add('paint', LATHE([...hull, [0, h]])); add('pica', LATHE([[0, 0], [1.85, 0], [1.85, 0.25]])); cabinGeo(t.kind, add, hull);
       const hr = y => 1.85 - 0.6 * (y - 0.25) / 2.75, sl = Math.atan(0.6 / 2.75);   // side wall radius and lean
       for (let k = 0; k < 4; k++) { const f = Math.PI / 4 + k * Math.PI / 2, rr = hr(1.5);   // SuperDraco pods: a faired pair, nozzles out at the bottom
-        const pod = [new RoundedBoxGeometry(0.62, 0.95, 0.16, 2, 0.06).translate(0, 0, 0.02)];
-        for (const dx of [-0.15, 0.15]) pod.push(new THREE.CylinderGeometry(0.075, 0.09, 0.05, 16, 1, true).rotateX(-0.6).translate(dx, -0.47, 0.06));
+        const pod = [new RoundedBoxGeometry(0.62, 0.95, 0.16, 1, 0.06).translate(0, 0, 0.02)];
+        for (const dx of [-0.15, 0.15]) pod.push(new THREE.CylinderGeometry(0.075, 0.09, 0.05, lp(16), 1, true).rotateX(-0.6).translate(dx, -0.47, 0.06));
         pod.forEach((g, j) => add(j ? 'nozzle' : 'paint', g.rotateX(-sl).translate(0, 1.5, rr).rotateY(f)));
         for (const [dx, dy] of [[-0.1, 0], [0.1, 0], [0, 0.1], [0, -0.1]])   // Draco quad: four ports on the upper cone
-          add('nozzle', new THREE.CircleGeometry(0.035, 12).translate(dx, dy, 0).rotateX(-sl).translate(0, 2.75, hr(2.75) + 0.004).rotateY(f + Math.PI / 4));
+          add('nozzle', new THREE.CircleGeometry(0.035, lp(12)).translate(dx, dy, 0).rotateX(-sl).translate(0, 2.75, hr(2.75) + 0.004).rotateY(f + Math.PI / 4));
       }
-      add('carbon', new THREE.CylinderGeometry(0.905, 0.905, 0.04, 48, 1, true).translate(0, 3.4, 0));   // nose cap hinge line
+      add('carbon', new THREE.CylinderGeometry(0.905, 0.905, 0.04, lp(48), 1, true).translate(0, 3.4, 0));   // nose cap hinge line
       break; }
     case 'cm': for (const c of CMX) add(c.k, c.g.clone()); break;   // the scans: hull, windows, cabin
     case 'hab': cyl('mli', r, r, h, 0); rbox('mli', 1.4, 2.4, 1.4, r + 0.5, 1.6, 0, 0.25); cabinGeo(t.kind, add, [[r, 0], [r, h]]); break;
@@ -1680,17 +1681,17 @@ function tplGeo(t) {
       for (let i = 1; i < 6; i++) box('titanium', 0.015, 1.6, 0.1, 0.15 + i * 0.2, 0, 0); for (let j = 1; j < 8; j++) box('titanium', 1.2, 0.015, 0.1, 0.75, -0.8 + j * 0.2, 0); break;
     case 'rcs': { rbox('paint', 0.2, 0.3, 0.3, 0.1, 0, 0); const q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0);
       for (const d of [[0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]])
-        add('nozzle', new THREE.CylinderGeometry(0.035, 0.015, 0.07, 12, 1, true).translate(0, 0.185, 0).applyQuaternion(q.setFromUnitVectors(up, new THREE.Vector3(...d))).translate(0.14, 0, 0));
+        add('nozzle', new THREE.CylinderGeometry(0.035, 0.015, 0.07, lp(12), 1, true).translate(0, 0.185, 0).applyQuaternion(q.setFromUnitVectors(up, new THREE.Vector3(...d))).translate(0.14, 0, 0));
       break; }
-    case 'sphere': { const g = new THREE.SphereGeometry(0.4, 24, 16); g.translate(0.42, 0, 0); add('titanium', g); break; }
+    case 'sphere': { const g = new THREE.SphereGeometry(0.4, lp(24), lp(16)); g.translate(0.42, 0, 0); add('titanium', g); break; }
     case 'strut': cyl('carbon', 0.06, 0.06, 2.0, -1.0, 0.08, 0, 12); break;
     case 'leg': { const sn = Math.sin(0.32), cs = Math.cos(0.32), at = f => new THREE.Vector3(0.1 + f * h * sn, 0.2 - f * h * cs, 0);   // hinge at the top, foot h down, 0.32 rad out
-      const beam = new RoundedBoxGeometry(0.16, h, 0.34, 2, 0.05), bp = beam.attributes.position;   // carbon box beam, tapering toward the foot
+      const beam = new RoundedBoxGeometry(0.16, h, 0.34, 1, 0.05), bp = beam.attributes.position;   // carbon box beam, tapering toward the foot
       for (let i = 0; i < bp.count; i++) { const k = 0.65 + 0.35 * (bp.getY(i) / h + 0.5); bp.setX(i, bp.getX(i) * k); bp.setZ(i, bp.getZ(i) * k); }
       beam.computeVertexNormals(); add('carbon', beam.translate(0, -h / 2, 0).rotateZ(0.32).translate(0.1, 0.2, 0));
-      const rod = (m, a, b, rad) => { const d = b.clone().sub(a), L = d.length(); add(m, new THREE.CylinderGeometry(rad, rad, L, 12).applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), d.divideScalar(L))).translate((a.x + b.x) / 2, (a.y + b.y) / 2, (a.z + b.z) / 2)); };
+      const rod = (m, a, b, rad) => { const d = b.clone().sub(a), L = d.length(); add(m, new THREE.CylinderGeometry(rad, rad, L, lp(12)).applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), d.divideScalar(L))).translate((a.x + b.x) / 2, (a.y + b.y) / 2, (a.z + b.z) / 2)); };
       const hull = new THREE.Vector3(0.04, 0.2 - 0.62 * h, 0), knee = at(0.68), mid = hull.clone().lerp(knee, 0.55);   // telescoping damper strut: cylinder, then the piston rod
-      rod('alu', hull, mid, 0.06); rod('steel', mid, knee, 0.038); add('alu', new THREE.SphereGeometry(0.07, 12, 8).translate(knee.x, knee.y, 0));
+      rod('alu', hull, mid, 0.06); rod('steel', mid, knee, 0.038); add('alu', new THREE.SphereGeometry(0.07, lp(12), lp(8)).translate(knee.x, knee.y, 0));
       const ft = at(1);   // foot: a dished pad on a ball socket
       add('alu', LATHE([[0, -0.08], [0.3, -0.08], [0.35, -0.04], [0.33, 0.02], [0.1, 0.06], [0.09, 0.12], [0, 0.12]], 32).translate(ft.x, ft.y + 0.03, 0)); break; }
     case 'solar': box('alu', 0.4, 0.1, 0.1, 0.2, 0, 0); box('cell', 4.0, 1.2, 0.04, 2.4, 0, 0); break;
@@ -1763,7 +1764,7 @@ function cabinWall(k) {
   const C = CABIN[k], P = C.prof, fl = P[0][0], ce = P[P.length - 1][0], TAU = 2 * Math.PI, wrap = f => ((f % TAU) + TAU) % TAU;
   const gaps = C.wins.map(([f, y, a, b]) => [f, (a + WIN_E) / cabR(k, y), y - b - WIN_E, y + b + WIN_E]); if (C.door) gaps.push(C.door);
   const A = [], Y = P.map(q => q[0]);
-  for (let i = 0; i < 96; i++) A.push(i * TAU / 96);
+  for (let i = 0; i < lp(96); i++) A.push(i * TAU / lp(96));
   for (const [f, h, y0, y1] of gaps) A.push(wrap(f - h), wrap(f + h)), Y.push(y0, y1);
   A.sort((x, y) => x - y); A.push(TAU); Y.sort((x, y) => x - y);
   const as = A.filter((x, i) => !i || x - A[i - 1] > 1e-4), ys = Y.filter((y, i) => y >= fl && y <= ce && (!i || y - Y[i - 1] > 1e-4)), nc = as.length;
@@ -1780,21 +1781,21 @@ function cabinGeo(k, add, hull) {
   const C = CABIN[k], P = C.prof, fl = P[0][0], ce = P[P.length - 1][0], H = hull.map(([r, y]) => [y, r]), hullR = y => profR(H, y);
   add('cabin', cabinWall(k));
   for (const w of C.wins) winGeo(k, w, hullR, add);
-  add('inter', new THREE.CircleGeometry(cabR(k, fl), 64).rotateX(-Math.PI / 2).translate(0, fl, 0));   // floor
-  add('cabin', new THREE.CircleGeometry(cabR(k, ce), 48).rotateX(-Math.PI / 2).translate(0, ce, 0));   // ceiling (seen from below)
-  const pad = (w, h, d) => new RoundedBoxGeometry(w, h, d, 2, Math.min(w, h, d) * 0.35);   // padded upholstery
+  add('inter', new THREE.CircleGeometry(cabR(k, fl), lp(64)).rotateX(-Math.PI / 2).translate(0, fl, 0));   // floor
+  add('cabin', new THREE.CircleGeometry(cabR(k, ce), lp(48)).rotateX(-Math.PI / 2).translate(0, ce, 0));   // ceiling (seen from below)
+  const pad = (w, h, d) => new RoundedBoxGeometry(w, h, d, 1, Math.min(w, h, d) * 0.35);   // padded upholstery
   // console: a rounded charcoal board, one 8:3 display (undistorted), four backlit keys + throttle gauge under it, a padded edge roll
   // (frame: faces +Z; tilt < 0 turns the face up to the crew)
   const desk = (w, h, tilt, ry, x, y, z) => {
     const sh = Math.min(0.6 * h, 0.9 * w * 3 / 8), kh = 0.3 * h;
-    for (const [m, g] of [['console', new RoundedBoxGeometry(w + 0.12, h + 0.12, 0.08, 3, 0.035).translate(0, 0, -0.045)],
+    for (const [m, g] of [['console', new RoundedBoxGeometry(w + 0.12, h + 0.12, 0.08, 1, 0.035).translate(0, 0, -0.045)],
       ['screen', new THREE.PlaneGeometry(sh * 8 / 3, sh).translate(0, 0.47 * h - sh / 2, 0)], ['keys', new THREE.PlaneGeometry(Math.min(w, 4 * kh), kh).translate(0, -0.32 * h, 0)],
-      ['seat', new THREE.CapsuleGeometry(0.035, w, 4, 12).rotateZ(Math.PI / 2).translate(0, -h / 2 - 0.05, 0.01)]])
+      ['seat', new THREE.CapsuleGeometry(0.035, w, 4, lp(12)).rotateZ(Math.PI / 2).translate(0, -h / 2 - 0.05, 0.01)]])
       add(m, g.rotateX(tilt).rotateY(ry).translate(x, y, z)); };
   if (k === 'pod1') {
     add('seat', pad(0.45, 0.12, 0.5).translate(0, 0.35, 0.15));   // contour couch
     desk(0.4, 0.3, -0.4, 0, 0, 0.58, -0.26);
-    add('lightp', new THREE.RingGeometry(0.12, 0.2, 32).rotateX(Math.PI / 2).translate(0, ce - 0.005, 0));
+    add('lightp', new THREE.RingGeometry(0.12, 0.2, lp(32)).rotateX(Math.PI / 2).translate(0, ce - 0.005, 0));
     return;
   }
   for (const [x, ey, z, yaw] of C.seats) {   // couches: cushion, back, headrest, arms, pedestal to the floor (seat frame faces -Z)
@@ -1804,12 +1805,12 @@ function cabinGeo(k, add, hull) {
     for (const g of parts) add('seat', g.rotateY(yaw).translate(x, 0, z));
   }
   if (k === 'cap3') {   // wide console under the windscreen, below the crew's eye line
-    desk(1.5, 0.5, -0.65, 0, 0, 0.95, -1.05); add('console', new RoundedBoxGeometry(0.6, 0.38, 0.3, 2, 0.05).translate(0, 0.58, -1.08));
-    add('lightp', new THREE.RingGeometry(0.22, 0.36, 48).rotateX(Math.PI / 2).translate(0, ce - 0.005, 0));
+    desk(1.5, 0.5, -0.65, 0, 0, 0.95, -1.05); add('console', new RoundedBoxGeometry(0.6, 0.38, 0.3, 1, 0.05).translate(0, 0.58, -1.08));
+    add('lightp', new THREE.RingGeometry(0.22, 0.36, lp(48)).rotateX(Math.PI / 2).translate(0, ce - 0.005, 0));
   } else {   // hab: control station under the -X window, airlock room behind the door (+X)
-    desk(1.1, 0.55, -0.5, Math.PI / 2, -0.92, 1.38, 0); add('console', new RoundedBoxGeometry(0.26, 0.85, 0.6, 2, 0.05).translate(-0.93, 0.72, 0));
+    desk(1.1, 0.55, -0.5, Math.PI / 2, -0.92, 1.38, 0); add('console', new RoundedBoxGeometry(0.26, 0.85, 0.6, 1, 0.05).translate(-0.93, 0.72, 0));
     for (const x of [-0.45, 0.45]) add('lightp', new THREE.PlaneGeometry(0.22, 1.3).rotateX(Math.PI / 2).translate(x, ce - 0.005, 0));
-    add('cabin', new RoundedBoxGeometry(1.3, 2.3, 1.3, 3, 0.15).translate(1.75, 1.6, 0));
+    add('cabin', new RoundedBoxGeometry(1.3, 2.3, 1.3, 1, 0.15).translate(1.75, 1.6, 0));
   }
 }
 // ---- Apollo-class command module: the Smithsonian's scans of Apollo 11 "Columbia" (assets/apollo_cm.glb by tools/make_capsule.mjs;
@@ -1915,14 +1916,14 @@ const EVA = { on: false, r: new Float64Array(3), v: new Float64Array(3), q: new 
 // traction ~0.8 of the 1.62 m/s² weight (slow to start and stop), a jump leaves at 1.3 m/s (~0.5 m high); eye 1.7 m over the boots
 const EVA_EYE = 1.7, EVA_WALK = 1.0, EVA_LOPE = 2.0, EVA_TRAC = 0.8, EVA_JUMP = 1.3;
 const EVA_DRY = 298.2, EVA_GAS = 11.8, EVA_F = 15, EVA_ISP = 65;
-const CANOPY_GEO = new THREE.SphereGeometry(1, 16, 8, 0, Math.PI * 2, 0, Math.PI / 2);
+const CANOPY_GEO = new THREE.SphereGeometry(1, lp(16), lp(8), 0, Math.PI * 2, 0, Math.PI / 2);
 // ---- exhaust plumes: emissive, additive, shaped by the nozzle's pressure ratio. Colour and sea-level peak radiance by
 // propellant: kerosene soot glows orange-yellow (~2000 K), hydrogen burns to water (faint blue, Mach diamonds stand out),
 // aluminised solid propellant is blinding white (Al2O3). Exit pressure by class: sea-level bells ~70 kPa, vacuum ~4 kPa.
 const PLUME = { kerolox: { c: [1.0, 0.5, 0.17], L: 14, core: 0.08, dia: 0.5, smoke: [0.45, 0.10, 40] },
   hydrolox: { c: [0.32, 0.45, 1.0], L: 0.5, core: 0.02, dia: 3.0, smoke: [0.95, 0.05, 30] },
   solid: { c: [1.0, 0.88, 0.66], L: 40, core: 0.15, dia: 0.3, smoke: [0.85, 0.55, 150] } };   // smoke: albedo, opacity, life (s)
-const PLUME_GEO = new THREE.CylinderGeometry(1, 1, 1, 24, 24, true).translate(0, -0.5, 0);   // unit; the vertex shader shapes it
+const PLUME_GEO = new THREE.CylinderGeometry(1, 1, 1, lp(24), 24, true).translate(0, -0.5, 0);   // unit; the vertex shader shapes it
 const LOGV = '#include <common>\n#include <logdepthbuf_pars_vertex>\n', LOGF = '#include <common>\n#include <logdepthbuf_pars_fragment>\n';
 const plumeMat = () => new THREE.ShaderMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
   uniforms: { uR: { value: 1 }, uL: { value: 1 }, uW: { value: 1 }, uTp: { value: 0 }, uI: { value: 0 }, uB: { value: 0 }, uC: { value: new THREE.Vector3() }, uK: { value: 0.1 }, uD: { value: 0 }, uS: { value: 1 }, uT: { value: 0 } },
@@ -3143,10 +3144,10 @@ const COZY_I = 1.4, ROOM_I = 12;   // cabin lights, candela in scene units (sun 
   const fleece = new THREE.MeshStandardMaterial({ map: PLUSH_TX, color: new THREE.Color(2, 2, 2), roughness: 1 });   // printed fleece, brighter than the real albedo
   fleece.onBeforeCompile = sh => { sh.fragmentShader = sh.fragmentShader.replace('#include <map_fragment>',   // the day map leaves the oceans black (the Earth shader adds water): blue fleece there
     '{ vec4 tc = texture2D(map, vMapUv); diffuseColor.rgb *= mix(vec3(0.02, 0.09, 0.35), tc.rgb, smoothstep(0.015, 0.06, max(tc.r, max(tc.g, tc.b)))); }'); };
-  COZY.toy.add(new THREE.Mesh(new THREE.SphereGeometry(0.06, 24, 16), fleece),
-    new THREE.Mesh(new THREE.SphereGeometry(0.007, 8, 6).translate(-0.02, 0.012, 0.056), ink), new THREE.Mesh(new THREE.SphereGeometry(0.007, 8, 6).translate(0.02, 0.012, 0.056), ink),
-    new THREE.Mesh(new THREE.TorusGeometry(0.016, 0.0025, 6, 12, Math.PI).rotateZ(Math.PI).translate(0, -0.006, 0.057), ink),   // embroidered face
-    new THREE.Mesh(new THREE.TorusGeometry(0.01, 0.002, 6, 12).translate(0, 0.068, 0), ink));   // tether loop
+  COZY.toy.add(new THREE.Mesh(new THREE.SphereGeometry(0.06, lp(24), lp(16)), fleece),
+    new THREE.Mesh(new THREE.SphereGeometry(0.007, lp(8), 6).translate(-0.02, 0.012, 0.056), ink), new THREE.Mesh(new THREE.SphereGeometry(0.007, lp(8), 6).translate(0.02, 0.012, 0.056), ink),
+    new THREE.Mesh(new THREE.TorusGeometry(0.016, 0.0025, 6, lp(12), Math.PI).rotateZ(Math.PI).translate(0, -0.006, 0.057), ink),   // embroidered face
+    new THREE.Mesh(new THREE.TorusGeometry(0.01, 0.002, 6, lp(12)).translate(0, 0.068, 0), ink));   // tether loop
   COZY.line = new THREE.Line(new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(new Float32Array(6), 3)), new THREE.LineBasicMaterial({ color: 0xdddddd }));
   COZY.line.frustumCulled = false; COZY.toy.visible = COZY.line.visible = false;
   vessel.inner.add(COZY.toy, COZY.line, COZY.lamp);   // the lamp stays in the scene (adding a light recompiles every lit material)
@@ -3305,11 +3306,11 @@ function hatchECI(out) {
   return out.set(vessel.r[0] + _cg.x, vessel.r[1] + _cg.y, vessel.r[2] + _cg.z);
 }
 function evaMesh() {   // suit: soft torso, limbs, bubble helmet with a dark visor, MMU backpack (the eye sits in the helmet)
-  const g = new THREE.Group(), m = MAT.mli, cap = (r, l, x, y, z, rz = 0) => new THREE.Mesh(new THREE.CapsuleGeometry(r, l, 6, 16).rotateZ(rz).translate(x, y, z), m);
+  const g = new THREE.Group(), m = MAT.mli, cap = (r, l, x, y, z, rz = 0) => new THREE.Mesh(new THREE.CapsuleGeometry(r, l, 6, lp(16)).rotateZ(rz).translate(x, y, z), m);
   g.add(cap(0.25, 0.3, 0, -0.52, 0.05), cap(0.1, 0.6, -0.13, -1.25, 0.05), cap(0.1, 0.6, 0.13, -1.25, 0.05), cap(0.08, 0.5, -0.36, -0.55, 0.05, 0.2), cap(0.08, 0.5, 0.36, -0.55, 0.05, -0.2),
-    new THREE.Mesh(new THREE.SphereGeometry(0.17, 32, 24).translate(0, 0, 0.04), MAT.inter),
-    new THREE.Mesh(new THREE.SphereGeometry(0.172, 32, 16, -Math.PI / 2 - 0.9, 1.8, 0.9, 1.0).translate(0, 0, 0.04), MAT.glass),   // visor (faces -Z, the suit's front)
-    new THREE.Mesh(new RoundedBoxGeometry(0.8, 1.0, 0.3, 2, 0.06).translate(0, -0.45, 0.4), MAT.struct));
+    new THREE.Mesh(new THREE.SphereGeometry(0.17, lp(32), lp(24)).translate(0, 0, 0.04), MAT.inter),
+    new THREE.Mesh(new THREE.SphereGeometry(0.172, lp(32), lp(16), -Math.PI / 2 - 0.9, 1.8, 0.9, 1.0).translate(0, 0, 0.04), MAT.glass),   // visor (faces -Z, the suit's front)
+    new THREE.Mesh(new RoundedBoxGeometry(0.8, 1.0, 0.3, 1, 0.06).translate(0, -0.45, 0.4), MAT.struct));
   scene.add(g); return g;
 }
 function evaStart() {
@@ -3626,7 +3627,7 @@ const ORB_N = 361, PATH_N = 1500, _rn = new Float64Array(3), _vn = new Float64Ar
   const path = c => ({ lines: [line(c, PATH_N), line(c, PATH_N), line(c, PATH_N)], num: false, ca: Infinity, tca: 0, hit: '', caR: new Float64Array(3), caM: new Float64Array(3), h: { h: 60 } });
   MAP.cur = path(0xe8e8e8); MAP.plan = path(0x8a8a8a); MAP.tgtL = line(0x6e6e6e); MAP.tgtL.visible = false; MAP.moonL = line(0x5a5a5a);
   for (const [k, c] of [['ap', 0xffffff], ['pe', 0xb0b0b0], ['ship', 0xffffff], ['node', 0x8a8a8a], ['imp', 0x6a6a6a], ['tgt', 0xd0d0d0], ['ca', 0xffffff], ['mca', 0x8a8a8a]]) {
-    const m = new THREE.Mesh(k === 'ship' ? new THREE.OctahedronGeometry(1) : new THREE.SphereGeometry(1, 12, 8), new THREE.MeshBasicMaterial({ color: c }));
+    const m = new THREE.Mesh(k === 'ship' ? new THREE.OctahedronGeometry(1) : new THREE.SphereGeometry(1, lp(12), lp(8)), new THREE.MeshBasicMaterial({ color: c }));
     MAP.marks[k] = m; MAP.root.add(m);
   }
   MAP.root.visible = false; scene.add(MAP.root);
@@ -3992,8 +3993,8 @@ function rdvWindow(c) {   // of the next eight plane windows, the one whose targ
 }
 function tgtMesh() {   // grey-box Centaur: tank, aft dome, RL-10 bell, forward adapter ring
   const g = new THREE.Group();
-  g.add(new THREE.Mesh(new THREE.CylinderGeometry(1.525, 1.525, 9.6, 24), MAT.tank), new THREE.Mesh(new THREE.SphereGeometry(1.525, 24, 8, 0, 2 * Math.PI, Math.PI / 2, Math.PI / 2).translate(0, -4.8, 0), MAT.tank),
-    new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.585, 2.3, 16, 1, true).translate(0, -6.9, 0), MAT.engine), new THREE.Mesh(new THREE.CylinderGeometry(1.4, 1.525, 0.8, 24).translate(0, 5.2, 0), MAT.struct));
+  g.add(new THREE.Mesh(new THREE.CylinderGeometry(1.525, 1.525, 9.6, lp(24)), MAT.tank), new THREE.Mesh(new THREE.SphereGeometry(1.525, lp(24), lp(8), 0, 2 * Math.PI, Math.PI / 2, Math.PI / 2).translate(0, -4.8, 0), MAT.tank),
+    new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.585, 2.3, lp(16), 1, true).translate(0, -6.9, 0), MAT.engine), new THREE.Mesh(new THREE.CylinderGeometry(1.4, 1.525, 0.8, lp(24)).translate(0, 5.2, 0), MAT.struct));
   scene.add(g); return g;
 }
 function tgtDraw() {   // every frame: place the target (hidden beyond 300 km or without the contract)
@@ -4720,7 +4721,7 @@ function edInit() {
   ED.craft = storeGet(STORE.cur); if (!craftValid(ED.craft)) ED.craft = PRESETS[0]();
   ED.group.add(ED.ghost, ED.marks); complexRoot.add(ED.group); ED.marks.visible = false;   // the design stands on the launcher platform, walk round it
   const mk = (geo, v) => { const m = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color: new THREE.Color().setScalar(v), depthTest: false })); m.renderOrder = 5; ED.marks.add(m); return m; };
-  ED.mCoM = mk(new THREE.SphereGeometry(0.6, 16, 12), 0.82); ED.mCoP = mk(new THREE.BoxGeometry(0.9, 0.9, 0.9), 0.35);   // markers draw through the hull
+  ED.mCoM = mk(new THREE.SphereGeometry(0.6, lp(16), lp(12)), 0.82); ED.mCoP = mk(new THREE.BoxGeometry(0.9, 0.9, 0.9), 0.35);   // markers draw through the hull
   ED.mCoT = mk(new THREE.ConeGeometry(0.6, 2.5, 12).translate(0, -1.25, 0).rotateX(Math.PI), 0.6);
   edPanelInit();
   LAUNCH_CRAFT = JSON.parse(JSON.stringify(ED.craft));
@@ -5171,7 +5172,7 @@ function smokeTick(sdt) {
 }
 // Re-entry: a glowing shock layer over the front and a fading wake, sized to the vessel's frontal extent and turned into
 // the airflow. Brightness from the Sutton-Graves stagnation heat flux (q = 1.74e-4 √(ρ/Rn) v³), from ~3 km/s up.
-const GLOW = new THREE.Mesh(new THREE.LatheGeometry([[0, 0], [0.6, 0.05], [0.95, 0.2], [1.2, 0.5], [1.3, 1.0], [1.25, 2], [1.0, 4], [0.6, 7], [0.1, 10]].map(([a, b]) => new THREE.Vector2(a, b)), 32),
+const GLOW = new THREE.Mesh(new THREE.LatheGeometry([[0, 0], [0.6, 0.05], [0.95, 0.2], [1.2, 0.5], [1.3, 1.0], [1.25, 2], [1.0, 4], [0.6, 7], [0.1, 10]].map(([a, b]) => new THREE.Vector2(a, b)), lp(32)),
   new THREE.ShaderMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
     uniforms: { uI: { value: 0 }, uC: { value: new THREE.Vector3() }, uT: { value: 0 } },
     vertexShader: LOGV + `varying float vY; varying vec3 vN, vV;
