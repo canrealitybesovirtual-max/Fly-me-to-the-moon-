@@ -2871,7 +2871,7 @@ function step(dt) {
   vessel.maxAlt = Math.max(vessel.maxAlt, rn - RE);
   vessel.minMoonAlt = Math.min(vessel.minMoonAlt, Math.hypot(r[0] - MOON.r[0], r[1] - MOON.r[1], r[2] - MOON.r[2]) - MOON.R);
   if (F > 0) { vessel.dvAcc.addScaledVector(PH.axis, F / vessel.m * dt); vessel.dvUsed += F / vessel.m * dt; nodeTick(); }   // thrust Δv so far (manoeuvre node bookkeeping)
-  if (tn) { vessel.dvAcc.addScaledVector(PH.T, dt / vessel.m); vessel.dvUsed += PH.T.length() / vessel.m * dt; }   // RCS translation counts too
+  if (tn) { vessel.dvAcc.addScaledVector(PH.T, dt / vessel.m); vessel.dvUsed += PH.T.length() / vessel.m * dt; nodeTick(); }   // RCS translation counts too
   if (rn - RE < 9000) groundContact(Math.hypot(sx, sy, sz), sx, sy, sz);   // ETOPO peaks reach 8.8 km; touchdown speed over the ground
   else if (Math.hypot(r[0] - MOON.r[0], r[1] - MOON.r[1], r[2] - MOON.r[2]) - MOON.R < MOON_LOW) moonContact();   // LOLA peaks reach 10.5 km
   if (vessel.assist?.phase === 'land') landAssist();
@@ -2950,7 +2950,7 @@ function assistUpdate() {   // 10 Hz of sim time
   const r = vessel.r, v = vessel.v, rm = Math.hypot(r[0], r[1], r[2]), h = rm - RE;
   const up = _a.set(r[0], r[1], r[2]).divideScalar(rm);
   const burning = e => e.eng && e.lit && e.out < (e.eng.n || 1) && vessel.pool[e.g + ':' + e.eng.fuel] > 0;
-  if (vessel.status === 'pad') { if (!vessel.parts.some(burning) && vessel.stageIdx < vessel.craft.nStages) stage(); A.dir.copy(up); return; }
+  if (vessel.status === 'pad') { if (!vessel.parts.some(burning) && vessel.stageIdx < vessel.craft.nStages) { const s = vessel.stageIdx; stage(); if (vessel.stageIdx === s) { vessel.assist = null; return; } } A.dir.copy(up); return; }   // refused (career funds): stop, once
   if (A.bs?.s !== vessel.stageIdx) {   // the stage that drops next: if it can fly home, keep its landing propellant
     const b = boosterSpec(nextDropParts()); A.bs = { s: vessel.stageIdx, b, res: b ? b.dry * (Math.exp(BOOST_DV / (b.ispSL * G0)) - 1) : 0 };
   }
@@ -3167,7 +3167,8 @@ function begin(net, auto) {
 document.getElementById('bSolo').onclick = () => begin();
 document.getElementById('bHost').onclick = () => begin(netHost);
 document.getElementById('bJoin').onclick = () => { const c = document.getElementById('iCode').value.trim(); begin(() => netJoin(c)); };
-renderer.xr.addEventListener('sessionstart', () => { startEl.style.display = 'none'; });
+renderer.xr.addEventListener('sessionstart', () => { startEl.style.display = 'none'; sndInit(); });   // VR button straight from the start screen
+for (const ev of ['pointerdown', 'keydown']) addEventListener(ev, () => { if (SND.A?.state === 'suspended') SND.A.resume(); });   // auto-start (?host / ?join) made it without a gesture
 
 addEventListener('mousemove', e => {
   if (mode === 'build') {   // free cursor: panel and parts; right-drag turns the build camera
@@ -3241,6 +3242,7 @@ function cabToggle() {   // Tab: cabin → each window in turn → outside
       const w = W[++CAB.win]; CAB.yaw = Math.atan2(-w[3], -w[5]); CAB.pitch = Math.asin(w[4]);
       return note(`Window ${CAB.win + 1} of ${W.length} — Tab: next`);
     }
+    if (!CAB.seated) { cabWinEnd(); return note('Strap in (B) first for the outside view'); }
     cabWinEnd(); CAB.on = false; return note('Outside view — Tab: cabin');
   }
   if (!CAB.part || !vessel.parts.includes(CAB.part)) return cabEnter() ? note('Cabin view — Tab: windows') : note('No crew cabin aboard');
@@ -3385,6 +3387,7 @@ function evaMesh() {   // suit: soft torso, limbs, bubble helmet with a dark vis
   scene.add(shade(g)); return g;
 }
 function evaStart() {
+  cabWinEnd();
   const r = vessel.r, k = CAB.part.tp.kind;
   if (vessel.status === 'landed' && vessel.body === 'moon') return evaMoon(k);
   if (vessel.status !== 'flight' || Math.hypot(r[0], r[1], r[2]) - RE < ATM_TOP) return note('EVA only in free fall above the atmosphere, or landed on the Moon');
@@ -3471,10 +3474,11 @@ function evaLine() {
 }
 function board() { mode = 'flight'; camYaw = 0.6; camPitch = 0.2; camDist = clamp(1.6 * (vessel.ymax - vessel.ymin), 30, 400); note(cabEnter() ? 'Strapped in — Space to ignite, G for ascent assist, Tab outside view' : 'Flight — Space to ignite, G for ascent assist'); }
 function leave() {
+  if (vessel.status === 'landed' && vessel.body === 'moon') return CAB.on && !CAB.seated ? evaStart() : note('Unstrap (B), then F to go down the ladder');
   if (vessel.status === 'destroyed' || vessel.status === 'splashed') { resetVessel(); mode = 'foot'; travel(1); return note('Recovered — back at the pad'); }
-  if (vessel.status !== 'pad' && vessel.status !== 'landed') return note('Leaving the vessel needs EVA (pass 4)');
+  if (vessel.status !== 'pad' && vessel.status !== 'landed') return note('In flight: unstrap (B), then F for EVA above the atmosphere');
   ecefToLocal(_a.copy(vessel.ecef), _b);
-  if (_b.x * _b.x + _b.z * _b.z > 2500 * 2500) return note('Too far from the site to walk (EVA in pass 4)');
+  if (_b.x * _b.x + _b.z * _b.z > 2500 * 2500) return note('Too far from the site to walk');
   mode = 'foot'; MAP.on = false; cabWinEnd(); CAB.on = false;
   const pd = C.pads[myPad];
   if (vessel.status === 'pad' && pd.arm.on) { P.x = pd.hatch.x; P.z = pd.hatch.z - 1.5; P.feet = pd.hatchY; P.yaw = 0; }
@@ -3674,8 +3678,11 @@ function toggleAssist() {
   }
 }
 function readFlightInput(dt) {
-  if (EVA.on && !MAP.on) { IN.pitch = IN.yaw = IN.roll = IN.tf = IN.tr = IN.tu = 0; evaInput(dt); return; }
-  if (CAB.on && !CAB.seated && !MAP.on) { IN.pitch = IN.yaw = IN.roll = IN.tf = IN.tr = IN.tu = 0; cabMove(dt); return; }
+  if (EVA.on || CAB.on && !CAB.seated) {   // out of the seat: your own body, never the vessel's controls (map: node keys only)
+    IN.pitch = IN.yaw = IN.roll = IN.tf = IN.tr = IN.tu = 0;
+    if (MAP.on) { EVA.jet.set(0, 0, 0); EVA.jump = false; nodeInput(dt); } else if (EVA.on) evaInput(dt); else cabMove(dt);
+    return;
+  }
   IN.pitch = (keys.has('KeyW') ? -1 : 0) + (keys.has('KeyS') ? 1 : 0) + TOUCH.z;
   IN.yaw = (keys.has('KeyD') ? 1 : 0) + (keys.has('KeyA') ? -1 : 0) + TOUCH.x;
   IN.roll = (keys.has('KeyQ') ? 1 : 0) + (keys.has('KeyE') ? -1 : 0);
