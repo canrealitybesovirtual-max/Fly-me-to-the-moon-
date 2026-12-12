@@ -107,12 +107,15 @@ CREATIVE (mission board, live): Infinite fuel · Indestructible · Zero-G (your 
 MULTIPLAYER (PC + VR together): N host / join with a 4-digit code. The host sets the clock;
   time warp is the lowest any player allows. Each player flies from their own pad (host A, joiner B).
 VR (Quest controllers)
-  on foot: left stick walk (left grip run), right stick snap turn, right trigger board, A/B elevator, X board now, Y fast travel
-  flight: left stick pitch/yaw, right stick roll + throttle, right grip + stick orbit camera, left grip + stick zoom
-          A stage, B SAS, X assist (ascent / landing), Y leave vessel; stick clicks: left warp up, right warp down; both grips map
-          comfort: left grip + X vignette (motion / G), left grip + Y fixed horizon in the cabin (also on the mission board)
+  everywhere: tap the back of your left wrist with your right index finger (or Y) for the wrist dashboard: poke its keys;
+          stick clicks: left warp up, right warp down; your index finger presses the cabin console keys
+  on foot: left stick walk (left grip run), right stick turn (up / down rides a lift), right trigger use,
+          A board, B fast travel (next), X take the next mission
+  flight: left stick pitch / yaw, right stick roll + throttle, right grip + stick orbit camera, left grip + stick zoom,
+          both grips map; A stage, B SAS, X autopilot (ascent / transfer / landing)
+  unstrapped: left stick walk, A up / B down when floating, X strap in · EVA: left stick jets, right stick up / down + turn, A back in
   hangar: panel on the left hand, right trigger = click / drag, left stick fly, right stick turn + up/down,
-          A remove part, B symmetry, X size, Y exit
+          A remove part, B symmetry, X size; exit and launch on the wrist
 H close</div></div>
 <script type="module">
 import * as THREE from 'three';
@@ -4836,7 +4839,7 @@ function horizonQ(q, up, out) {   // q's heading on the plane normal to up, with
 // =============================================================== VR input (Quest-style controllers)
 const XR = { src: [null, null], prev: {}, hud: null, ctx: null, tex: null, rays: [], rightRay: null, leftGrip: null };
 renderer.xr.addEventListener('sessionend', () => { XR.prev = {}; rig.position.set(0, 0, 0); rig.quaternion.identity(); WALK.x = WALK.z = 0;
-  if (XR.hud) XR.hud.visible = false; VIG.k = 0; if (VIG.mesh) VIG.mesh.visible = false; });   // the head-locked panel and vignette hang on the desktop camera too
+  if (XR.hud) XR.hud.visible = false; if (WRIST.mesh) WRIST.mesh.visible = false; WRIST.open = false; for (const k of XKEY) keys.delete(k); XKEY.clear(); VIG.k = 0; if (VIG.mesh) VIG.mesh.visible = false; });   // the head-locked panel and vignette hang on the desktop camera too
 const RAY_GEO = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), new THREE.Vector3(0, 0, -1)]);
 for (let i = 0; i < 2; i++) {
   const c = renderer.xr.getController(i), ray = new THREE.Line(RAY_GEO, new THREE.LineBasicMaterial({ color: 0xd0d0d0 }));
@@ -4879,7 +4882,7 @@ function handsTick(dt) {
   const k = Math.min(1, dt * 18);
   for (const h of HANDS) {
     const g = h.src?.gamepad; if (!g) continue;
-    const tr = g.buttons[0], sq = g.buttons[1]?.value ?? 0, right = h === HANDS[1], point = right && mode === 'build' || !tr?.touched && !(tr?.value > 0.05);
+    const tr = g.buttons[0], sq = g.buttons[1]?.value ?? 0, right = h === HANDS[1], point = right && (mode === 'build' || WRIST.open) || !tr?.touched && !(tr?.value > 0.05);
     const tI = point ? 0.3 * (tr?.value ?? 0) : 0.35 + 0.65 * (tr?.value ?? 0), tO = 0.6 + 0.4 * sq, tT = g.buttons[3]?.touched || g.buttons[4]?.touched || g.buttons[5]?.touched ? 0.6 : 0.25;
     const cI = h.cI < 0 ? tI : h.cI + (tI - h.cI) * k, cO = h.cO + (tO - h.cO) * k, cT = h.cT + (tT - h.cT) * k;
     if (Math.abs(cI - h.cI) + Math.abs(cO - h.cO) + Math.abs(cT - h.cT) > 1e-3) { h.cI = cI; h.cO = cO; h.cT = cT; handPose(h, cI, cO, cT); }
@@ -4896,8 +4899,11 @@ function handsTick(dt) {
 const xax = (g, i) => { const v = g?.axes[i] ?? 0; return Math.abs(v) > 0.15 ? v : 0; };
 const xbt = (g, i) => !!g?.buttons[i]?.pressed;
 const xedge = (k, v) => { const w = XR.prev[k]; XR.prev[k] = v; return v && !w; };
+// One button map for every mode: sticks move / steer, triggers touch the world, A does the main thing of the moment, B the
+// second, X the third, Y (or a tap on the left wrist) opens the wrist dashboard with everything else. Stick clicks: warp.
 function xrInput(dt) {
   WALK.x = WALK.z = WALK.up = 0; WALK.run = false;
+  for (const k of XKEY) keys.delete(k); XKEY.clear();   // stick-held keys: released every frame, held again below while the stick says so
   if (!renderer.xr.isPresenting) return;
   let L = null, Rg = null;
   for (const src of XR.src) if (src?.gamepad) { if (src.handedness === 'left') L = src.gamepad; else Rg = src.gamepad; }
@@ -4905,6 +4911,8 @@ function xrInput(dt) {
   const lx = ax(L, 2), ly = ax(L, 3), rx = ax(Rg, 2), ry = ax(Rg, 3);
   if (xedge('lsc', bt(L, 3))) warpIdx = Math.min(WARPS.length - 1, warpIdx + 1);
   if (xedge('rsc', bt(Rg, 3))) warpIdx = Math.max(0, warpIdx - 1);
+  if (xedge('Y', bt(L, 5))) wristToggle();
+  const A = xedge('A', bt(Rg, 4)), B = xedge('B', bt(Rg, 5)), X = xedge('X', bt(L, 4));
   if (mode === 'foot' || mode === 'build') {
     camera.getWorldQuaternion(_q); _q2.copy(siteQi).multiply(earthQi).multiply(_q);   // head in the site frame
     _a.set(0, 0, -1).applyQuaternion(_q2); WALK.yaw = Math.atan2(-_a.x, -_a.z); WALK.x = lx; WALK.z = ly; WALK.run = bt(L, 1);
@@ -4914,35 +4922,114 @@ function xrInput(dt) {
     if (xedge('snap', Math.abs(rx) > 0.7)) ED.cam.yaw -= Math.sign(rx) * Math.PI / 6;
     const trig = bt(Rg, 0), was = !!XR.prev.rt;
     if (xedge('rt', trig)) edPress(); else if (was && !trig) edRelease();
-    if (xedge('A', bt(Rg, 4))) edDelete(ED.hover);
-    if (xedge('B', bt(Rg, 5))) { ED.sym = [1, 2, 3, 4, 6][([1, 2, 3, 4, 6].indexOf(ED.sym) + 1) % 5]; ED.ghostKey = '#'; edPanelDraw(); }
-    if (xedge('X', bt(L, 4))) { ED.size = SIZES[(SIZES.indexOf(ED.size) + 1) % 3]; edPanelDraw(); }
-    if (xedge('Y', bt(L, 5))) edExit();
+    if (A) edDelete(ED.hover);
+    if (B) keyAction({ code: 'KeyZ' });
+    if (X) edSize();
     return;
   }
-  if (mode === 'foot') {
+  if (mode === 'foot') {   // right stick: left / right snap turn, up / down rides the lift you stand in or at
     if (xedge('snap', Math.abs(rx) > 0.7)) P.yaw -= Math.sign(rx) * Math.PI / 6;
+    if (xedge('lift', Math.abs(ry) > 0.7)) liftKey(ry < 0);
     if (xedge('rt', bt(Rg, 0))) interact();
-    if (xedge('A', bt(Rg, 4))) liftKey(true);
-    if (xedge('B', bt(Rg, 5))) liftKey(false);
-    if (xedge('X', bt(L, 4))) board();
-    if (xedge('Y', bt(L, 5))) { XR.tp = (XR.tp || 0) % 7 + 1; travel(XR.tp); }
+    if (A) board();
+    if (B) travelNext();
+    if (X) boardToggle();
     return;
   }
-  XR.prev.rt = bt(Rg, 0); XR.prev.snap = Math.abs(rx) > 0.7;   // a trigger held while boarding must not count as a press later
+  XR.prev.rt = bt(Rg, 0); XR.prev.snap = Math.abs(rx) > 0.7; XR.prev.lift = Math.abs(ry) > 0.7;   // a trigger held while boarding must not count as a press later
   const orbit = bt(Rg, 1), zoom = bt(L, 1);
   if (xedge('map', orbit && zoom)) mapToggle();
+  if (EVA.on) {   // suit jets: left stick along the body's sideways / fore-aft axes, right stick up / down and turn (no flight controls)
+    for (const [k, on] of [['KeyD', lx > 0.3], ['KeyA', lx < -0.3], ['KeyS', ly > 0.3], ['KeyW', ly < -0.3], ['Space', ry < -0.3], ['KeyC', ry > 0.3], ['KeyE', rx > 0.3], ['KeyQ', rx < -0.3]]) xkey(k, on);
+    if (A) keyAction({ code: 'KeyF' });
+    return;
+  }
+  if (CAB.on && !CAB.seated) {   // unstrapped in the cabin: walk with the left stick, A up / B down when floating
+    for (const [k, on] of [['KeyD', lx > 0.3], ['KeyA', lx < -0.3], ['KeyS', ly > 0.3], ['KeyW', ly < -0.3], ['Space', bt(Rg, 4)], ['KeyC', bt(Rg, 5)]]) xkey(k, on);
+    if (X) keyAction({ code: 'KeyB' });   // strap back in
+    return;
+  }
   IN.pitch = IN.pitch || ly; IN.yaw = IN.yaw || lx;
   if (orbit && MAP.on) { MAP.yaw -= rx * 1.5 * dt; MAP.pitch = clamp(MAP.pitch + ry * 1.5 * dt, -1.5, 1.5); }
   else if (zoom && MAP.on) MAP.dist = clamp(MAP.dist * Math.exp(ry * 2 * dt), 1.6 * mapR(), MAP_MAX);
   else if (orbit) { camYaw -= rx * 1.5 * dt; camPitch = clamp(camPitch + ry * 1.5 * dt, -1.5, 1.5); }
   else if (zoom) camDist = clamp(camDist * Math.exp(ry * 2 * dt), 15, 4e7);
   else { IN.roll = IN.roll || -rx; vessel.throttle = clamp(vessel.throttle - ry * 0.5 * dt, 0, 1); }
-  if (xedge('A', bt(Rg, 4))) stage();
-  if (xedge('B', bt(Rg, 5))) { vessel.sasOn = !vessel.sasOn; note('SAS ' + (vessel.sasOn ? 'on' : 'off')); }
-  const vrc = k => { VRC[k] = !VRC[k]; try { localStorage.setItem('fmttm.vr.v1', JSON.stringify(VRC)); } catch { } note(`${k === 'vig' ? 'Vignette' : 'Fixed horizon'} ${VRC[k] ? 'on' : 'off'}`); };
-  if (xedge('X', bt(L, 4))) { if (zoom) vrc('vig'); else toggleAssist(); }   // left grip + X / Y: comfort toggles
-  if (xedge('Y', bt(L, 5))) { if (zoom) vrc('horizon'); else leave(); }
+  if (A) stage();
+  if (B) keyAction({ code: 'KeyT' });   // SAS
+  if (X) toggleAssist();
+}
+const XKEY = new Set();   // keys the VR sticks hold down for the keyboard paths (EVA jets, cabin walking)
+function xkey(k, on) { if (on && !keys.has(k)) { keys.add(k); XKEY.add(k); } }
+function edSize() { ED.size = SIZES[(SIZES.indexOf(ED.size) + 1) % 3]; edPanelDraw(); }
+function travelNext() { XR.tp = (XR.tp || 0) % TOUCH_BTN.travel.length + 1; travel(XR.tp); note('Travel: ' + TOUCH_BTN.travel[XR.tp - 1][0]); }
+function vrc(k) { VRC[k] = !VRC[k]; try { localStorage.setItem('fmttm.vr.v1', JSON.stringify(VRC)); } catch { } note(`${k === 'vig' ? 'Vignette' : 'Fixed horizon'} ${VRC[k] ? 'on' : 'off'}`); }
+
+// ---- wrist dashboard: tap the back of your left wrist with your right index finger (or press Y). A small panel floats above
+// the forearm, turned to your eyes; poke its keys with the right index finger (haptic tick). Keys per situation; lit = on.
+const WRIST = { open: false, mesh: null, ctx: null, tex: null, keys: [], hover: -1, down: false, near: false, drawT: 0, tapP: new THREE.Vector3(), mi: new THREE.Matrix4(), W: 0.17, H: 0.13 };
+const WR_TAP = new THREE.Vector3(-0.06, 0.1, 0), WR_AT = new THREE.Vector3(-0.05, 0.17, 0);   // left grip space: back of the wrist (watch face), above the forearm
+function wristToggle() { WRIST.open = !WRIST.open; WRIST.hover = -1; WRIST.drawT = 0; for (const h of HANDS) h.src?.gamepad?.hapticActuators?.[0]?.pulse(0.4, 20); }
+function wristKeys() {   // [label, action, lit] for the situation now (built only when the panel redraws)
+  const k = c => () => keyAction({ code: c }), V = [['Vignette', () => vrc('vig'), VRC.vig], ['Horizon', () => vrc('horizon'), VRC.horizon]];
+  const W = [['Warp −', k('Comma')], ['Warp +', k('Period')]], dn = (DEST_L.find(d => d.k === DEST.k) || DEST_L[0]).name;
+  const dest = ['Dest: ' + dn.split(' ')[0], () => destPick(DEST_L[(DEST_L.findIndex(d => d.k === DEST.k) + 1) % DEST_L.length].k)];
+  if (mode === 'build') return [['Exit', k('KeyF')], ['Launch', edLaunch], ['Remove', () => edDelete(ED.hover)], ['Symmetry ×' + ED.sym, k('KeyZ')], ['Size ' + ED.size + ' m', edSize], ...V];
+  if (mode === 'foot') return [['Use', interact], ['Board', board], ['Mission ▸', boardToggle], ['Go: ' + TOUCH_BTN.travel[(XR.tp || 0) % TOUCH_BTN.travel.length][0], travelNext],
+    ['Lift ▲', () => liftKey(true)], ['Lift ▼', () => liftKey(false)], ...W, ['Warp 1×', k('Slash')], ...V, ['Close', wristToggle]];
+  if (EVA.on) return [['Back in', k('KeyF')], ['Map', k('KeyM'), MAP.on], ['View', k('Tab')], ...W, ...V, ['Close', wristToggle]];
+  if (MAP.on) return [['Flight', k('KeyM')], ['Earth / Moon', k('KeyB')], ['Node', k('KeyY'), NODE.on], dest, ['SAS → node', k('Digit4')], ['Stage', k('Space')], ...W, ['Jump ⏭', k('Digit9')], ['Close', wristToggle]];
+  return [['Stage', k('Space')], ['SAS', k('KeyT'), vessel.sasOn], ['RCS', k('KeyR'), vessel.rcsOn], ['Autopilot', toggleAssist, !!vessel.assist], ['Map', k('KeyM'), MAP.on], dest,
+    ...W, CAB.on ? [CAB.seated ? 'Unstrap' : 'Strap in', k('KeyB'), CAB.seated] : ['Cabin', k('Tab')], [CAB.on && !CAB.seated && vessel.status === 'flight' ? 'EVA' : 'Exit', k('KeyF')], ...V];
+}
+function wristDraw() {
+  if (!WRIST.mesh) {
+    const c = document.createElement('canvas'); c.width = 640; c.height = 490; WRIST.ctx = c.getContext('2d');
+    WRIST.tex = new THREE.CanvasTexture(c); WRIST.tex.colorSpace = THREE.SRGBColorSpace;
+    WRIST.mesh = new THREE.Mesh(new THREE.PlaneGeometry(WRIST.W, WRIST.H), new THREE.MeshBasicMaterial({ map: WRIST.tex, transparent: true, depthTest: false, fog: false, toneMapped: false }));
+    WRIST.mesh.renderOrder = 1e4; WRIST.mesh.frustumCulled = false; rig.add(WRIST.mesh);   // in the rig's frame, as the hands and head
+  }
+  const g = WRIST.ctx, K = WRIST.keys = wristKeys();
+  g.clearRect(0, 0, 640, 490); g.fillStyle = 'rgba(28,24,20,0.88)'; g.beginPath(); g.roundRect(0, 0, 640, 490, 28); g.fill();
+  g.fillStyle = '#ffb45a'; g.font = 'bold 30px sans-serif'; g.textBaseline = 'middle';
+  g.fillText(`${mode === 'build' ? 'Hangar' : mode === 'foot' ? 'On foot' : EVA.on ? 'EVA' : MAP.on ? 'Map' : vessel.status === 'pad' ? 'On the pad' : 'Flight'} · warp ${WARPS[warpIdx]}×`, 22, 32);
+  g.fillStyle = '#e8e2d8'; g.font = '24px sans-serif';
+  const line = msgT ? msgEl.textContent : MIS.active ? 'Mission: ' + MIS.active.c.title : 'No mission — Mission ▸ on foot takes one';
+  g.fillText(line.length > 46 ? line.slice(0, 45) + '…' : line, 22, 70);
+  for (let i = 0; i < K.length; i++) {   // 3 columns x 4 rows
+    const x = 14 + (i % 3) * 206, y = 96 + Math.floor(i / 3) * 98, [lab, , lit] = K[i];
+    g.fillStyle = i === WRIST.hover ? '#5a4a36' : lit ? '#3d5a3a' : '#3a342e'; g.beginPath(); g.roundRect(x, y, 196, 88, 14); g.fill();
+    if (lit) { g.fillStyle = '#8fd48a'; g.fillRect(x + 12, y + 10, 30, 6); }
+    g.fillStyle = '#f2ece2'; g.font = (lab.length > 11 ? 24 : 30) + 'px sans-serif'; g.textAlign = 'center'; g.fillText(lab, x + 98, y + 50); g.textAlign = 'left';
+  }
+  WRIST.tex.needsUpdate = true;
+}
+function wristTick(t) {
+  const lg = XR.leftGrip, tipH = HANDS[1], on = renderer.xr.isPresenting && !!lg && !!tipH?.src;
+  if (!on) { if (WRIST.mesh) WRIST.mesh.visible = false; WRIST.down = false; return; }
+  // everything in the rig's frame (grips and head are its children): no lag when the rig is moved later in the frame
+  const tip = rig.worldToLocal(tipH.chains[0][4].getWorldPosition(_hp));
+  // the panel (while open): 6 cm off the forearm toward your eyes, facing them, upright to your head; the tip in its frame
+  let p = null, hv = -1;
+  if (WRIST.open) {
+    const m = WRIST.mesh || (wristDraw(), WRIST.mesh);
+    _b.copy(WR_AT).applyMatrix4(lg.matrix); _c.copy(camera.position).sub(_b).normalize(); m.position.copy(_b).addScaledVector(_c, 0.06);
+    m.quaternion.setFromRotationMatrix(_m4.lookAt(camera.position, m.position, _d.set(0, 1, 0).applyQuaternion(camera.quaternion))); m.updateMatrix();
+    p = _hv.copy(tip).applyMatrix4(WRIST.mi.copy(m.matrix).invert());
+    const cx = (p.x / WRIST.W + 0.5) * 640, cy = (0.5 - p.y / WRIST.H) * 490, col = Math.floor((cx - 14) / 206), row = Math.floor((cy - 96) / 98);
+    if (col >= 0 && col < 3 && row >= 0 && row < 4 && p.z < 0.05 && p.z > -0.03 && row * 3 + col < WRIST.keys.length) hv = row * 3 + col;
+  }
+  // tap: the right index tip at the back of the left wrist (in within 3.5 cm, re-armed past 8 cm); with the panel open only from behind it
+  const d = WRIST.tapP.copy(WR_TAP).applyMatrix4(lg.matrix).distanceTo(tip);
+  if (!WRIST.near && d < 0.035 && (!p || p.z < -0.03)) { WRIST.near = true; wristToggle(); } else if (d > 0.08) WRIST.near = false;
+  if (!WRIST.open) { if (WRIST.mesh) WRIST.mesh.visible = false; return; }
+  if (!WRIST.mesh) wristDraw();   // opened by this tap
+  WRIST.mesh.visible = true;
+  if (hv !== WRIST.hover) { WRIST.hover = hv; WRIST.drawT = 0; }
+  if (t > WRIST.drawT) { wristDraw(); WRIST.drawT = t + 250; }
+  // poke: press as the tip crosses the surface over a key (haptic tick), release once it backs off
+  if (!WRIST.down && hv >= 0 && p.z < 0.008) { WRIST.down = true; WRIST.keys[hv][1](); tipH.src.gamepad?.hapticActuators?.[0]?.pulse(0.6, 25); WRIST.drawT = 0; }
+  else if (WRIST.down && (p.z > 0.02 || hv < 0)) WRIST.down = false;
 }
 function xrHud(text) {   // head-locked readout panel (the DOM HUD is not visible in the headset)
   if (!XR.hud) {
@@ -5935,7 +6022,7 @@ let last = performance.now();
 renderer.setAnimationLoop(t => {
   const fdt = Math.min(0.1, (t - last) / 1000); last = t;
   if (mode === 'flight') readFlightInput(fdt); else IN.pitch = IN.yaw = IN.roll = 0;
-  xrInput(fdt); handsTick(fdt);
+  xrInput(fdt); handsTick(fdt); wristTick(t);
   if (mode === 'foot') updateFoot(fdt);
   else if (mode === 'build') { edFly(fdt); edPanelPlace(); }
   else if (vessel.assist && (IN.pitch || IN.yaw)) { vessel.assist = null; note('Manual input — assist off'); }
@@ -5953,7 +6040,7 @@ renderer.setAnimationLoop(t => {
   renderer.render(scene, camera);
 });
 
-if (TEST) window.__sim = { XR, SELF, complexRoot, camera, selfAvatar, avatarPose, makeAvatar, AVA_: () => AVA, HANDS, handPose, handsTick, destPick, DEST, NODE, destroy, WRECK, SND, COZY, CMX, SKY, ENV, envUpdate, CL, CLOUD, clTau, clMapAt, cloudLight, clHashT: clHash, MAT, sun, SMK, smokeTick, GLOW, PLUME_LIGHT, renderer, VRC, VIG, vigTarget, vigTick, horizonQ, rig, CRE, warpJump, updateFoot, P, EVA, evaStart, evaEnd, evaTick, evaTurn, evaInput, ladderDist, hatchECI, CAB, cabEnter, cabToggle, cabBuckle, cabMove, CABIN, TGT, tgtAt, rdvWindow, rdvPark, IN, vessel, C, P, surfaceBelow, droneAhead, ORB, elements, CAR, craftCost, careerSave, FAIL, failLine, MIS, WX, IMP, contracts, missionAccept, windAt, predictImpact, boardToggle, contractWindow, missionCheck, raanOf, stage, board, keys, debris, get simT() { return simT; },
+if (TEST) window.__sim = { WRIST, wristTick, wristToggle, XR, SELF, complexRoot, camera, selfAvatar, avatarPose, makeAvatar, AVA_: () => AVA, HANDS, handPose, handsTick, destPick, DEST, NODE, destroy, WRECK, SND, COZY, CMX, SKY, ENV, envUpdate, CL, CLOUD, clTau, clMapAt, cloudLight, clHashT: clHash, MAT, sun, SMK, smokeTick, GLOW, PLUME_LIGHT, renderer, VRC, VIG, vigTarget, vigTick, horizonQ, rig, CRE, warpJump, updateFoot, P, EVA, evaStart, evaEnd, evaTick, evaTurn, evaInput, ladderDist, hatchECI, CAB, cabEnter, cabToggle, cabBuckle, cabMove, CABIN, TGT, tgtAt, rdvWindow, rdvPark, IN, vessel, C, P, surfaceBelow, droneAhead, ORB, elements, CAR, craftCost, careerSave, FAIL, failLine, MIS, WX, IMP, contracts, missionAccept, windAt, predictImpact, boardToggle, contractWindow, missionCheck, raanOf, stage, board, keys, debris, get simT() { return simT; },
   assist() { vessel.assist = null; toggleAssist(); },
   run(sec) { const n = Math.round(sec / DT); for (let i = 0; i < n; i++) { simT += DT; updateEarth(); step(DT); dronesTick(DT); wreckTick(DT); if (EVA.on) evaTick(DT); assistT += DT; if (assistT >= 0.1) { assistT = 0; assistUpdate(); } } }, DRONES, WATCH, toggleAssist,
   coast(sec) { propagate(vessel.r, vessel.v, simT, sec, RAIL.hv, railMoon); simT += sec; updateEarth(); }, propagate, ephAt, EPH, MOON, relElements, REL, moonH, moonHd, mPatches, CR, SUN, mapFocus, pathUpdate,
