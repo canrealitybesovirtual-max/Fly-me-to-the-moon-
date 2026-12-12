@@ -1744,14 +1744,14 @@ function tplGeo(t) {
 // wins [centre angle φ (x = r sin φ, z = r cos φ), centre y, half width, half height, corner radius] (m, along the lining), door [φ, half angle, y0, y1].
 // win (derived for these, from the scan for the CM): [glass centre, outward normal]; Tab puts the eye WIN_IN behind each pane in turn.
 const CABIN = {
-  pod1: { prof: [[0.15, 0.5], [0.9, 0.41], [1.3, 0.32], [1.65, 0.27]], walk: false, seats: [[0, 0.8, 0.12, 0]], lamp: [0, 1.45, 0], plush: [0.15, 1.45, -0.15, 0.12],
+  pod1: { prof: [[0.15, 0.5], [0.9, 0.41], [1.3, 0.32], [1.65, 0.27]], walk: false, seats: [[0, 0.94, 0.12, 0]], lamp: [0, 1.45, 0], plush: [0.15, 1.45, -0.15, 0.12],
     wins: [[Math.PI, 1.0, 0.16, 0.15, 0.07]] },
   // capsule: a stand-up cabin (3.2 m across, 2.6 m clear over the floor before the shoulder): a 2.6 × 1.3 m panoramic windscreen over the
   // console ahead of the couches, large ports at the sides (hatch +X) and behind, room to walk round the couches
-  cap3: { prof: [[0.4, 1.6], [2.0, 1.53], [3.0, 1.44], [3.55, 1.36], [4.1, 0.95], [4.75, 0.42]], walk: true, seats: [[-0.62, 1.3, 0.15, 0], [0, 1.3, 0.15, 0], [0.62, 1.3, 0.15, 0]],
+  cap3: { prof: [[0.4, 1.6], [2.0, 1.53], [3.0, 1.44], [3.55, 1.36], [4.1, 0.95], [4.75, 0.42]], walk: true, seats: [[-0.62, 1.44, 0.15, 0], [0, 1.44, 0.15, 0], [0.62, 1.44, 0.15, 0]],
     in: [1.0, 2.0, 0.6], lamp: [0, 3.9, 0], plush: [0.45, 3.4, 0.7, 0.3],
     wins: [[Math.PI, 2.0, 1.3, 0.65, 0.3], [1.5 * Math.PI, 2.05, 0.45, 0.45, 0.25], [Math.PI / 2, 2.05, 0.4, 0.4, 0.4], [0, 2.05, 0.4, 0.4, 0.4]] },
-  hab: { prof: [[0.3, 1.13], [4.2, 1.13]], walk: true, seats: [[-0.45, 1.95, -0.4, Math.PI / 2], [-0.45, 1.95, 0.4, Math.PI / 2]], lock: [1.13, 2.3, 0.55, 0.4, 2.7],   // airlock: x from, x to, half width, floor, top
+  hab: { prof: [[0.3, 1.13], [4.2, 1.13]], walk: true, seats: [[-0.45, 2.09, -0.4, Math.PI / 2], [-0.45, 2.09, 0.4, Math.PI / 2]], lock: [1.13, 2.3, 0.55, 0.4, 2.7],   // airlock: x from, x to, half width, floor, top
     in: [1.75, 2.0, 0], lamp: [0, 3.6, 0], plush: [-0.6, 3.2, 0.4, 0.3], door: [Math.PI / 2, 0.425, 0.3, 2.45],
     wins: [[1.5 * Math.PI, 2.25, 0.6, 0.4, 0.16], [Math.PI, 2.0, 0.24, 0.24, 0.24], [0, 2.0, 0.24, 0.24, 0.24]] },
   // Apollo CM (the scanned cabin): free volume above the aft bulkhead, up the tunnel; couches side by side, crew on their backs,
@@ -1839,8 +1839,8 @@ function cabinGeo(k, add, hull) {
     add('lightp', new THREE.RingGeometry(0.12, 0.2, 32).rotateX(Math.PI / 2).translate(0, ce - 0.005, 0));
     return;
   }
-  for (const [x, ey, z, yaw] of C.seats) {   // couches: cushion, back, headrest, arms, pedestal to the floor (seat frame faces -Z)
-    const y = ey - 0.72, parts = [pad(0.54, 0.14, 0.56).translate(0, y, 0.05), pad(0.54, 0.8, 0.14).rotateX(-0.3).translate(0, y + 0.42, 0.38),
+  for (const [x, ey, z, yaw] of C.seats) {   // couches: cushion (its top 0.79 m under the eye: a 1.8 m astronaut's seated eye height), back, headrest, arms, pedestal to the floor (seat frame faces -Z)
+    const y = ey - 0.86, parts = [pad(0.54, 0.14, 0.56).translate(0, y, 0.05), pad(0.54, 0.8, 0.14).rotateX(-0.3).translate(0, y + 0.42, 0.38),
       pad(0.34, 0.2, 0.13).rotateX(-0.3).translate(0, y + 0.9, 0.52), pad(0.08, 0.12, 0.46).translate(-0.31, y + 0.16, 0.08), pad(0.08, 0.12, 0.46).translate(0.31, y + 0.16, 0.08)];
     if (y - 0.07 - fl > 0.05) parts.push(pad(0.3, y - 0.07 - fl, 0.3).translate(0, (y - 0.07 + fl) / 2, 0.1));
     for (const g of parts) add('seat', g.rotateY(yaw).translate(x, 0, z));
@@ -4651,8 +4651,9 @@ function limbIK(B, upper, lower, end, root, target, pole, bindUp, parentW, endW)
   B[end].quaternion.copy(IK.qL).invert().multiply(endW);
 }
 const BIND_FWD = new THREE.Vector3(0, 0, -1), BIND_BACK = new THREE.Vector3(0, 0, 1), QX90 = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), Math.PI / 2);
+const GRIP_WRIST = new THREE.Vector2(0.035, 0.08);   // wrist in a WebXR grip space: toward the back of the hand (x, sign by hand) and up the arm (y)
 const AW = { chest: new THREE.Quaternion(), arm: new THREE.Quaternion(), hand: new THREE.Quaternion(), tg: new THREE.Vector3(), cp: new THREE.Vector3(), root: new THREE.Vector3() };
-function avatarPose(av, x, feet, z, headPos, headQ, hands, dt) {   // site-local feet, head pose; hands: [left, right] grip poses or null
+function avatarPose(av, x, feet, z, headPos, headQ, hands, dt, seat = null) {   // feet, head pose, hands ([left, right] grip poses or null) in the avatar's parent frame; seat: sit there
   const B = av.B, BP = AVA.BP, Hc = AVA.Hc;
   // velocity (smoothed) and body yaw: follows the head when moving or past 50 degrees of neck twist
   av.pos.set(x, feet, z);
@@ -4660,7 +4661,7 @@ function avatarPose(av, x, feet, z, headPos, headQ, hands, dt) {   // site-local
   av.prev = (av.prev || new THREE.Vector3()).copy(av.pos);
   const hf = AV.b.set(0, 0, -1).applyQuaternion(headQ), hy = Math.atan2(-hf.x, -hf.z), s = av.vel.length();
   let dy = hy - av.yaw; dy -= Math.round(dy / (2 * Math.PI)) * 2 * Math.PI;
-  if (s > 0.3 || Math.abs(dy) > 0.9) av.yaw += dy * (1 - Math.exp(-dt / 0.25));
+  if (seat) av.yaw = seat.yaw; else if (s > 0.3 || Math.abs(dy) > 0.9) av.yaw += dy * (1 - Math.exp(-dt / 0.25));
   const yq = AQ.yaw.setFromAxisAngle(Y_AXIS, av.yaw), cy = Math.cos(av.yaw), sy = Math.sin(av.yaw);
   const vf = -(av.vel.x * -sy + av.vel.z * cy), vr = av.vel.x * cy + av.vel.z * -sy;   // his forward (-Z) and right (+X)
   const f = locomotion(av, s, Math.atan2(vr, vf), dt);
@@ -4668,16 +4669,33 @@ function avatarPose(av, x, feet, z, headPos, headQ, hands, dt) {   // site-local
   const drop = clamp(feet + BP.head.y + 0.08 - headPos.y, 0, 0.5);
   av.g.position.set(x, feet, z);
   // the clips carry a forward-leaning low-ready posture: lean and hip drop eased toward an upright walk; facing twists kept
+  let hipW;
+  if (seat) {   // seated upright: hips on the cushion, thighs forward, feet flat on the floor ahead (knees over the toes)
+    // torso from the cushion: its neck at your real neck's height (under your head), leaning back into the couch as far as that
+    // needs (at least the couch back's 0.3 rad, at most 1.05), or forward with you when your head is ahead of the hips
+    hipW = AQ.hips.copy(yq); B.hips.position.copy(seat.hip).sub(av.g.position); B.hips.quaternion.copy(hipW); B.chest.quaternion.identity();
+    const L = BP.neck.y - BP.hips.y, d = AV.a.copy(headPos).sub(seat.hip).addScaledVector(AV.b.set(0, 0, -1).applyQuaternion(yq), -0.08);
+    const dy = clamp(d.y - 0.12 - (BP.head.y - BP.neck.y), 0.5 * L, Math.cos(0.3) * L); d.y = 0;
+    if (d.dot(AV.b) < 0.05) d.copy(AV.b).negate();   // head not ahead of the hips: lean back
+    d.setLength(Math.sqrt(L * L - dy * dy)); d.y = dy; d.divideScalar(L);
+    B.spine.quaternion.copy(hipW).invert().multiply(AQ.w.setFromUnitVectors(Y_AXIS, d).multiply(yq));
+    for (const [s1, sd] of [['L', -1], ['R', 1]]) {
+      const root = AW.root.copy(BP['thigh' + s1]).sub(BP.hips).applyQuaternion(hipW).add(B.hips.position);
+      const tgt = AW.tg.set(sd * 0.11, 0, 0).applyQuaternion(yq).add(seat.foot).sub(av.g.position); tgt.y += BP['foot' + s1].y;
+      limbIK(B, 'thigh' + s1, 'calf' + s1, 'foot' + s1, root, tgt, AV.pole.set(0, 0.2, -1).applyQuaternion(yq), BIND_FWD, hipW, yq);
+    }
+  } else {
   const hp = qOf(f, 3, AQ.hips), sp = AQ.s.copy(hp).multiply(qOf(f, 7, AQ.w)), ch = AQ.c.copy(sp).multiply(qOf(f, 11, AQ.w));
   unlean(hp, 0.6); unlean(sp, 0.35); unlean(ch, 0.35);
   B.spine.quaternion.copy(hp).invert().multiply(sp); B.chest.quaternion.copy(sp).invert().multiply(ch);
-  const hipW = hp.premultiply(yq), hipY = f[1] * Hc;
+  hipW = hp.premultiply(yq); const hipY = f[1] * Hc;
   B.hips.position.set(f[0] * Hc, hipY + 0.35 * Math.max(0, 0.97 * Hc - hipY) - drop, f[2] * Hc).applyQuaternion(yq); B.hips.quaternion.copy(hipW);
   for (const [s1, o] of [['L', 15], ['R', 25]]) {
     const root = AW.root.copy(BP['thigh' + s1]).sub(BP.hips).applyQuaternion(hipW).add(B.hips.position);
     const tgt = AW.tg.set(f[o] * Hc, f[o + 1] * Hc + BP['foot' + s1].y, f[o + 2] * Hc).applyQuaternion(yq);
     const pole = AV.pole.set(f[o + 3], f[o + 4], f[o + 5]).applyQuaternion(yq);
     limbIK(B, 'thigh' + s1, 'calf' + s1, 'foot' + s1, root, tgt, pole, BIND_FWD, hipW, qOf(f, o + 6, AQ.w).premultiply(yq));
+  }
   }
   // chest world, then head / neck from the head pose (avatar frame = site frame minus the feet)
   const chestW = AW.chest.copy(hipW).multiply(B.spine.quaternion).multiply(B.chest.quaternion);
@@ -4690,7 +4708,7 @@ function avatarPose(av, x, feet, z, headPos, headQ, hands, dt) {   // site-local
     const sh = AW.root.copy(BP['arm' + s1]).sub(BP.chest).applyQuaternion(chestW).add(cp);
     const hand = hands?.[hi];
     if (hand) {
-      AW.tg.fromArray(hand).sub(AV.c.set(x, feet, z));
+      AW.tg.set(side * GRIP_WRIST.x, GRIP_WRIST.y, 0).applyQuaternion(AW.hand.fromArray(hand, 3)).add(AV.c.fromArray(hand)).sub(AV.d.set(x, feet, z));   // the wrist, from the grip pose
       limbIK(B, 'arm' + s1, 'fore' + s1, 'hand' + s1, sh, AW.tg, AV.pole.set(side * 0.6, -0.4, 0.7).applyQuaternion(yq), BIND_BACK, chestW, AW.hand.fromArray(hand, 3).multiply(QX90));
     } else {
       const a = side * amp * sw;   // left arm back when the left foot is forward (phase 0)
@@ -4723,6 +4741,42 @@ function remoteAvatar() {
   const fw = AV.b.set(0, 0, -1).applyQuaternion(hq); fw.y = 0; fw.normalize();
   avatarPose(av, AVR.h.x - fw.x * 0.08, feet, AVR.h.z - fw.z * 0.08, AVR.h, hq, AVR.hands, dt);
 }
+
+// ---- your own body in VR: the same astronaut, posed from your headset and controllers (first person: its head and bare hands
+// are folded away, the glove hands sit on the controllers at its wrists). On foot in the site frame; in a cabin in the cabin's
+// part frame (`SELF.frame`), standing or seated upright on the couch (the CM's reclined couches: hands only).
+const SELF = { av: null, frame: new THREE.Group(), h: new THREE.Vector3(), q: new THREE.Quaternion(), L: new Array(7), R: new Array(7), hands: [null, null],
+  seat: { hip: new THREE.Vector3(), foot: new THREE.Vector3(), yaw: 0 }, last: 0 };
+SELF.frame.matrixAutoUpdate = false;
+function framePose(obj, frame, out) {   // world object -> [x y z qx qy qz qw] in frame
+  obj.getWorldPosition(_a); frame.worldToLocal(_a); frame.getWorldQuaternion(_q).invert().multiply(obj.getWorldQuaternion(_q2));
+  out[0] = _a.x; out[1] = _a.y; out[2] = _a.z; out[3] = _q.x; out[4] = _q.y; out[5] = _q.z; out[6] = _q.w; return out;
+}
+function selfAvatar() {
+  const now = performance.now(), dt = Math.min(0.1, (now - (SELF.last || now)) / 1000); SELF.last = now;
+  const xr = renderer.xr.isPresenting, cab = mode === 'flight' && CAB.on && !EVA.on && !MAP.on && !WATCH.on && CAB.win < 0 && vessel.parts.includes(CAB.part);
+  const K = cab && CABIN[CAB.part.tp.kind], st = K && CAB.seated ? K.seats[CAB.seat] : null, on = xr && AVA.scene && (mode === 'foot' || cab && !(st && st[4]));
+  if (!on) { if (SELF.av) { SELF.av.g.visible = false; SELF.av.prev = null; } return; }
+  if (!SELF.av) { const av = SELF.av = makeAvatar(); av.B.head.scale.setScalar(1e-3); av.B.handL.scale.setScalar(1e-3); av.B.handR.scale.setScalar(1e-3); }   // first person
+  const av = SELF.av, frame = cab ? SELF.frame : complexRoot;
+  if (cab) { if (SELF.frame.parent !== vessel.inner) vessel.inner.add(SELF.frame); instMatrix(CAB.part, SELF.frame.matrix); }
+  if (av.g.parent !== frame) { frame.add(av.g); av.prev = null; }
+  frame.updateMatrixWorld(true); camera.updateMatrixWorld(true);
+  const H = framePose(camera, frame, SELF.L); SELF.h.fromArray(H); SELF.q.fromArray(H, 3);
+  SELF.hands[0] = SELF.hands[1] = null;
+  for (let i = 0; i < 2; i++) { const src = XR.src[i]; if (!src) continue; const l = src.handedness === 'left';
+    SELF.hands[l ? 0 : 1] = framePose(renderer.xr.getControllerGrip(i), frame, l ? HL_S : HR_S); }
+  const feet = framePose(rig, frame, SELF.R)[1];
+  let seat = null;
+  if (st) {   // couch frame faces -Z turned by the seat's yaw: hips on the front of the cushion (sunk into the padding), feet on the floor 0.45 m ahead
+    const c = Math.cos(st[3]), sn = Math.sin(st[3]), fl = K.prof[0][0];
+    seat = SELF.seat; seat.yaw = st[3]; seat.hip.set(st[0] - 0.08 * sn, st[1] - 0.76, st[2] - 0.08 * c); seat.foot.set(st[0] - 0.45 * sn, fl, st[2] - 0.45 * c);
+  }
+  av.g.visible = true;
+  const fw = AV.b.set(0, 0, -1).applyQuaternion(SELF.q); fw.y = 0; fw.normalize();   // body under the neck: 8 cm behind the eyes
+  avatarPose(av, seat ? seat.hip.x : SELF.h.x - fw.x * 0.08, seat ? K.prof[0][0] : feet, seat ? seat.hip.z : SELF.h.z - fw.z * 0.08, SELF.h, SELF.q, SELF.hands, dt, seat);
+}
+const HL_S = new Array(7), HR_S = new Array(7);
 
 avatarLoad().catch(e => console.warn('avatar not loaded:', e.message));   // the game runs without it; the other player is then unseen
 
@@ -4780,7 +4834,7 @@ const HANDS = await Promise.all(['assets/hand_left.glb', 'assets/hand_right.glb'
   arm.traverse(o => { if (!o.isSkinnedMesh) return; o.material = MAT.glove; o.frustumCulled = false; o.castShadow = true;   // rest = the bind pose (the file's node poses differ)
     o.skeleton.bones.forEach((b, i) => { _m4.copy(o.skeleton.boneInverses[i]).invert().decompose(b.position, b.quaternion, _d); rest.push([b, b.position.clone(), b.quaternion.clone()]); }); });
   const chains = [...['index', 'middle', 'ring', 'pinky'].map(f => HAND_J.map(j => B(`${f}-finger-${j}`))), ['thumb-metacarpal', 'thumb-phalanx-proximal', 'thumb-phalanx-distal', 'thumb-tip'].map(B)];
-  const w = B('wrist'), M = new THREE.Matrix4().makeBasis(_a.set(0, 0, sg), _b.set(sg, 0, 0), _c.set(0, 1, 0)).setPosition(0.035 * sg, 0.08, 0)   // wrist in the grip space
+  const w = B('wrist'), M = new THREE.Matrix4().makeBasis(_a.set(0, 0, sg), _b.set(sg, 0, 0), _c.set(0, 1, 0)).setPosition(GRIP_WRIST.x * sg, GRIP_WRIST.y, 0)   // wrist in the grip space
     .multiply(new THREE.Matrix4().compose(w.position, w.quaternion, _d.set(1, 1, 1)).invert());
   const root = new THREE.Group(); M.decompose(arm.position, arm.quaternion, arm.scale); root.add(arm);
   return { root, rest, chains, src: null, cI: -1, cO: 0, cT: 0, down: false };
@@ -5863,14 +5917,14 @@ renderer.setAnimationLoop(t => {
   const night = sunElev() < 0.05; C.beacon.visible = t % 2000 < 600 && night;   // obstruction lights: night only, 30 flashes a minute
   MAT.flood.color.setRGB(night ? 9 : 0.4, night ? 8.6 : 0.4, night ? 7.6 : 0.4);   // floodlights: ~4000 K metal-halide at night
   place(); cozyTick(fdt, mode === 'flight' && CAB.on && !WATCH.on && !MAP.on && !EVA.on && vessel.parts.includes(CAB.part)); vigTick(fdt, VRC.vig && mode === 'flight' && renderer.xr.isPresenting); if (mode === 'build') { rig.updateMatrixWorld(true); complexRoot.updateMatrixWorld(true); edPointer(); }   // the site moves ~8 m a frame in ECI: pick with this frame's matrices
-  smokeTick(fdt * warp); cloudTick(fdt * warp); netTick(fdt); remoteVessel(fdt); remoteAvatar(); touchUpdate();
+  smokeTick(fdt * warp); cloudTick(fdt * warp); netTick(fdt); remoteVessel(fdt); remoteAvatar(); selfAvatar(); touchUpdate();
   if (t > hudT) { hudT = t + 100; updateHud(warp); }
   if (mode === 'foot' && t > stT) { stT = t + 1000; stationDraw(); }
   if (msgT && t > msgT) { msgEl.style.display = 'none'; msgT = 0; }
   renderer.render(scene, camera);
 });
 
-if (TEST) window.__sim = { HANDS, handPose, handsTick, destPick, DEST, NODE, destroy, WRECK, SND, COZY, CMX, SKY, ENV, envUpdate, CL, CLOUD, clTau, clMapAt, cloudLight, clHashT: clHash, MAT, sun, SMK, smokeTick, GLOW, PLUME_LIGHT, renderer, VRC, VIG, vigTarget, vigTick, horizonQ, rig, CRE, warpJump, updateFoot, P, EVA, evaStart, evaEnd, evaTick, evaTurn, evaInput, ladderDist, hatchECI, CAB, cabEnter, cabToggle, cabBuckle, cabMove, CABIN, TGT, tgtAt, rdvWindow, rdvPark, IN, vessel, C, P, surfaceBelow, droneAhead, ORB, elements, CAR, craftCost, careerSave, FAIL, failLine, MIS, WX, IMP, contracts, missionAccept, windAt, predictImpact, boardToggle, contractWindow, missionCheck, raanOf, stage, board, keys, debris, get simT() { return simT; },
+if (TEST) window.__sim = { XR, SELF, complexRoot, camera, selfAvatar, avatarPose, makeAvatar, AVA_: () => AVA, HANDS, handPose, handsTick, destPick, DEST, NODE, destroy, WRECK, SND, COZY, CMX, SKY, ENV, envUpdate, CL, CLOUD, clTau, clMapAt, cloudLight, clHashT: clHash, MAT, sun, SMK, smokeTick, GLOW, PLUME_LIGHT, renderer, VRC, VIG, vigTarget, vigTick, horizonQ, rig, CRE, warpJump, updateFoot, P, EVA, evaStart, evaEnd, evaTick, evaTurn, evaInput, ladderDist, hatchECI, CAB, cabEnter, cabToggle, cabBuckle, cabMove, CABIN, TGT, tgtAt, rdvWindow, rdvPark, IN, vessel, C, P, surfaceBelow, droneAhead, ORB, elements, CAR, craftCost, careerSave, FAIL, failLine, MIS, WX, IMP, contracts, missionAccept, windAt, predictImpact, boardToggle, contractWindow, missionCheck, raanOf, stage, board, keys, debris, get simT() { return simT; },
   assist() { vessel.assist = null; toggleAssist(); },
   run(sec) { const n = Math.round(sec / DT); for (let i = 0; i < n; i++) { simT += DT; updateEarth(); step(DT); dronesTick(DT); wreckTick(DT); if (EVA.on) evaTick(DT); assistT += DT; if (assistT >= 0.1) { assistT = 0; assistUpdate(); } } }, DRONES, WATCH, toggleAssist,
   coast(sec) { propagate(vessel.r, vessel.v, simT, sec, RAIL.hv, railMoon); simT += sec; updateEarth(); }, propagate, ephAt, EPH, MOON, relElements, REL, moonH, moonHd, mPatches, CR, SUN, mapFocus, pathUpdate,
