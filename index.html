@@ -75,7 +75,8 @@ HANGAR (1:1 on the launcher platform; the panel works with mouse or VR ray)
   1-4 part tabs · Z symmetry · staging: drag chips between stage rows · Auto stage resets · LAUNCH rolls out to your pad · F / Esc exit
   sphere = centre of mass · box = centre of pressure (keep it behind the CoM or rely on gimbal / fins) · cone = centre of thrust
 FLIGHT
-  Boarding straps you into the cabin (pod, capsule, Apollo-class CM or hab): the console shows the flight numbers
+  Boarding straps you into the cabin (pod, capsule, Apollo-class CM or hab): the console shows the flight numbers; its keys run
+    left to right in launch order (1 DEST, 2 MAP, 3 SAS, 4 RCS, 5 AUTO, 6 STAGE; the next step is outlined on the pad), WALK unstraps
   Tab: cabin → each window → outside (fly from any of them) · ` (backquote): simple HUD / all numbers · sound on / off on the mission board
   The plush Earth on its tether is your zero-g indicator: it hangs under thrust and floats the moment the engines stop
   B unstrap / strap in (near a seat): unstrapped you walk under thrust or on the ground, float along handrails in free fall
@@ -109,6 +110,7 @@ MULTIPLAYER (PC + VR together): N host / join with a 4-digit code. The host sets
 VR (Quest controllers)
   everywhere: tap the back of your left wrist with your right index finger (or Y) for the wrist dashboard: poke its keys;
           stick clicks: left warp up, right warp down; your index finger presses the cabin console keys
+          pointers: a beam from each controller, amber with a dot on a key it can press (console, wrist dashboard): trigger presses
   on foot: left stick walk (left grip run), right stick turn (up / down rides a lift), right trigger use,
           A board, B fast travel (next), X take the next mission
   flight: left stick pitch / yaw, right stick roll + throttle, right grip + stick orbit camera, left grip + stick zoom,
@@ -1752,15 +1754,16 @@ function tplGeo(t) {
 }
 // ---- cabins (pod, capsule, hab): padded lining inside the hull, framed windows, floor, seats, the console with the cockpit display.
 // CABIN: free volume (lining radius by height, part frame, y from the part's base), floor / ceiling, seats [x, eye y, z, facing yaw],
-// wins [centre angle φ (x = r sin φ, z = r cos φ), centre y, half width, half height, corner radius] (m, along the lining), door [φ, half angle, y0, y1].
+// wins [centre angle φ (x = r sin φ, z = r cos φ), centre y, half width, half height, corner radius] (m, along the lining), door [φ, half angle, y0, y1],
+// hatch: the side hatch's outline, as wins.
 // win (derived for these, from the scan for the CM): [glass centre, outward normal]; Tab puts the eye WIN_IN behind each pane in turn.
 const CABIN = {
-  pod1: { prof: [[0.15, 0.5], [0.9, 0.41], [1.3, 0.32], [1.65, 0.27]], walk: false, seats: [[0, 0.94, 0.12, 0]], lamp: [0, 1.45, 0], plush: [0.15, 1.45, -0.15, 0.12],
+  pod1: { prof: [[0.15, 0.5], [0.9, 0.41], [1.3, 0.32], [1.65, 0.27]], walk: false, seats: [[0, 0.94, 0.12, 0]], lamp: [0, 1.45, 0], plush: [0.15, 1.45, -0.15, 0.12], hatch: [Math.PI / 2, 0.95, 0.24, 0.32, 0.08],
     wins: [[Math.PI, 1.0, 0.16, 0.15, 0.07]] },
   // capsule: a stand-up cabin (3.2 m across, 2.6 m clear over the floor before the shoulder): a 2.6 × 1.3 m panoramic windscreen over the
   // console ahead of the couches, large ports at the sides (hatch +X) and behind, room to walk round the couches
   cap3: { prof: [[0.4, 1.6], [2.0, 1.53], [3.0, 1.44], [3.55, 1.36], [4.1, 0.95], [4.75, 0.42]], walk: true, seats: [[-0.62, 1.44, 0.15, 0], [0, 1.44, 0.15, 0], [0.62, 1.44, 0.15, 0]],
-    in: [1.0, 2.0, 0.6], lamp: [0, 3.9, 0], plush: [0.45, 3.4, 0.7, 0.3],
+    in: [1.0, 2.0, 0.6], lamp: [0, 3.9, 0], plush: [0.45, 3.4, 0.7, 0.3], hatch: [Math.PI / 2, 1.7, 0.7, 1.15, 0.3],   // walk-in side hatch round the +X port, sill at the arm
     wins: [[Math.PI, 2.0, 1.3, 0.65, 0.3], [1.5 * Math.PI, 2.05, 0.45, 0.45, 0.25], [Math.PI / 2, 2.05, 0.4, 0.4, 0.4], [0, 2.05, 0.4, 0.4, 0.4]] },
   hab: { prof: [[0.3, 1.13], [4.2, 1.13]], walk: true, seats: [[-0.45, 2.09, -0.4, Math.PI / 2], [-0.45, 2.09, 0.4, Math.PI / 2]], lock: [1.13, 2.3, 0.55, 0.4, 2.7],   // airlock: x from, x to, half width, floor, top
     in: [1.75, 2.0, 0], lamp: [0, 3.6, 0], plush: [-0.6, 3.2, 0.4, 0.3], door: [Math.PI / 2, 0.425, 0.3, 2.45],
@@ -1811,6 +1814,26 @@ function winGeo(k, [f0, yc, a, b, c], hullR, add) {
   for (let j = 0; j < N; j++) G.idx.push(3 * N, 2 * N + (j + 1) % N, 2 * N + j);
   add('glass', orientOut(meshOf(G.pos, G.uv, G.idx)));
 }
+// the side hatch on a lathe hull, outline [φ, centre y, half width, half height, corner] (m along the surface). Outside: the dark seal
+// groove, two hinges on the forward edge, a flush handle in its pocket aft; inside: a padded frame on the lining and the latch lever.
+function hatchGeo(k, [f0, yc, a, b, c], hullR, add) {
+  const S = [], P = [0, 0];
+  for (let s = 0; s < 8; s++) { const n = s & 1 ? 6 : Math.max(1, Math.ceil(2 * (s % 4 ? a - c : b - c) / 0.06)); for (let i = 0; i < n; i++) S.push([s, i / n]); }
+  const N = S.length, out = y => hullR(y) + 0.003, lin = y => cabR(k, y) - 0.012;
+  const band = (w, rf, m) => { const pos = [], uv = [], idx = [], R0 = rf(yc);
+    for (const o of [0, -w]) for (const [s, t] of S) { rrPt(a + o, b + o, Math.max(0.01, c + o), s, t, P); const f = f0 + P[0] / R0, y = yc + P[1], r = rf(y); pos.push(r * Math.sin(f), y, r * Math.cos(f)); uv.push(P[0], P[1]); }
+    for (let j = 0; j < N; j++) { const p1 = (j + 1) % N; idx.push(j, j + N, p1, p1, j + N, p1 + N); }
+    add(m, orientOut(meshOf(pos, uv, idx))); };
+  const at = (m, g, x, y, rf) => add(m, g.rotateX(-Math.atan((rf(y - 0.05) - rf(y + 0.05)) / 0.1)).translate(0, y, rf(y)).rotateY(f0 + x / rf(yc)));   // local +Z out of the wall
+  band(0.025, out, 'carbon'); band(0.06, lin, 'trim');
+  for (const dy of [-0.55 * b, 0.55 * b]) {
+    at('steel', new THREE.CylinderGeometry(0.025, 0.025, Math.min(0.16, 0.5 * b), 12).translate(0, 0, 0.015), -a, yc + dy, out);
+    at('steel', new THREE.BoxGeometry(0.14, 0.09, 0.01).translate(0.07, 0, 0.006), -a, yc + dy, out);
+  }
+  at('carbon', new RoundedBoxGeometry(0.08, Math.min(0.28, b), 0.02, 2, 0.008), a - 0.14, yc, out);
+  at('steel', new THREE.CapsuleGeometry(0.012, Math.min(0.2, 0.7 * b), 4, 8).translate(0, 0, 0.018), a - 0.14, yc, out);
+  at('steel', new RoundedBoxGeometry(0.05, Math.min(0.34, b), 0.05, 2, 0.015).translate(0, 0, -0.03), a - 0.14, yc, lin);
+}
 // the lining: one grid over (angle, height) sharing every column, so no cracks; cells inside a window or door cut are left open
 function cabinWall(k) {
   const C = CABIN[k], P = C.prof, fl = P[0][0], ce = P[P.length - 1][0], TAU = 2 * Math.PI, wrap = f => ((f % TAU) + TAU) % TAU;
@@ -1833,6 +1856,7 @@ function cabinGeo(k, add, hull) {
   const C = CABIN[k], P = C.prof, fl = P[0][0], ce = P[P.length - 1][0], H = hull.map(([r, y]) => [y, r]), hullR = y => profR(H, y);
   add('cabin', cabinWall(k));
   for (const w of C.wins) winGeo(k, w, hullR, add);
+  if (C.hatch) hatchGeo(k, C.hatch, hullR, add);
   add('inter', new THREE.CircleGeometry(cabR(k, fl), 64).rotateX(-Math.PI / 2).translate(0, fl, 0));   // floor
   add('cabin', new THREE.CircleGeometry(cabR(k, ce), 48).rotateX(-Math.PI / 2).translate(0, ce, 0));   // ceiling (seen from below)
   const pad = (w, h, d) => new RoundedBoxGeometry(w, h, d, 2, Math.min(w, h, d) * 0.35);   // padded upholstery
@@ -3353,36 +3377,41 @@ function screenDraw(alt, spd, vUp, o, dv, stg, guide, moon) {   // the cockpit d
   MAT.screen.map.needsUpdate = true;
 }
 let keysState = '';
-const KEY_N = ['STAGE', 'SAS', 'RCS', 'AUTO', 'MAP', 'DEST'], KEY_K = ['Space', 'T', 'R', 'G', 'M', 'Tab in map'];
-function keysDraw(stage, thr) {   // STAGE / SAS / RCS / AUTO lit when on, MAP / DEST open the map and the destination pop-up; throttle bar; redrawn on a change
-  const v = vessel, on = [stage, v.sasOn, v.rcsOn, !!v.assist, MAP.on, DEST.el.style.display === 'flex'], st = on.join() + Math.round(thr * 20) + CAB.key;
+// console keys, left to right in launch order: 1 pick the destination, 2 check the plan on the map, 3 SAS holds attitude, 4 arm RCS,
+// 5 autopilot, 6 STAGE ignites. On the pad the next step's key is outlined. WALK (B) unstraps you to move about the cabin in flight.
+const KEY_N = ['DEST', 'MAP', 'SAS', 'RCS', 'AUTO', 'STAGE', 'WALK'], KEY_K = ['Tab in map', 'M', 'T', 'R', 'G', 'Space', 'B'], KEY_W = 80, KEY_X = 6, KEY_KW = 74;
+const keyNext = () => vessel.status !== 'pad' ? -1 : !DEST.set ? 0 : !vessel.sasOn ? 2 : !vessel.rcsOn ? 3 : !vessel.assist ? 4 : 5;
+function keysDraw(stage, thr) {   // lit when on (DEST / MAP while their pop-up is open, WALK while unstrapped); throttle bar; redrawn on a change
+  const v = vessel, on = [DEST.el.style.display === 'flex', MAP.on, v.sasOn, v.rcsOn, !!v.assist, stage, CAB.on && !CAB.seated], nx = keyNext(), st = on.join() + Math.round(thr * 20) + CAB.key + nx;
   if (st === keysState) return; keysState = st;
   const x = KEYS.getContext('2d'); x.fillStyle = '#000'; x.fillRect(0, 0, 768, 128); x.textAlign = 'center';
-  for (let i = 0; i < 6; i++) {
-    const kx = 8 + 96 * i, lit = on[i];
-    x.fillStyle = lit ? (i === 0 ? '#ffb347' : i < 4 ? '#7dff9a' : '#ffd08a') : CAB.key === i ? '#4a4038' : '#2a2622'; x.fillRect(kx, 16, 88, 96);
-    if (CAB.key === i) { x.strokeStyle = '#ffd9a8'; x.lineWidth = 3; x.strokeRect(kx + 1.5, 17.5, 85, 93); }
-    x.fillStyle = lit ? '#1a120a' : '#9a9088'; x.font = '700 22px system-ui, sans-serif'; x.fillText(KEY_N[i], kx + 44, 60);
-    x.font = '500 15px system-ui, sans-serif'; x.fillText(KEY_K[i], kx + 44, 90);
+  for (let i = 0; i < 7; i++) {
+    const kx = KEY_X + KEY_W * i, lit = on[i];
+    x.fillStyle = lit ? (i === 5 ? '#ffb347' : i < 2 || i === 6 ? '#ffd08a' : '#7dff9a') : CAB.key === i ? '#4a4038' : '#2a2622'; x.fillRect(kx, 16, KEY_KW, 96);
+    if (CAB.key === i || nx === i) { x.strokeStyle = nx === i ? '#ffb347' : '#ffd9a8'; x.lineWidth = nx === i ? 5 : 3; x.strokeRect(kx + 2.5, 18.5, KEY_KW - 5, 91); }
+    x.fillStyle = lit ? '#1a120a' : '#9a9088';
+    if (i < 6) { x.font = '700 15px system-ui, sans-serif'; x.textAlign = 'left'; x.fillText(i + 1, kx + 8, 34); x.textAlign = 'center'; }
+    x.font = '700 19px system-ui, sans-serif'; x.fillText(KEY_N[i], kx + KEY_KW / 2, 64);
+    x.font = '500 13px system-ui, sans-serif'; x.fillText(KEY_K[i], kx + KEY_KW / 2, 92);
   }
-  x.fillStyle = '#7a7068'; x.font = '600 18px system-ui, sans-serif'; x.fillText('THROTTLE', 680, 44);
-  x.fillStyle = '#2a2622'; x.fillRect(600, 60, 160, 40); x.fillStyle = '#ffb347'; x.fillRect(600, 60, 160 * thr, 40);
+  x.fillStyle = '#7a7068'; x.font = '600 18px system-ui, sans-serif'; x.fillText('THROTTLE', 672, 44);
+  x.fillStyle = '#2a2622'; x.fillRect(588, 60, 170, 40); x.fillStyle = '#ffb347'; x.fillRect(588, 60, 170 * thr, 40);
   MAT.keys.emissiveMap.needsUpdate = true;
 }
-// clicking the console keys: seated, the crosshair (screen centre) on a key and a click presses it; the key under it is outlined
+// clicking the console keys: the crosshair (screen centre) on a key and a click presses it, seated or walking about; the key under it is outlined
 const KEY_RC = new THREE.Raycaster(), _kc = new THREE.Vector2(), KEY_HIT = [];
 function keyUnder() {   // index of the console key under the crosshair, or -1
-  if (!(mode === 'flight' && CAB.on && CAB.seated && CAB.win < 0 && !MAP.on)) return -1;
+  if (!(mode === 'flight' && CAB.on && CAB.win < 0 && !MAP.on)) return -1;
   KEY_RC.setFromCamera(_kc.set(0, 0), camera); KEY_RC.far = 3; return keyHit();
 }
-function keyHit() {   // the console key KEY_RC's ray meets first, or -1
+function keyHit() {   // the console key KEY_RC's ray meets first, or -1 (KEY_HIT[0].distance: how far)
   KEY_HIT.length = 0;
   vessel.root.traverse(o => { if (o.isMesh && o.material === MAT.keys) KEY_RC.intersectObject(o, false, KEY_HIT); });
   if (!KEY_HIT.length) return -1; KEY_HIT.sort((a, b) => a.distance - b.distance);
-  const u = KEY_HIT[0].uv; if (!u) return -1; const px = u.x * 768, py = (1 - u.y) * 128, i = Math.floor((px - 8) / 96);
-  return i >= 0 && i < 6 && px - 8 - 96 * i < 88 && py > 16 && py < 112 ? i : -1;
+  const u = KEY_HIT[0].uv; if (!u) return -1; const px = u.x * 768 - KEY_X, py = (1 - u.y) * 128, i = Math.floor(px / KEY_W);
+  return i >= 0 && i < 7 && px - KEY_W * i < KEY_KW && py > 16 && py < 112 ? i : -1;
 }
-function keyPress(i) { [() => stage(), () => keyAction({ code: 'KeyT' }), () => keyAction({ code: 'KeyR' }), () => toggleAssist(), () => mapToggle(), () => destToggle()][i](); keysState = ''; }
+function keyPress(i) { [() => renderer.xr.isPresenting ? destNext() : destToggle(), () => mapToggle(), () => keyAction({ code: 'KeyT' }), () => keyAction({ code: 'KeyR' }), () => toggleAssist(), () => stage(), () => cabBuckle()][i](); keysState = ''; }
 renderer.domElement.addEventListener('mousedown', e => { if (e.button !== 0 || document.pointerLockElement !== renderer.domElement) return; const i = keyUnder(); if (i >= 0) keyPress(i); });
 // ---- EVA: out through the hab's airlock, or the capsule / pod hatch (the whole cabin is let down to vacuum), only in free
 // fall above the air. The body flies its own conic (exact Kepler) plus the jets; the mouse turns it (the unit's attitude
@@ -4067,10 +4096,11 @@ const DEST_L = [
   { k: 'polar', name: 'Polar orbit', sub: '600 km circular, 90°', alt: 600e3, inc: 90 * D2R },
   { k: 'gto', name: 'Geostationary transfer', sub: '200 km parking orbit, then a burn at the equator to 35,786 km', alt: 200e3, inc: 0, xfer: 'gto' },
   { k: 'moon', name: 'The Moon', sub: 'parking orbit in the Moon\'s plane, then a free-return injection', alt: 200e3, xfer: 'moon' }];
-const DEST = { k: '', el: document.getElementById('dest'), A: { n: new THREE.Vector3(), alt: 200e3 } };
+const DEST = { k: '', set: false, el: document.getElementById('dest'), A: { n: new THREE.Vector3(), alt: 200e3 } };
+function destNext() { destPick(DEST_L[(DEST_L.findIndex(d => d.k === DEST.k) + 1) % DEST_L.length].k); }   // VR: the next destination (the pop-up is not in the headset)
 function destGet() { return DEST.k ? DEST_L.find(d => d.k === DEST.k) : null; }
 function destPick(k) {
-  DEST.k = k; const d = DEST_L.find(x => x.k === k); MAP.t = 0;
+  DEST.k = k; DEST.set = true; const d = DEST_L.find(x => x.k === k); MAP.t = 0;
   if (vessel.assist?.phase === 'ascent') assistPlane(vessel.assist);   // re-aim an ascent in progress
   note(`Destination: ${d.name} — ${vessel.assist ? 'the assist flies it' : 'G to fly it'}`);
 }
@@ -4840,10 +4870,16 @@ function horizonQ(q, up, out) {   // q's heading on the plane normal to up, with
 const XR = { src: [null, null], prev: {}, hud: null, ctx: null, tex: null, rays: [], rightRay: null, leftGrip: null };
 renderer.xr.addEventListener('sessionend', () => { XR.prev = {}; rig.position.set(0, 0, 0); rig.quaternion.identity(); WALK.x = WALK.z = 0;
   if (XR.hud) XR.hud.visible = false; if (WRIST.mesh) WRIST.mesh.visible = false; WRIST.open = false; for (const k of XKEY) keys.delete(k); XKEY.clear(); VIG.k = 0; if (VIG.mesh) VIG.mesh.visible = false; });   // the head-locked panel and vignette hang on the desktop camera too
-const RAY_GEO = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), new THREE.Vector3(0, 0, -1)]);
+// pointer beams: a 4 mm beam out of each controller's aim ray (fading to nothing 2 m out when it meets nothing; solid amber to a dot on
+// what it touches: console keys, wrist dashboard keys, the hangar panel and craft). Trigger on a key presses it. Unit length along -Z.
+const PTR_GEO = (() => { const g = new THREE.CylinderGeometry(0.002, 0.002, 1, 8, 4, true).rotateX(-Math.PI / 2).translate(0, 0, -0.5), P = g.attributes.position, c = new Float32Array(P.count * 4);
+  for (let i = 0; i < P.count; i++) c.set([1, 1, 1, 0.7 * (1 + P.getZ(i))], 4 * i); return g.setAttribute('color', new THREE.BufferAttribute(c, 4)); })();
+const PTR_SOLID = PTR_GEO.clone(); { const a = PTR_SOLID.attributes.color; for (let i = 0; i < a.count; i++) a.setW(i, 0.85); }
+const PTR_DOT = new THREE.SphereGeometry(0.006, 12, 8), PTR_C = [new THREE.Color(0xd8d4cc), new THREE.Color(0xffb347)];
 for (let i = 0; i < 2; i++) {
-  const c = renderer.xr.getController(i), ray = new THREE.Line(RAY_GEO, new THREE.LineBasicMaterial({ color: 0xd0d0d0 }));
-  ray.scale.z = 40; ray.visible = false; c.add(ray); XR.rays.push(ray); rig.add(renderer.xr.getControllerGrip(i), c);
+  const c = renderer.xr.getController(i), ray = new THREE.Mesh(PTR_GEO, new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false, fog: false, toneMapped: false }));
+  const dot = new THREE.Mesh(PTR_DOT, new THREE.MeshBasicMaterial({ color: PTR_C[1], depthTest: false, fog: false, toneMapped: false }));
+  ray.visible = dot.visible = false; ray.frustumCulled = dot.frustumCulled = false; dot.renderOrder = 1e4 + 1; ray.userData.dot = dot; c.add(ray, dot); XR.rays.push(ray); rig.add(renderer.xr.getControllerGrip(i), c);
   c.addEventListener('connected', e => { XR.src[i] = e.data; xrHands(); });   // three.js slot i -> its own input source
   c.addEventListener('disconnected', () => { XR.src[i] = null; xrHands(); });
 }
@@ -4921,7 +4957,7 @@ function xrInput(dt) {
     WALK.up = Math.abs(ry) > 0.3 ? -ry : 0;
     if (xedge('snap', Math.abs(rx) > 0.7)) ED.cam.yaw -= Math.sign(rx) * Math.PI / 6;
     const trig = bt(Rg, 0), was = !!XR.prev.rt;
-    if (xedge('rt', trig)) edPress(); else if (was && !trig) edRelease();
+    if (xedge('rt', trig) && !PTR.busy) edPress(); else if (was && !trig) edRelease();
     if (A) edDelete(ED.hover);
     if (B) keyAction({ code: 'KeyZ' });
     if (X) edSize();
@@ -4930,7 +4966,7 @@ function xrInput(dt) {
   if (mode === 'foot') {   // right stick: left / right snap turn, up / down rides the lift you stand in or at
     if (xedge('snap', Math.abs(rx) > 0.7)) P.yaw -= Math.sign(rx) * Math.PI / 6;
     if (xedge('lift', Math.abs(ry) > 0.7)) liftKey(ry < 0);
-    if (xedge('rt', bt(Rg, 0))) interact();
+    if (xedge('rt', bt(Rg, 0)) && !PTR.busy) interact();
     if (A) board();
     if (B) travelNext();
     if (X) boardToggle();
@@ -4967,19 +5003,19 @@ function vrc(k) { VRC[k] = !VRC[k]; try { localStorage.setItem('fmttm.vr.v1', JS
 
 // ---- wrist dashboard: tap the back of your left wrist with your right index finger (or press Y). A small panel floats above
 // the forearm, turned to your eyes; poke its keys with the right index finger (haptic tick). Keys per situation; lit = on.
-const WRIST = { open: false, mesh: null, ctx: null, tex: null, keys: [], hover: -1, down: false, near: false, drawT: 0, tapP: new THREE.Vector3(), mi: new THREE.Matrix4(), W: 0.17, H: 0.13 };
+const WRIST = { open: false, mesh: null, ctx: null, tex: null, keys: [], hover: -1, phv: -1, down: false, near: false, drawT: 0, tapP: new THREE.Vector3(), mi: new THREE.Matrix4(), W: 0.17, H: 0.13 };
 const WR_TAP = new THREE.Vector3(-0.06, 0.1, 0), WR_AT = new THREE.Vector3(-0.05, 0.17, 0);   // left grip space: back of the wrist (watch face), above the forearm
 function wristToggle() { WRIST.open = !WRIST.open; WRIST.hover = -1; WRIST.drawT = 0; for (const h of HANDS) h.src?.gamepad?.hapticActuators?.[0]?.pulse(0.4, 20); }
 function wristKeys() {   // [label, action, lit] for the situation now (built only when the panel redraws)
   const k = c => () => keyAction({ code: c }), V = [['Vignette', () => vrc('vig'), VRC.vig], ['Horizon', () => vrc('horizon'), VRC.horizon]];
   const W = [['Warp −', k('Comma')], ['Warp +', k('Period')]], dn = (DEST_L.find(d => d.k === DEST.k) || DEST_L[0]).name;
-  const dest = ['Dest: ' + dn.split(' ')[0], () => destPick(DEST_L[(DEST_L.findIndex(d => d.k === DEST.k) + 1) % DEST_L.length].k)];
+  const dest = ['Dest: ' + dn.split(' ')[0], destNext];
   if (mode === 'build') return [['Exit', k('KeyF')], ['Launch', edLaunch], ['Remove', () => edDelete(ED.hover)], ['Symmetry ×' + ED.sym, k('KeyZ')], ['Size ' + ED.size + ' m', edSize], ...V];
   if (mode === 'foot') return [['Use', interact], ['Board', board], ['Mission ▸', boardToggle], ['Go: ' + TOUCH_BTN.travel[(XR.tp || 0) % TOUCH_BTN.travel.length][0], travelNext],
     ['Lift ▲', () => liftKey(true)], ['Lift ▼', () => liftKey(false)], ...W, ['Warp 1×', k('Slash')], ...V, ['Close', wristToggle]];
   if (EVA.on) return [['Back in', k('KeyF')], ['Map', k('KeyM'), MAP.on], ['View', k('Tab')], ...W, ...V, ['Close', wristToggle]];
   if (MAP.on) return [['Flight', k('KeyM')], ['Earth / Moon', k('KeyB')], ['Node', k('KeyY'), NODE.on], dest, ['SAS → node', k('Digit4')], ['Stage', k('Space')], ...W, ['Jump ⏭', k('Digit9')], ['Close', wristToggle]];
-  return [['Stage', k('Space')], ['SAS', k('KeyT'), vessel.sasOn], ['RCS', k('KeyR'), vessel.rcsOn], ['Autopilot', toggleAssist, !!vessel.assist], ['Map', k('KeyM'), MAP.on], dest,
+  return [dest, ['Map', k('KeyM'), MAP.on], ['SAS', k('KeyT'), vessel.sasOn], ['RCS', k('KeyR'), vessel.rcsOn], ['Autopilot', toggleAssist, !!vessel.assist], ['Stage', k('Space')],
     ...W, CAB.on ? [CAB.seated ? 'Unstrap' : 'Strap in', k('KeyB'), CAB.seated] : ['Cabin', k('Tab')], [CAB.on && !CAB.seated && vessel.status === 'flight' ? 'EVA' : 'Exit', k('KeyF')], ...V];
 }
 function wristDraw() {
@@ -5025,11 +5061,42 @@ function wristTick(t) {
   if (!WRIST.open) { if (WRIST.mesh) WRIST.mesh.visible = false; return; }
   if (!WRIST.mesh) wristDraw();   // opened by this tap
   WRIST.mesh.visible = true;
-  if (hv !== WRIST.hover) { WRIST.hover = hv; WRIST.drawT = 0; }
+  const hs = hv >= 0 ? hv : WRIST.phv; if (hs !== WRIST.hover) { WRIST.hover = hs; WRIST.drawT = 0; }   // the fingertip, else the pointer
   if (t > WRIST.drawT) { wristDraw(); WRIST.drawT = t + 250; }
   // poke: press as the tip crosses the surface over a key (haptic tick), release once it backs off
   if (!WRIST.down && hv >= 0 && p.z < 0.008) { WRIST.down = true; WRIST.keys[hv][1](); tipH.src.gamepad?.hapticActuators?.[0]?.pulse(0.6, 25); WRIST.drawT = 0; }
   else if (WRIST.down && (p.z > 0.02 || hv < 0)) WRIST.down = false;
+}
+// ---- pointers: what each controller's aim ray meets (wrist keys with the right hand, console keys in the cabin, the hangar's panel
+// and craft); the beam ends there in amber with a dot, else fades out 2 m ahead. Trigger on a key presses it (haptic tick).
+const PTR = { busy: false, trig: [false, false] };   // busy: the right pointer is on a key (its trigger is not the world's)
+function pointerTick() {
+  const on = renderer.xr.isPresenting; PTR.busy = false;
+  for (let i = 0; i < 2; i++) {
+    const ray = XR.rays[i], dot = ray.userData.dot, src = XR.src[i], g = src?.gamepad;
+    if (!on || !g || src.targetRayMode !== 'tracked-pointer') { ray.visible = dot.visible = false; PTR.trig[i] = false; continue; }
+    const c = renderer.xr.getController(i), right = src.handedness !== 'left'; let d = -1, wk = -1, ck = -1;
+    if (right && WRIST.open && WRIST.mesh?.visible) {   // the dashboard, in the rig frame (the aim pose is rig-local)
+      const o = _a.setFromMatrixPosition(c.matrix).applyMatrix4(WRIST.mi), v = _b.set(0, 0, -1).transformDirection(c.matrix).transformDirection(WRIST.mi);
+      if (o.z > 0 && v.z < -1e-3) {
+        const t = -o.z / v.z, cx = ((o.x + v.x * t) / WRIST.W + 0.5) * 640, cy = (0.5 - (o.y + v.y * t) / WRIST.H) * 490;
+        if (cx >= 0 && cx <= 640 && cy >= 0 && cy <= 490) {
+          d = t; const col = Math.floor((cx - 14) / 206), row = Math.floor((cy - 96) / 98);
+          if (col >= 0 && col < 3 && row >= 0 && row < 4 && row * 3 + col < WRIST.keys.length) wk = row * 3 + col;
+        }
+      }
+    }
+    if (d < 0 && mode === 'flight' && CAB.on && !MAP.on && !EVA.on && CAB.win < 0) {   // console keys, in the world (as the fingertip probe)
+      c.getWorldPosition(_hp); c.getWorldQuaternion(_hq); KEY_RC.set(_hp, _hv.set(0, 0, -1).applyQuaternion(_hq)); KEY_RC.far = 3;
+      ck = keyHit(); if (KEY_HIT.length) d = KEY_HIT[0].distance;
+    }
+    if (d < 0 && right && mode === 'build') d = ED.rayD ?? -1;
+    if (right) { if (WRIST.phv !== wk) WRIST.phv = wk; PTR.busy = wk >= 0 || ck >= 0; }
+    ray.visible = true; ray.geometry = d >= 0 ? PTR_SOLID : PTR_GEO; ray.scale.z = d >= 0 ? Math.max(d, 1e-3) : 2; ray.material.color.copy(PTR_C[d >= 0 ? 1 : 0]);
+    dot.visible = d >= 0; dot.position.set(0, 0, -d);
+    const tr = !!g.buttons[0]?.pressed, edge = tr && !PTR.trig[i]; PTR.trig[i] = tr;
+    if (edge && (wk >= 0 || ck >= 0)) { if (wk >= 0) { WRIST.keys[wk][1](); WRIST.drawT = 0; } else keyPress(ck); g.hapticActuators?.[0]?.pulse(0.6, 25); }
+  }
 }
 function xrHud(text) {   // head-locked readout panel (the DOM HUD is not visible in the headset)
   if (!XR.hud) {
@@ -5135,11 +5202,11 @@ function edInit() {
   edRebuild();
 }
 function edEnter() {   // build camera framed on the craft, east of it, looking west
-  mode = 'build'; ED.marks.visible = true; XR.rays.forEach(r => r.visible = true); document.exitPointerLock(); dotEl.style.display = 'none';
+  mode = 'build'; ED.marks.visible = true; document.exitPointerLock(); dotEl.style.display = 'none';
   let top = 0; for (const p of ED.craft.parts) top = Math.max(top, partSpan(p)[1] - ED.ymin); const H = Math.max(top, 8);
   Object.assign(ED.cam, { x: C.VX + Math.min(110, 6 + 0.75 * H), y: MLP_TOP + 0.55 * H, z: 0, yaw: Math.PI / 2, pitch: -0.05 }); note('Hangar — pick a part, place it on a node; right-drag to look, WASD / Space / C to fly'); edPanelDraw(); }
 function edExit() {
-  mode = 'foot'; dotEl.style.display = 'block'; ED.marks.visible = false; ED.panel.mesh.visible = false; XR.rays.forEach(r => r.visible = false); ED.sel = ''; ED.drag = null; edGhost(null);
+  mode = 'foot'; dotEl.style.display = 'block'; ED.marks.visible = false; ED.panel.mesh.visible = false; ED.sel = ''; ED.drag = null; edGhost(null);
   if (!renderer.xr.isPresenting) renderer.domElement.requestPointerLock()?.catch?.(() => {});
   Object.assign(P, { x: C.hangarConsole.x + 2, feet: 0.3, z: C.hangarConsole.z, yaw: Math.PI / 2, vy: 0, pitch: 0 }); }
 function edChanged() { storeSet(STORE.cur, ED.craft); edRebuild(); }
@@ -5232,9 +5299,9 @@ function edPointer() {   // ray from the mouse (PC) or the right controller (VR)
   ED.ray.far = 400;
   const ph = ED.panel && ED.ray.intersectObject(ED.panel.mesh)[0];
   ED.overPanel = !!ph; ED.panelUV = ph ? ph.uv : null;
-  ED.hover = -1;
+  ED.hover = -1; ED.rayD = ph ? ph.distance : -1;
   if (ph) return edGhost(null);
-  const hits = ED.ray.intersectObjects(ED.meshes, true); ED.hover = hits.length ? hits[0].object.userData.i : -1;
+  const hits = ED.ray.intersectObjects(ED.meshes, true); ED.hover = hits.length ? hits[0].object.userData.i : -1; if (hits.length) ED.rayD = hits[0].distance;
   if (!ED.sel) return edGhost(null);
   let pl = null;
   if (!ED.craft.parts.length) pl = T[ED.sel].radial ? null : { t: ED.sel, x: 0, y: 0, z: 0, ry: 0, p: -1, n: '' };   // a radial part needs a hull to sit on
@@ -5986,7 +6053,7 @@ const STATUS_NAME = { pad: 'On the pad', flight: 'Flying', landed: 'Landed', spl
 function guideLine(o, vUp, moon) {   // the cozy guide: one suggestion for right now
   const s = vessel.status, A = vessel.assist;
   if (s === 'destroyed' || s === 'landed' || s === 'splashed') return 'Backspace: back to the pad';
-  if (s === 'pad') return A ? 'Space: light the engines' : `G: autopilot to ${destGet()?.name.toLowerCase() || 'orbit'} (M: pick a destination), then Space`;
+  if (s === 'pad') return ['1 DEST: pick where to go', '', '3 SAS: hold attitude', '4 RCS: arm the attitude jets', `5 AUTO: autopilot to ${destGet()?.name.toLowerCase() || 'orbit'}`, '6 STAGE: light the engines'][keyNext()];   // the console keys in order
   if (A) return A.phase === 'ascent' ? `Autopilot to ${destGet()?.name.toLowerCase() || 'orbit'} — sit back, Tab to look out` : A.phase === 'plan' ? 'Autopilot planning the transfer…'
     : A.phase === 'node' ? `Autopilot: transfer burn in ${fmtT(Math.max(0, NODE.t - simT))} — warp is safe` : A.phase === 'wait' ? `Autopilot: course check in ${fmtT(Math.max(0, A.mcc - simT))} — warp is safe` : 'Assist flying — any steering takes over';
   if (NODE.on) return '4: point at the burn · Z full throttle at the timer';
@@ -6022,7 +6089,7 @@ let last = performance.now();
 renderer.setAnimationLoop(t => {
   const fdt = Math.min(0.1, (t - last) / 1000); last = t;
   if (mode === 'flight') readFlightInput(fdt); else IN.pitch = IN.yaw = IN.roll = 0;
-  xrInput(fdt); handsTick(fdt); wristTick(t);
+  xrInput(fdt); handsTick(fdt); wristTick(t); pointerTick();
   if (mode === 'foot') updateFoot(fdt);
   else if (mode === 'build') { edFly(fdt); edPanelPlace(); }
   else if (vessel.assist && (IN.pitch || IN.yaw)) { vessel.assist = null; note('Manual input — assist off'); }
@@ -6040,7 +6107,7 @@ renderer.setAnimationLoop(t => {
   renderer.render(scene, camera);
 });
 
-if (TEST) window.__sim = { WRIST, wristTick, wristToggle, XR, SELF, complexRoot, camera, selfAvatar, avatarPose, makeAvatar, AVA_: () => AVA, HANDS, handPose, handsTick, destPick, DEST, NODE, destroy, WRECK, SND, COZY, CMX, SKY, ENV, envUpdate, CL, CLOUD, clTau, clMapAt, cloudLight, clHashT: clHash, MAT, sun, SMK, smokeTick, GLOW, PLUME_LIGHT, renderer, VRC, VIG, vigTarget, vigTick, horizonQ, rig, CRE, warpJump, updateFoot, P, EVA, evaStart, evaEnd, evaTick, evaTurn, evaInput, ladderDist, hatchECI, CAB, cabEnter, cabToggle, cabBuckle, cabMove, CABIN, TGT, tgtAt, rdvWindow, rdvPark, IN, vessel, C, P, surfaceBelow, droneAhead, ORB, elements, CAR, craftCost, careerSave, FAIL, failLine, MIS, WX, IMP, contracts, missionAccept, windAt, predictImpact, boardToggle, contractWindow, missionCheck, raanOf, stage, board, keys, debris, get simT() { return simT; },
+if (TEST) window.__sim = { PTR, pointerTick, keyNext, keyHit, KEY_RC, KEY_HIT, WRIST, wristTick, wristToggle, XR, SELF, complexRoot, camera, selfAvatar, avatarPose, makeAvatar, AVA_: () => AVA, HANDS, handPose, handsTick, destPick, DEST, NODE, destroy, WRECK, SND, COZY, CMX, SKY, ENV, envUpdate, CL, CLOUD, clTau, clMapAt, cloudLight, clHashT: clHash, MAT, sun, SMK, smokeTick, GLOW, PLUME_LIGHT, renderer, VRC, VIG, vigTarget, vigTick, horizonQ, rig, CRE, warpJump, updateFoot, P, EVA, evaStart, evaEnd, evaTick, evaTurn, evaInput, ladderDist, hatchECI, CAB, cabEnter, cabToggle, cabBuckle, cabMove, CABIN, TGT, tgtAt, rdvWindow, rdvPark, IN, vessel, C, P, surfaceBelow, droneAhead, ORB, elements, CAR, craftCost, careerSave, FAIL, failLine, MIS, WX, IMP, contracts, missionAccept, windAt, predictImpact, boardToggle, contractWindow, missionCheck, raanOf, stage, board, keys, debris, get simT() { return simT; },
   assist() { vessel.assist = null; toggleAssist(); },
   run(sec) { const n = Math.round(sec / DT); for (let i = 0; i < n; i++) { simT += DT; updateEarth(); step(DT); dronesTick(DT); wreckTick(DT); if (EVA.on) evaTick(DT); assistT += DT; if (assistT >= 0.1) { assistT = 0; assistUpdate(); } } }, DRONES, WATCH, toggleAssist,
   coast(sec) { propagate(vessel.r, vessel.v, simT, sec, RAIL.hv, railMoon); simT += sec; updateEarth(); }, propagate, ephAt, EPH, MOON, relElements, REL, moonH, moonHd, mPatches, CR, SUN, mapFocus, pathUpdate,
