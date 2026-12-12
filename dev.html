@@ -63,7 +63,7 @@ input{cursor:text;width:70px;text-align:center}
 <div><kbd>1</kbd>–<kbd>7</kbd> fast travel (<kbd>3</kbd> hangar)</div><div><kbd>H</kbd> all controls · <kbd>N</kbd> multiplayer in game</div>
 </div>
 <div class="sub" style="margin:14px 0 0">PC and VR play together: host on one, join with the 4-digit code on the other, then Enter VR in the headset. Phone / tablet: hold it sideways; left thumb stick (rim = run), right thumb drag to look, buttons on the right.</div>
-<div class="fine">Crew figure: "Cooper" by Julien Hondaa, CC BY-SA 4.0 (adapted: rigged, grey). Motion: Mixamo locomotion. Earth imagery: NASA Earth Observatory (Blue Marble NG, Black Marble 2016). Terrain: NOAA ETOPO1. Clouds: NASA EOSDIS GIBS (NOAA GOES-East / West, JMA Himawari, NASA Aqua MODIS infrared, 1 Dec 2026 12:00 UTC). Concrete, asphalt and detail textures: ambientCG (CC0). Site props: Poly Haven (CC0; J. Camacho, A. Kumar, G. Felício, Monsta3D, J. R. Cock, A. Otterbeck, Y. Kervran, J. Dean). Apollo 11 CM: Smithsonian NASM 3D (CC0). Moon: NASA Scientific Visualization Studio CGI Moon Kit (LRO LROC WAC colour, LRO LOLA elevation).</div>
+<div class="fine">Crew figure: "Cooper" by Julien Hondaa, CC BY-SA 4.0 (adapted: rigged, grey). Motion: Mixamo locomotion. Earth imagery: NASA Earth Observatory (Blue Marble NG, Black Marble 2016). Terrain: NOAA ETOPO1. Clouds: NASA EOSDIS GIBS (NOAA GOES-East / West, JMA Himawari, NASA Aqua MODIS infrared, 1 Dec 2026 12:00 UTC). Concrete, asphalt and detail textures: ambientCG (CC0). Site props: Poly Haven (CC0; J. Camacho, A. Kumar, G. Felício, Monsta3D, J. R. Cock, A. Otterbeck, Y. Kervran, J. Dean). Apollo 11 CM: Smithsonian NASM 3D (CC0). VR hands: WebXR generic hand (MIT, Amazon). Moon: NASA Scientific Visualization Studio CGI Moon Kit (LRO LROC WAC colour, LRO LOLA elevation).</div>
 </div></div>
 <div id="help"><div class="pn"><h1>Controls</h1>ON FOOT
   WASD walk · Shift run · mouse look · E elevator up / call · Q elevator down
@@ -211,7 +211,16 @@ const GMST0 = (() => { const d = EPOCH_JD - 2451545, T = d / 36525; return (280.
 const earthAng = t => GMST0 + OMEGA * t;
 const Y_AXIS = new THREE.Vector3(0, 1, 0);
 const earthQ = new THREE.Quaternion(), earthQi = new THREE.Quaternion();
-const SUN = new THREE.Vector3(), SUN_P = new Float64Array(3);   // sun direction (unit) and position (m), ECI
+const SUN = new THREE.Vector3(), SUN_T = new THREE.Vector3(), SUN_P = new Float64Array(3);   // sun direction as lit (unit), true direction (physics), position (m); ECI
+// fixed daytime near the Earth (user: no day / night cycle there): the lit sun keeps its real declination (season) but sits at
+// 14:00 local solar time over the eye; from 100 km it eases back to the true sun by 300 km (orbit, the Moon and the map are real)
+const EYE_E = new THREE.Vector3(), DAY_H = 30 * Math.PI / 180;
+function sunLit() {
+  SUN.copy(SUN_T); const r = EYE_E.length(); if (r === 0) return;
+  const k = clamp((3e5 - (r - RE)) / 2e5, 0, 1); if (k === 0) return;
+  let d = Math.atan2(EYE_E.x, EYE_E.z) - DAY_H - Math.atan2(SUN_T.x, SUN_T.z); d -= 2 * Math.PI * Math.round(d / (2 * Math.PI));   // hour angle to 14:00, about the Earth's axis (Y)
+  const c = Math.cos(k * d), sn = Math.sin(k * d); SUN.set(SUN_T.x * c + SUN_T.z * sn, SUN_T.y, -SUN_T.x * sn + SUN_T.z * c);
+}
 // Moon: IAU mean radius and GM (DE440); sphere of influence a (m / M)^0.4 = 66,100 km. Rotation: IAU WGCCRE 2009 (mean Earth
 // / polar axis frame of the LRO maps), precessed from J2000 to the equinox of date about the ecliptic pole.
 const MOON_LOW = 12e3;   // above the Moon's highest peak (10.5 km): below this, physics ticks (ground contact) and no rails
@@ -284,7 +293,7 @@ function moonRot(t, out) {   // body (x: 0° E, y: north, z: -(90° E)) -> ECI, 
 function updateEarth() {   // the Earth's turn, the Sun, the Moon (state and turn) at simT
   earthQ.setFromAxisAngle(Y_AXIS, earthAng(simT)); earthQi.copy(earthQ).invert();
   ephAt(simT); MOON.r.set(EPH.m); MOON.v.set(EPH.mv);
-  const sd = Math.hypot(EPH.s[0], EPH.s[1], EPH.s[2]); SUN.set(EPH.s[0] / sd, EPH.s[1] / sd, EPH.s[2] / sd); SUN_P.set(EPH.s);
+  const sd = Math.hypot(EPH.s[0], EPH.s[1], EPH.s[2]); SUN_T.set(EPH.s[0] / sd, EPH.s[1] / sd, EPH.s[2] / sd); SUN_P.set(EPH.s); sunLit();
   moonRot(simT, MOON.q); MOON.qi.copy(MOON.q).invert(); MOON.ax.copy(Y_AXIS).applyQuaternion(MOON.q);
 }
 // ---- gravity of the Moon and the Sun on a body near the Earth (third-body terms: their pull minus the Earth's own fall toward them)
@@ -476,6 +485,7 @@ const STATION = document.createElement('canvas'); STATION.width = 1536; STATION.
 MAT.station = new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(STATION) }); MAT.station.map.colorSpace = THREE.SRGBColorSpace;
 // cozy flight-deck look: cream padded couches, a charcoal console with rows of lit push-button lamps, warm ceiling light panels
 MAT.seat = std(0xe8e1d0, 0.9); MAT.console = std(0x1b1c1f, 0.55);
+MAT.glove = std(0xe6e0d2, 0.8);   // VR hands: cream Nomex flight gloves
 MAT.desk = std(0x7a5a3c, 0.5); MAT.carpet = std(0x9c8670, 0.98);   // control room: walnut-laminate worktops and wainscot, warm brown carpet tiles
 MAT.wall = std(0xe4d9c4, 0.9); MAT.sofa = std(0x9a5a3c, 0.95); MAT.rug = std(0x3f4b55, 0.98); MAT.counter = std(0xd3ccbf, 0.4); MAT.white = std(0xeae8e2, 0.35);   // cream plaster, rust wool sofa, slate rug, stone worktop, enamel
 MAT.shade = new THREE.MeshBasicMaterial({ color: new THREE.Color(1.3, 1.05, 0.75), side: THREE.DoubleSide });   // lit linen lampshade (~2700 K)
@@ -1603,7 +1613,7 @@ def('srb.s', { name: 'Solid motor, sounding (Black Brant class)', tab: 1, d: 0.6
 def('rcs.quad', { name: '4-way RCS (400 N per nozzle)', tab: 1, mat: 'engine', kind: 'rcs', radial: 1, dry: 20, rcs: { F: 400, n: 4, isp: 220 } });
 def('mono.rad', { name: 'Radial monoprop tank', tab: 1, mat: 'tank', kind: 'sphere', radial: 1, mono: 270, dry: 40 });
 def('pod.1', { name: '1-crew pod (Mercury class)', tab: 0, d: 1.25, h: 2.3, mat: 'crew', kind: 'pod1', nodes: 'tb', surf: 1, nose: 1, crew: 1, control: 1, ec: 5, draw: 400, hatch: 0.9, mono: 30, rcs: { F: 110, n: 12, isp: 160 }, dry: 1300 });
-def('cap.3', { name: '3-crew capsule (Dragon class, heat shield)', tab: 0, d: 3.75, h: 4.1, mat: 'crew', kind: 'cap3', nodes: 'tb', surf: 1, nose: 1, crew: 3, control: 1, shield: 1, ec: 30, draw: 1500, hatch: 0.6, mono: 400, rcs: { F: 400, n: 16, isp: 300 }, trim: 0.25, dry: 9100 });
+def('cap.3', { name: '3-crew capsule (stand-up cabin, heat shield)', tab: 0, d: 3.75, h: 5.0, mat: 'crew', kind: 'cap3', nodes: 'tb', surf: 1, nose: 1, crew: 3, control: 1, shield: 1, ec: 30, draw: 1500, hatch: 0.6, mono: 400, rcs: { F: 400, n: 16, isp: 300 }, trim: 0.25, dry: 9900 });
 // Apollo CM (Apollo 11 "Columbia" scanned by the Smithsonian; NASA figures): 3.91 m, 5,560 kg with 120 kg of RCS propellant, twelve
 // 410 N thrusters (MMH / N2O4, Isp 290 s), three 40 Ah silver-zinc entry batteries (3.4 kWh). The scan has no forward heat shield
 // (jettisoned before the chutes on every flight): the top node is the docking tunnel's rim, 2.74 m above the base.
@@ -1685,17 +1695,17 @@ function tplGeo(t) {
       add('paint', LATHE([...p, [0, h], [0, 0]])); break; }
     case 'pod1': { const hull = [[r, 0], [r * 0.95, 0.1], [r * 0.5, h * 0.75], [r * 0.3, h * 0.78], [r * 0.3, h]];
       add('shingle', LATHE([...hull, [0, h]])); add('pica', new THREE.CircleGeometry(r, 48).rotateX(Math.PI / 2)); cabinGeo(t.kind, add, hull); break; }
-    case 'cap3': { const hull = [[1.85, 0.25], [1.25, 3.0], [0.9, 3.4], [0.55, h]];
+    case 'cap3': { const hull = [[1.85, 0.25], [1.55, 3.6], [1.0, 4.3], [0.55, h]];   // steep side wall (5°): standing headroom over the whole floor
       add('paint', LATHE([...hull, [0, h]])); add('pica', LATHE([[0, 0], [1.85, 0], [1.85, 0.25]])); cabinGeo(t.kind, add, hull);
-      const hr = y => 1.85 - 0.6 * (y - 0.25) / 2.75, sl = Math.atan(0.6 / 2.75);   // side wall radius and lean
+      const hr = y => 1.85 - 0.3 * (y - 0.25) / 3.35, sl = Math.atan(0.3 / 3.35);   // side wall radius and lean
       for (let k = 0; k < 4; k++) { const f = Math.PI / 4 + k * Math.PI / 2, rr = hr(1.5);   // SuperDraco pods: a faired pair, nozzles out at the bottom
         const pod = [new RoundedBoxGeometry(0.62, 0.95, 0.16, 2, 0.06).translate(0, 0, 0.02)];
         for (const dx of [-0.15, 0.15]) pod.push(new THREE.CylinderGeometry(0.075, 0.09, 0.05, 16, 1, true).rotateX(-0.6).translate(dx, -0.47, 0.06));
         pod.forEach((g, j) => add(j ? 'nozzle' : 'paint', g.rotateX(-sl).translate(0, 1.5, rr).rotateY(f)));
         for (const [dx, dy] of [[-0.1, 0], [0.1, 0], [0, 0.1], [0, -0.1]])   // Draco quad: four ports on the upper cone
-          add('nozzle', new THREE.CircleGeometry(0.035, 12).translate(dx, dy, 0).rotateX(-sl).translate(0, 2.75, hr(2.75) + 0.004).rotateY(f + Math.PI / 4));
+          add('nozzle', new THREE.CircleGeometry(0.035, 12).translate(dx, dy, 0).rotateX(-sl).translate(0, 3.35, hr(3.35) + 0.004).rotateY(f + Math.PI / 4));
       }
-      add('carbon', new THREE.CylinderGeometry(0.905, 0.905, 0.04, 48, 1, true).translate(0, 3.4, 0));   // nose cap hinge line
+      add('carbon', new THREE.CylinderGeometry(1.005, 1.005, 0.04, 48, 1, true).translate(0, 4.3, 0));   // nose cap hinge line
       break; }
     case 'cm': for (const c of CMX) add(c.k, c.g.clone()); break;   // the scans: hull, windows, cabin
     case 'hab': cyl('mli', r, r, h, 0); rbox('mli', 1.4, 2.4, 1.4, r + 0.5, 1.6, 0, 0.25); cabinGeo(t.kind, add, [[r, 0], [r, h]]); break;
@@ -1736,10 +1746,11 @@ function tplGeo(t) {
 const CABIN = {
   pod1: { prof: [[0.15, 0.5], [0.9, 0.41], [1.3, 0.32], [1.65, 0.27]], walk: false, seats: [[0, 0.8, 0.12, 0]], lamp: [0, 1.45, 0], plush: [0.15, 1.45, -0.15, 0.12],
     wins: [[Math.PI, 1.0, 0.16, 0.15, 0.07]] },
-  // capsule: a wide panoramic windscreen over the console ahead of the couches, round ports at the sides (hatch +X) and behind
-  cap3: { prof: [[0.4, 1.6], [2.0, 1.33], [2.5, 1.22], [3.0, 1.07], [3.35, 0.75], [3.95, 0.42]], walk: true, seats: [[-0.62, 1.3, 0.45, 0], [0, 1.3, 0.45, 0], [0.62, 1.3, 0.45, 0]],
-    in: [1.0, 2.0, 0], lamp: [0, 3.0, 0], plush: [0.35, 2.6, -0.5, 0.3],
-    wins: [[Math.PI, 1.82, 1.05, 0.48, 0.24], [1.5 * Math.PI, 1.95, 0.3, 0.3, 0.16], [Math.PI / 2, 1.95, 0.25, 0.25, 0.25], [0, 2.05, 0.25, 0.25, 0.25]] },
+  // capsule: a stand-up cabin (3.2 m across, 2.6 m clear over the floor before the shoulder): a 2.6 × 1.3 m panoramic windscreen over the
+  // console ahead of the couches, large ports at the sides (hatch +X) and behind, room to walk round the couches
+  cap3: { prof: [[0.4, 1.6], [2.0, 1.53], [3.0, 1.44], [3.55, 1.36], [4.1, 0.95], [4.75, 0.42]], walk: true, seats: [[-0.62, 1.3, 0.15, 0], [0, 1.3, 0.15, 0], [0.62, 1.3, 0.15, 0]],
+    in: [1.0, 2.0, 0.6], lamp: [0, 3.9, 0], plush: [0.45, 3.4, 0.7, 0.3],
+    wins: [[Math.PI, 2.0, 1.3, 0.65, 0.3], [1.5 * Math.PI, 2.05, 0.45, 0.45, 0.25], [Math.PI / 2, 2.05, 0.4, 0.4, 0.4], [0, 2.05, 0.4, 0.4, 0.4]] },
   hab: { prof: [[0.3, 1.13], [4.2, 1.13]], walk: true, seats: [[-0.45, 1.95, -0.4, Math.PI / 2], [-0.45, 1.95, 0.4, Math.PI / 2]], lock: [1.13, 2.3, 0.55, 0.4, 2.7],   // airlock: x from, x to, half width, floor, top
     in: [1.75, 2.0, 0], lamp: [0, 3.6, 0], plush: [-0.6, 3.2, 0.4, 0.3], door: [Math.PI / 2, 0.425, 0.3, 2.45],
     wins: [[1.5 * Math.PI, 2.25, 0.6, 0.4, 0.16], [Math.PI, 2.0, 0.24, 0.24, 0.24], [0, 2.0, 0.24, 0.24, 0.24]] },
@@ -2783,11 +2794,11 @@ function chutesUpdate(qd, alt, dt) {   // armed chutes open at a safe dynamic pr
 }
 const _pv = new THREE.Vector3();
 function power(dt) {   // electric charge: batteries, solar arrays (sunlit, outside Earth's shadow), avionics draw
-  const r = vessel.r, rs = r[0] * SUN.x + r[1] * SUN.y + r[2] * SUN.z;
-  const lit = rs > 0 || Math.hypot(r[0] - rs * SUN.x, r[1] - rs * SUN.y, r[2] - rs * SUN.z) > RE;
+  const r = vessel.r, rs = r[0] * SUN_T.x + r[1] * SUN_T.y + r[2] * SUN_T.z;
+  const lit = rs > 0 || Math.hypot(r[0] - rs * SUN_T.x, r[1] - rs * SUN_T.y, r[2] - rs * SUN_T.z) > RE;
   let gen = 0;
   const veil = lit ? moonVeil(_pv.set(r[0], r[1], r[2])) : 0;
-  if (veil > 0) for (const s of vessel.solar) gen += veil * s.tp.solar * Math.max(0, _a.set(Math.sin(s.ry), 0, Math.cos(s.ry)).applyQuaternion(vessel.q).dot(SUN));   // cell face = local +Z (one-sided)
+  if (veil > 0) for (const s of vessel.solar) gen += veil * s.tp.solar * Math.max(0, _a.set(Math.sin(s.ry), 0, Math.cos(s.ry)).applyQuaternion(vessel.q).dot(SUN_T));   // cell face = local +Z (one-sided)
   vessel.gen = gen; vessel.ec = clamp(vessel.ec + (gen - vessel.draw - (vessel.sasOn ? 50 : 0)) * dt, 0, vessel.ecMax);
 }
 
@@ -3346,7 +3357,10 @@ function keysDraw(stage, thr) {   // STAGE / SAS / RCS / AUTO lit when on, MAP /
 const KEY_RC = new THREE.Raycaster(), _kc = new THREE.Vector2(), KEY_HIT = [];
 function keyUnder() {   // index of the console key under the crosshair, or -1
   if (!(mode === 'flight' && CAB.on && CAB.seated && CAB.win < 0 && !MAP.on)) return -1;
-  KEY_RC.setFromCamera(_kc.set(0, 0), camera); KEY_RC.far = 3; KEY_HIT.length = 0;
+  KEY_RC.setFromCamera(_kc.set(0, 0), camera); KEY_RC.far = 3; return keyHit();
+}
+function keyHit() {   // the console key KEY_RC's ray meets first, or -1
+  KEY_HIT.length = 0;
   vessel.root.traverse(o => { if (o.isMesh && o.material === MAT.keys) KEY_RC.intersectObject(o, false, KEY_HIT); });
   if (!KEY_HIT.length) return -1; KEY_HIT.sort((a, b) => a.distance - b.distance);
   const u = KEY_HIT[0].uv; if (!u) return -1; const px = u.x * 768, py = (1 - u.y) * 128, i = Math.floor((px - 8) / 96);
@@ -3357,7 +3371,7 @@ renderer.domElement.addEventListener('mousedown', e => { if (e.button !== 0 || d
 // ---- EVA: out through the hab's airlock, or the capsule / pod hatch (the whole cabin is let down to vacuum), only in free
 // fall above the air. The body flies its own conic (exact Kepler) plus the jets; the mouse turns it (the unit's attitude
 // thrusters, gas use neglected). F within 2 m of the hatch: back in.
-const HATCH = { pod1: [0.9, 1.0, 0], cap3: [2.0, 1.6, 0], hab: [2.9, 1.6, 0], cm: [0, 1.45, 1.7] };   // just outside each hatch, part frame
+const HATCH = { pod1: [0.9, 1.0, 0], cap3: [2.1, 1.6, 0], hab: [2.9, 1.6, 0], cm: [0, 1.45, 1.7] };   // just outside each hatch, part frame
 function hatchECI(out) {
   instMatrix(CAB.part, _cm); _cg.fromArray(HATCH[CAB.part.tp.kind]).applyMatrix4(_cm).sub(vessel.com).applyQuaternion(vessel.q);
   return out.set(vessel.r[0] + _cg.x, vessel.r[1] + _cg.y, vessel.r[2] + _cg.z);
@@ -4751,8 +4765,53 @@ for (let i = 0; i < 2; i++) {
   c.addEventListener('disconnected', () => { XR.src[i] = null; xrHands(); });
 }
 function xrHands() {
-  XR.rightRay = XR.leftGrip = null;
-  XR.src.forEach((s, i) => { if (s) { if (s.handedness === 'left') XR.leftGrip = renderer.xr.getControllerGrip(i); else XR.rightRay = renderer.xr.getController(i); } });
+  XR.rightRay = XR.leftGrip = null; for (const h of HANDS) { h.root.removeFromParent(); h.src = null; }
+  XR.src.forEach((s, i) => { if (!s) return; const h = HANDS[s.handedness === 'left' ? 0 : 1]; h.src = s; renderer.xr.getControllerGrip(i).add(h.root);
+    if (s.handedness === 'left') XR.leftGrip = renderer.xr.getControllerGrip(i); else XR.rightRay = renderer.xr.getController(i); });
+}
+// ---- VR hands: the WebXR generic-hand models (assets/hand_*.glb by tools/make_hands.mjs; MIT, Amazon) in cream Nomex flight
+// gloves, on each controller's grip space (WebXR: origin in the curled fingers, -Z along the handle toward the thumb, +Y up the arm,
+// back of the right hand +X, left -X; hand joints: -Z along the bone, -Y out of the palm). Fingers follow the controller: the
+// other three wrap the handle and close with the grip button, the index rests on the trigger and curls with it, lifting it off
+// (or building, right hand) points it; the thumb settles when it touches a button or the stick. The index tip presses console keys.
+const HAND_J = ['metacarpal', 'phalanx-proximal', 'phalanx-intermediate', 'phalanx-distal', 'tip'], HAND_A = [[1.3, 1.55, 0.9], [0.35, 0.55, 0.7]];   // full-curl flex (rad): finger MCP / PIP / DIP, thumb CMC / MCP / IP
+const HANDS = await Promise.all(['assets/hand_left.glb', 'assets/hand_right.glb'].map(async (url, k) => {   // quoted paths: the bundler embeds them
+  const arm = (await new GLTFLoader().loadAsync(url)).scene, sg = k ? 1 : -1, B = n => arm.getObjectByName(n), rest = [];
+  arm.traverse(o => { if (!o.isSkinnedMesh) return; o.material = MAT.glove; o.frustumCulled = false; o.castShadow = true;   // rest = the bind pose (the file's node poses differ)
+    o.skeleton.bones.forEach((b, i) => { _m4.copy(o.skeleton.boneInverses[i]).invert().decompose(b.position, b.quaternion, _d); rest.push([b, b.position.clone(), b.quaternion.clone()]); }); });
+  const chains = [...['index', 'middle', 'ring', 'pinky'].map(f => HAND_J.map(j => B(`${f}-finger-${j}`))), ['thumb-metacarpal', 'thumb-phalanx-proximal', 'thumb-phalanx-distal', 'thumb-tip'].map(B)];
+  const w = B('wrist'), M = new THREE.Matrix4().makeBasis(_a.set(0, 0, sg), _b.set(sg, 0, 0), _c.set(0, 1, 0)).setPosition(0.035 * sg, 0.08, 0)   // wrist in the grip space
+    .multiply(new THREE.Matrix4().compose(w.position, w.quaternion, _d.set(1, 1, 1)).invert());
+  const root = new THREE.Group(); M.decompose(arm.position, arm.quaternion, arm.scale); root.add(arm);
+  return { root, rest, chains, src: null, cI: -1, cO: 0, cT: 0, down: false };
+}));
+const _hq = new THREE.Quaternion(), _hv = new THREE.Vector3(), _hp = new THREE.Vector3();
+function handPose(h, cI, cO, cT) {   // curl 0 = straight, 1 = closed: index, other fingers, thumb
+  for (const [o, p, q] of h.rest) { o.position.copy(p); o.quaternion.copy(q); }
+  h.chains.forEach((c, f) => { const t = f === 4, cu = t ? cT : f ? cO : cI, A = HAND_A[t ? 1 : 0];
+    for (let j = t ? 0 : 1, n = 0; n < 3; j++, n++) {   // flex each joint toward the palm about its own X, carrying the bones beyond it
+      _hq.setFromAxisAngle(_hv.set(1, 0, 0).applyQuaternion(c[j].quaternion), -cu * A[n]); const pj = _hp.copy(c[j].position);
+      for (let i = j + 1; i < c.length; i++) c[i].position.sub(pj).applyQuaternion(_hq).add(pj);
+      for (let i = j; i < c.length; i++) c[i].quaternion.premultiply(_hq); } });
+}
+function handsTick(dt) {
+  if (!renderer.xr.isPresenting) return;
+  const k = Math.min(1, dt * 18);
+  for (const h of HANDS) {
+    const g = h.src?.gamepad; if (!g) continue;
+    const tr = g.buttons[0], sq = g.buttons[1]?.value ?? 0, right = h === HANDS[1], point = right && mode === 'build' || !tr?.touched && !(tr?.value > 0.05);
+    const tI = point ? 0.3 * (tr?.value ?? 0) : 0.35 + 0.65 * (tr?.value ?? 0), tO = 0.6 + 0.4 * sq, tT = g.buttons[3]?.touched || g.buttons[4]?.touched || g.buttons[5]?.touched ? 0.6 : 0.25;
+    const cI = h.cI < 0 ? tI : h.cI + (tI - h.cI) * k, cO = h.cO + (tO - h.cO) * k, cT = h.cT + (tT - h.cT) * k;
+    if (Math.abs(cI - h.cI) + Math.abs(cO - h.cO) + Math.abs(cT - h.cT) > 1e-3) { h.cI = cI; h.cO = cO; h.cT = cT; handPose(h, cI, cO, cT); }
+    // fingertip press: a 4 cm probe along the index tip's bone, through the console keys
+    let i = -1;
+    if (mode === 'flight' && CAB.on && !MAP.on && !EVA.on) {
+      const tip = h.chains[0][4]; tip.getWorldPosition(_hp); tip.getWorldQuaternion(_hq); _hv.set(0, 0, -1).applyQuaternion(_hq);
+      KEY_RC.set(_hp.addScaledVector(_hv, -0.02), _hv); KEY_RC.far = 0.04; i = keyHit();
+    }
+    if (i >= 0 && !h.down) { keyPress(i); g.hapticActuators?.[0]?.pulse(0.5, 25); }
+    h.down = i >= 0;
+  }
 }
 const xax = (g, i) => { const v = g?.axes[i] ?? 0; return Math.abs(v) > 0.15 ? v : 0; };
 const xbt = (g, i) => !!g?.buttons[i]?.pressed;
@@ -5542,7 +5601,6 @@ function glowPlace(live) {
 }
 function place() {
   const complexQ = _q2.copy(earthQ).multiply(siteQ);
-  complexRoot.position.copy(SITE_O).applyQuaternion(earthQ).sub(origin); complexRoot.quaternion.copy(complexQ);
   // camera in ECI (Float64), then rebase the origin when it wanders > 2 km
   const xr = renderer.xr.isPresenting, inCab = mode === 'flight' && CAB.on && !WATCH.on && !MAP.on && vessel.status !== 'destroyed' && (vessel.parts.includes(CAB.part) || cabEnter());   // the cabin left with a dropped stage: the next one, or outside
   if (mode !== 'flight') {   // XR: rig on the feet (hangar: eye height at the build camera), the headset adds real head height and turn
@@ -5570,6 +5628,8 @@ function place() {
     camera.up.copy(_b);
   }
   if (camECI.distanceTo(origin) > 2000) origin.copy(camECI);
+  if (EYE_E.distanceToSquared(camECI) > 1e6) { EYE_E.copy(camECI); sunLit(); } else EYE_E.copy(camECI);   // the lit sun follows the eye (at once after a jump)
+  complexRoot.position.copy(SITE_O).applyQuaternion(earthQ).sub(origin); complexRoot.quaternion.copy(complexQ);   // after the rebase: else the site jumps 2 km for a frame
   if (xr) {
     rig.position.copy(camECI).sub(origin);
     if (mode === 'flight' && !inCab && !(EVA.on && !MAP.on)) { const tr = (watched() || vessel).r; if (MAP.on) mapCentre(_a).sub(origin); else _a.set(tr[0] - origin.x, tr[1] - origin.y, tr[2] - origin.z); rig.quaternion.setFromRotationMatrix(_m4.lookAt(rig.position, _a, camera.up)); }
@@ -5792,7 +5852,7 @@ let last = performance.now();
 renderer.setAnimationLoop(t => {
   const fdt = Math.min(0.1, (t - last) / 1000); last = t;
   if (mode === 'flight') readFlightInput(fdt); else IN.pitch = IN.yaw = IN.roll = 0;
-  xrInput(fdt);
+  xrInput(fdt); handsTick(fdt);
   if (mode === 'foot') updateFoot(fdt);
   else if (mode === 'build') { edFly(fdt); edPanelPlace(); }
   else if (vessel.assist && (IN.pitch || IN.yaw)) { vessel.assist = null; note('Manual input — assist off'); }
@@ -5810,7 +5870,7 @@ renderer.setAnimationLoop(t => {
   renderer.render(scene, camera);
 });
 
-if (TEST) window.__sim = { destPick, DEST, NODE, destroy, WRECK, SND, COZY, CMX, SKY, ENV, envUpdate, CL, CLOUD, clTau, clMapAt, cloudLight, clHashT: clHash, MAT, sun, SMK, smokeTick, GLOW, PLUME_LIGHT, renderer, VRC, VIG, vigTarget, vigTick, horizonQ, rig, CRE, warpJump, updateFoot, P, EVA, evaStart, evaEnd, evaTick, evaTurn, evaInput, ladderDist, hatchECI, CAB, cabEnter, cabToggle, cabBuckle, cabMove, CABIN, TGT, tgtAt, rdvWindow, rdvPark, IN, vessel, C, P, surfaceBelow, droneAhead, ORB, elements, CAR, craftCost, careerSave, FAIL, failLine, MIS, WX, IMP, contracts, missionAccept, windAt, predictImpact, boardToggle, contractWindow, missionCheck, raanOf, stage, board, keys, debris, get simT() { return simT; },
+if (TEST) window.__sim = { HANDS, handPose, handsTick, destPick, DEST, NODE, destroy, WRECK, SND, COZY, CMX, SKY, ENV, envUpdate, CL, CLOUD, clTau, clMapAt, cloudLight, clHashT: clHash, MAT, sun, SMK, smokeTick, GLOW, PLUME_LIGHT, renderer, VRC, VIG, vigTarget, vigTick, horizonQ, rig, CRE, warpJump, updateFoot, P, EVA, evaStart, evaEnd, evaTick, evaTurn, evaInput, ladderDist, hatchECI, CAB, cabEnter, cabToggle, cabBuckle, cabMove, CABIN, TGT, tgtAt, rdvWindow, rdvPark, IN, vessel, C, P, surfaceBelow, droneAhead, ORB, elements, CAR, craftCost, careerSave, FAIL, failLine, MIS, WX, IMP, contracts, missionAccept, windAt, predictImpact, boardToggle, contractWindow, missionCheck, raanOf, stage, board, keys, debris, get simT() { return simT; },
   assist() { vessel.assist = null; toggleAssist(); },
   run(sec) { const n = Math.round(sec / DT); for (let i = 0; i < n; i++) { simT += DT; updateEarth(); step(DT); dronesTick(DT); wreckTick(DT); if (EVA.on) evaTick(DT); assistT += DT; if (assistT >= 0.1) { assistT = 0; assistUpdate(); } } }, DRONES, WATCH, toggleAssist,
   coast(sec) { propagate(vessel.r, vessel.v, simT, sec, RAIL.hv, railMoon); simT += sec; updateEarth(); }, propagate, ephAt, EPH, MOON, relElements, REL, moonH, moonHd, mPatches, CR, SUN, mapFocus, pathUpdate,
