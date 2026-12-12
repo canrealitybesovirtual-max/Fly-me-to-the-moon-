@@ -1178,10 +1178,11 @@ function road(x0, z0, x1, z1) {
 }
 // a straight steel member between two points (square section th)
 const _bA = new THREE.Vector3(), _bU = new THREE.Vector3(0, 1, 0), _bQ = new THREE.Quaternion();
-function member(mat, x0, y0, z0, x1, y1, z1, th, round = false) {   // round: a pipe of diameter th
+function memberGeo(x0, y0, z0, x1, y1, z1, th, round = false) {   // round: a pipe of diameter th
   _bA.set(x1 - x0, y1 - y0, z1 - z0); const L = _bA.length();
-  addGeo(mat, (round ? new THREE.CylinderGeometry(th / 2, th / 2, L, 8, 1, true) : new THREE.BoxGeometry(th, L, th)).applyQuaternion(_bQ.setFromUnitVectors(_bU, _bA.divideScalar(L))).translate((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2));
+  return (round ? new THREE.CylinderGeometry(th / 2, th / 2, L, 8, 1, true) : new THREE.BoxGeometry(th, L, th)).applyQuaternion(_bQ.setFromUnitVectors(_bU, _bA.divideScalar(L))).translate((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2);
 }
+const member = (mat, x0, y0, z0, x1, y1, z1, th, round = false) => addGeo(mat, memberGeo(x0, y0, z0, x1, y1, z1, th, round));
 // floor slab with rectangular holes
 function slab(mat, x0, x1, z0, z1, yTop, th, holes = []) {
   const xs = new Set([x0, x1]), zs = new Set([z0, z1]);
@@ -1210,41 +1211,59 @@ function stairs(x0, x1, z0, z1, yA, yB) {
   rail(x0, z0, x0, zL, yA + rise); rail(x0, z0, x1, z0, yA + rise); rail(x1, z0, x1, zL, yA + rise);   // landing guard rails
 }
 
-class Elevator {   // car in a shaft hole [x0,x1]x[z0,z1]; door on the z1 side; levels = floor tops
-  constructor(x0, x1, z0, z1, levels, railX) {
-    Object.assign(this, { x0, x1, z0, z1, levels, y: levels[0], target: levels[0] });
-    const W = 2.4;
-    this.parts = [ // [x0,z0,x1,z1,yLo,yHi] relative to car floor
-      [x0, z0, x1, z1, -0.2, 0], [x0, z0, x0 + 0.08, z1, 0, W], [x1 - 0.08, z0, x1, z1, 0, W], [x0, z0, x1, z0 + 0.08, 0, W],
-      [x0, z1 - 0.08, x1, z1, 0, W]];       // last = car door
+// open-platform hoist (rack-and-pinion tower class) in a shaft hole [x0,x1]x[z0,z1]: a grated floor with guard rails on three sides, a
+// rail gate on the door side (door -1: the z0 face, +1: the z1 face), steel guide rails up the shaft; landing gates at every level above
+// the ground; railed shaft edges `edges` ('x0' 'x1' 'z0' 'z1') per level. High-speed: 6 m/s, 1.2 m/s² (a lift's comfortable limit)
+const LIFT_V = 6, LIFT_A = 1.2;
+function gateGeo(w) {   // a rail gate along x, centred, at z 0: top rail 1.07 m, mid rail, end posts (OSHA 1910.29)
+  const g = [memberGeo(-w / 2, 1.07, 0, w / 2, 1.07, 0, 0.048, true), memberGeo(-w / 2, 0.53, 0, w / 2, 0.53, 0, 0.042, true),
+    memberGeo(-w / 2, 0, 0, -w / 2, 1.07, 0, 0.048, true), memberGeo(w / 2, 0, 0, w / 2, 1.07, 0, 0.048, true)];
+  const m = mergeGeometries(g); g.forEach(x => x.dispose()); return m;
+}
+class Elevator {
+  constructor(x0, x1, z0, z1, levels, door, edges) {
+    const cx0 = x0 + 0.15, cx1 = x1 - 0.15, cz0 = z0 + 0.05, cz1 = z1 - 0.05, dz = door > 0 ? cz1 : cz0, bz = door > 0 ? cz0 : cz1, xm = (x0 + x1) / 2;
+    Object.assign(this, { x0: cx0, x1: cx1, z0: cz0, z1: cz1, levels, door, y: levels[0], target: levels[0], v: 0,
+      dz: door > 0 ? z1 : z0, call: (door > 0 ? z1 : z0) + door, xm });
     this.group = new THREE.Group();
-    this.boxes = this.parts.map(p => {
-      const s = { x0: p[0], z0: p[1], x1: p[2], z1: p[3], y0: 0, y1: 0, on: true }; dyn.push(s);
-      const m = new THREE.Mesh(new THREE.BoxGeometry(p[2] - p[0], p[5] - p[4], p[3] - p[1]), MAT.inter);
-      m.userData.p = p; this.group.add(m); return { s, m };
-    });
+    const top = levels[levels.length - 1] + 2.4;
+    for (const x of [x0 + 0.07, x1 - 0.07]) box(MAT.steel, x - 0.05, levels[0], (z0 + z1) / 2 - 0.08, x + 0.05, top, (z0 + z1) / 2 + 0.08, false);   // guide rails
+    // car (local y = 0 at the floor top): grating, toe boards, rails on the three closed sides
+    const rails = [], floor = [new THREE.BoxGeometry(cx1 - cx0, 0.2, cz1 - cz0).translate(xm, -0.1, (cz0 + cz1) / 2)];
+    for (const [ax, az, bx, bz2] of [[cx0, bz, cx1, bz], [cx0, cz0, cx0, cz1], [cx1, cz0, cx1, cz1]]) {
+      for (const [h, d] of [[1.07, 0.048], [0.53, 0.042]]) rails.push(memberGeo(ax, h, az, bx, h, bz2, d, true));
+      for (const [x, z] of [[ax, az], [bx, bz2]]) rails.push(memberGeo(x, 0, z, x, 1.07, z, 0.048, true));
+      floor.push(new THREE.BoxGeometry(Math.abs(bx - ax) + 0.012, 0.1, Math.abs(bz2 - az) + 0.012).translate((ax + bx) / 2, 0.05, (az + bz2) / 2));
+    }
+    const car = new THREE.Group(), mk = (list, mat) => { const g = mergeGeometries(list); list.forEach(x => x.dispose()); car.add(shade(new THREE.Mesh(g, mat))); };
+    mk(rails, MAT.rail); mk(floor, MAT.struct); this.car = car; this.group.add(car);
+    const gg = gateGeo(cx1 - cx0);
+    this.carGate = shade(new THREE.Mesh(gg, MAT.rail)); this.carGate.position.set(xm, 0, dz); car.add(this.carGate);
+    this.boxes = [[cx0, cz0, cx1, cz1, -0.2, 0], [cx0, bz - 0.03, cx1, bz + 0.03, 0, 1.1], [cx0 - 0.03, cz0, cx0 + 0.03, cz1, 0, 1.1],
+      [cx1 - 0.03, cz0, cx1 + 0.03, cz1, 0, 1.1], [cx0, dz - 0.03, cx1, dz + 0.03, 0, 1.1]].map(p => {   // last = car gate
+      const s = { x0: p[0], z0: p[1], x1: p[2], z1: p[3], y0: 0, y1: 0, on: true, p }; dyn.push(s); return s; });
     this.gates = levels.slice(1).map(L => {
-      const s = { x0, z0: z1 - 0.03, x1, z1: z1 + 0.03, y0: L, y1: L + 1.1, on: true, L }; dyn.push(s);
-      const m = new THREE.Mesh(new THREE.BoxGeometry(x1 - x0, 1.1, 0.06), MAT.inter);
-      m.position.set((x0 + x1) / 2, L + 0.55, z1); this.group.add(m); return { s, m };
+      const s = { x0, z0: this.dz - 0.03, x1, z1: this.dz + 0.03, y0: L, y1: L + 1.1, on: true, L }; dyn.push(s);
+      const m = shade(new THREE.Mesh(gg, MAT.rail)); m.position.set(xm, L, this.dz); this.group.add(m); return { s, m };
     });
-    for (const L of levels.slice(1)) rail(railX, z0, railX, z1, L);
+    const E = { x0: [x0, z0, x0, z1], x1: [x1, z0, x1, z1], z0: [x0, z0, x1, z0], z1: [x0, z1, x1, z1] };
+    for (const L of levels.slice(1)) for (const e of edges) rail(...E[e], L);
     this.sync();
   }
   at() { return this.levels.findIndex(L => Math.abs(L - this.y) < 0.02); }
   sync() {
-    const moving = Math.abs(this.target - this.y) > 0.001, k = this.at();
-    this.boxes.forEach(({ s, m }, i) => {
-      const p = m.userData.p; s.y0 = this.y + p[4]; s.y1 = this.y + p[5];
-      m.position.set((p[0] + p[2]) / 2, this.y + (p[4] + p[5]) / 2, (p[1] + p[3]) / 2);
-      if (i === 4) { s.on = moving || k < 0; m.visible = s.on; }
-    });
-    for (const g of this.gates) { g.s.on = moving || Math.abs(g.s.L - this.y) > 0.02; g.m.visible = g.s.on; }
+    const moving = this.v !== 0, k = this.at();
+    this.car.position.y = this.y;
+    for (const s of this.boxes) { s.y0 = this.y + s.p[4]; s.y1 = this.y + s.p[5]; }
+    const g = this.boxes[4]; g.on = moving || k < 0; this.carGate.visible = g.on;
+    for (const G of this.gates) { G.s.on = moving || Math.abs(G.s.L - this.y) > 0.02; G.m.visible = G.s.on; }
   }
   inside(x, z, feet) { return x > this.x0 && x < this.x1 && z > this.z0 && z < this.z1 && Math.abs(feet - this.y) < 0.35; }
-  update(dt) {
-    const d = this.target - this.y; if (Math.abs(d) < 0.001) return 0;
-    const dy = Math.sign(d) * Math.min(Math.abs(d), 3 * dt); this.y += dy; this.sync(); return dy;
+  update(dt) {   // trapezoidal run: accelerate, cruise, brake to stop level with the floor
+    const d = this.target - this.y, ad = Math.abs(d);
+    if (ad < 0.001) { if (this.v) { this.y = this.target; this.v = 0; this.sync(); } return 0; }
+    const sp = Math.min(LIFT_V, Math.sqrt(2 * LIFT_A * ad), Math.abs(this.v) + LIFT_A * dt), dy = Math.sign(d) * Math.min(ad, Math.max(sp, 0.05) * dt);
+    this.v = dy / dt; this.y += dy; this.sync(); return dy;
   }
 }
 
@@ -1268,7 +1287,7 @@ function padAt(idx, oz) {
   box(MAT.struct, -10, b - 1, oz - 3, -3, b, oz + 3, true, 0.12); box(MAT.struct, 3, b - 1, oz - 3, 10, b, oz + 3, true, 0.12);
   for (const [x, z] of [[-10, -6], [9, -6], [-10, 5], [9, 5]]) box(MAT.struct, x, deck, oz + z, x + 1, b - 1, oz + z + 1, true, 0.1);   // legs beside the flame hole
   // fixed service structure (gantry) north of the rocket
-  const GX0 = -6, GX1 = 6, GZ0 = oz - 26, GZ1 = oz - 14, stairH = [-6, -3, oz - 26, oz - 20], elevH = [3, 6, oz - 26, oz - 23];
+  const GX0 = -6, GX1 = 6, GZ0 = oz - 26, GZ1 = oz - 14, stairH = [-6, -3, oz - 26, oz - 20], elevH = [1.9, 5.1, oz - 17.6, oz - 14.6];   // lift on the rocket face beside the crew arm, opening onto the floor
   const top = lv[lv.length - 1] + 6;
   for (const [x, z] of [[GX0, GZ0], [GX1 - 0.8, GZ0], [GX0, GZ1 - 0.8], [GX1 - 0.8, GZ1 - 0.8]]) box(MAT.struct, x, deck, z, x + 0.8, top, z + 0.8, true, 0.06);
   box(MAT.struct, GX0, top, GZ0, GX1, top + 0.4, GZ1);  // roof
@@ -1339,7 +1358,7 @@ function padAt(idx, oz) {
     rail(stairH[1], stairH[2], stairH[1], stairH[3], L);
   }
   for (let k = 0; k < lv.length - 1; k++) stairs(stairH[0], stairH[1], stairH[2], stairH[3], lv[k], lv[k + 1]);
-  const lift = new Elevator(elevH[0], elevH[1], elevH[2], elevH[3], lv, elevH[0]);
+  const lift = new Elevator(elevH[0], elevH[1], elevH[2], elevH[3], lv, -1, ['x0', 'x1', 'z1']);
   // crew access arm: rebuilt by setArm() for the craft standing on this pad (walkway, rails, canopy, gate)
   const arm = { group: new THREE.Group(), gateGroup: new THREE.Group(), on: false, boxes: [], gates: [] };
   for (let i = 0; i < 4; i++) { const s = { x0: 0, y0: 0, z0: 0, x1: 0, y1: 0, z1: 0, on: false }; dyn.push(s); arm.boxes.push(s); }
@@ -1374,7 +1393,7 @@ function buildComplex() {
     slab(MAT.struct, ix0 + cw, ix1, iz0, iz0 + cw, L, 0.3); slab(MAT.struct, ix0 + cw, ix1, iz1 - cw, iz1, L, 0.3);
     rail(ix0 + cw, iz0 + cw, ix0 + cw, iz1 - cw, L); rail(ix0 + cw, iz0 + cw, ix1, iz0 + cw, L); rail(ix0 + cw, iz1 - cw, ix1, iz1 - cw, L);
   }
-  C.vabLift = new Elevator(vHole[0], vHole[1], vHole[2], vHole[3], vLv, vHole[1]);
+  C.vabLift = new Elevator(vHole[0], vHole[1], vHole[2], vHole[3], vLv, 1, ['x1']);
   box(MAT.struct, VX - 30, 0.3, -25, VX + 30, 7.9, 25);     // mobile launcher platform (49 x 41 x 7.6 m class): the hangar build stand
   // hangar console: a standing podium, its display sloped 38° up toward you (you stand on its +X side)
   box(MAT.console, VX + 35.8, 0.3, 35.5, VX + 36.2, 0.95, 36.5, false, 0.04); box(null, VX + 35.6, 0.3, 35, VX + 36.4, 1.1, 37);
@@ -3005,8 +3024,7 @@ function interactables() {
   for (const [i, c] of C.consoles.entries()) if (Math.hypot(P.x - c.x, P.feet + 1 - c.y, P.z - c.z) < 2.2) return i ? 'F: launch control (fly the vehicle)' : 'F: mission board';
   for (const L of C.lifts) {
     if (L.inside(P.x, P.z, P.feet)) return 'E up · Q down';
-    for (const g of L.gates) if (Math.abs(P.feet - g.s.L) < 0.4 && Math.hypot(P.x - (g.s.x0 + g.s.x1) / 2, P.z - g.s.z1) < 2.5) return 'E: call elevator';
-    if (Math.abs(P.feet - L.levels[0]) < 0.4 && Math.hypot(P.x - (L.x0 + L.x1) / 2, P.z - (L.z1 + 1)) < 2.5 && !L.inside(P.x, P.z, P.feet)) return 'E: call elevator';
+    for (const Lv of L.levels) if (Math.abs(P.feet - Lv) < 0.4 && Math.hypot(P.x - L.xm, P.z - L.call) < 2.5) return 'E: call elevator';
   }
   return '';
 }
@@ -3015,7 +3033,7 @@ function liftKey(up) {
   for (const L of C.lifts) {
     const k = L.levels.findIndex(v => Math.abs(v - L.target) < 0.01);
     if (L.inside(P.x, P.z, P.feet)) { L.target = L.levels[clamp(k + (up ? 1 : -1), 0, L.levels.length - 1)]; return; }
-    for (const Lv of L.levels) if (Math.abs(P.feet - Lv) < 0.4 && Math.hypot(P.x - (L.x0 + L.x1) / 2, P.z - (L.z1 + 1)) < 2.5) { L.target = Lv; return; }
+    for (const Lv of L.levels) if (Math.abs(P.feet - Lv) < 0.4 && Math.hypot(P.x - L.xm, P.z - L.call) < 2.5) { L.target = Lv; return; }
   }
 }
 const WALK = { x: 0, z: 0, up: 0, yaw: 0, run: false };   // VR stick input (head-relative)
