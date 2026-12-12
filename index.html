@@ -1275,7 +1275,7 @@ class Elevator {
   inside(x, z, feet) { return x > this.x0 && x < this.x1 && z > this.z0 && z < this.z1 && Math.abs(feet - this.y) < 0.35; }
   update(dt) {   // trapezoidal run: accelerate, cruise, brake to stop level with the floor
     if (this.v) { const s = Math.sign(this.v), stop = this.y + s * this.v * this.v / (2 * LIFT_A);   // a new target behind or inside the braking distance: the first level it can stop at
-      if (s * (this.target - stop) < -1e-3) this.target = (s > 0 ? this.levels.find(L => L >= stop) : this.levels.findLast(L => L <= stop)) ?? this.levels[s > 0 ? this.levels.length - 1 : 0]; }
+      if (s * (this.target - stop) < -(Math.abs(this.v) * dt + 0.01)) this.target = (s > 0 ? this.levels.find(L => L >= stop) : this.levels.findLast(L => L <= stop)) ?? this.levels[s > 0 ? this.levels.length - 1 : 0]; }
     const d = this.target - this.y, ad = Math.abs(d);
     if (ad < 0.001) { if (this.v) { this.y = this.target; this.v = 0; this.sync(); } return 0; }
     const sp = Math.min(LIFT_V, Math.sqrt(2 * LIFT_A * ad), Math.abs(this.v) + LIFT_A * dt), dy = Math.sign(d) * Math.min(ad, Math.max(sp, 0.05) * dt);
