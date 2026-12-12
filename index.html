@@ -15,9 +15,9 @@ canvas{display:block}
 #msg{left:50%;top:18%;transform:translateX(-50%);font-size:17px;padding:8px 18px;display:none}
 #hint{left:50%;bottom:14%;transform:translateX(-50%);padding:6px 14px;display:none}
 #dot{position:fixed;left:50%;top:50%;width:4px;height:4px;margin:-2px;background:#fff;border-radius:2px;pointer-events:none}
-#start,#help,#board{position:fixed;inset:0;z-index:1000;align-items:center;justify-content:center;background:radial-gradient(ellipse at center,rgba(8,6,4,.55),rgba(0,0,0,.86));
+#start,#help,#board,#dest{position:fixed;inset:0;z-index:1000;align-items:center;justify-content:center;background:radial-gradient(ellipse at center,rgba(8,6,4,.55),rgba(0,0,0,.86));
   font:14px/1.5 system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;color:#efe6da;font-variant-numeric:tabular-nums}
-#start{display:flex}#help,#board{display:none}
+#start{display:flex}#help,#board,#dest{display:none}
 .pn{width:min(880px,94vw);max-height:92vh;overflow:auto;box-sizing:border-box;padding:26px 30px;background:linear-gradient(180deg,rgba(34,27,21,.97),rgba(22,17,13,.97));
   border:1px solid rgba(255,210,160,.16);border-radius:18px;box-shadow:0 24px 60px rgba(0,0,0,.55),inset 0 1px rgba(255,255,255,.04)}
 .pn h1{font-size:26px;font-weight:650;letter-spacing:.01em;margin:0}
@@ -42,17 +42,16 @@ button.pri{background:linear-gradient(180deg,#ffbe6e,#f09a3e);color:#241608;bord
 button.tg::before{content:'';display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:8px;background:#6a5d52;vertical-align:1px}
 button.tg.on{border-color:rgba(255,180,90,.5);background:rgba(255,180,90,.1)}button.tg.on::before{background:#ffb45a;box-shadow:0 0 6px #ffb45a}
 input{cursor:text;width:70px;text-align:center}
-#dest{position:fixed;right:12px;top:140px;width:270px;max-height:calc(100vh - 200px);overflow:auto;box-sizing:border-box;display:none;z-index:4;padding:12px 14px;background:rgba(28,20,14,.78);color:#f6ecdf;border:1px solid rgba(255,210,160,.18);border-radius:12px;
-  box-shadow:0 4px 18px rgba(0,0,0,.35);font:13px/1.4 system-ui,-apple-system,'Segoe UI',Roboto,sans-serif}
-#dest h2{font-size:11px;font-weight:600;letter-spacing:.14em;text-transform:uppercase;color:#b89b80;margin:0 0 8px}
-#dest button{display:block;width:100%;text-align:left;margin:0 0 5px;padding:5px 9px;font-size:12.5px}#dest button small{display:block;color:#b5a594;font-size:11px}
-#dest button.on{border-color:rgba(255,180,90,.6);background:rgba(255,180,90,.12)}#dest .f{color:#b5a594;font-size:11.5px;margin-top:4px}
-@media (pointer:coarse){.pn{padding:14px 16px;font-size:12px}.pn h1{font-size:20px}.cols{grid-template-columns:1fr}}
+#bar{position:fixed;left:12px;bottom:12px;display:flex;gap:6px;z-index:4;font:12px system-ui,-apple-system,'Segoe UI',Roboto,sans-serif}
+#bar button{padding:5px 10px;font-size:12px;background:rgba(28,20,14,.62);border-color:rgba(255,210,160,.18);color:#e9dccd}#bar button:hover{background:rgba(48,36,26,.85)}
+#bar kbd{font:600 10px system-ui,sans-serif;margin-left:6px;padding:0 4px;border-radius:4px;background:rgba(255,255,255,.1);color:#cdbfb0}
+.need{font-size:12px;color:#a8988a}.need b{font-weight:600}.need .ok{color:#a9e5ae}.need .no{color:#f2a796}
+@media (pointer:coarse){#bar{display:none!important}.pn{padding:14px 16px;font-size:12px}.pn h1{font-size:20px}.cols{grid-template-columns:1fr}}
 </style>
 <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.187.0/examples/jsm/"}}</script>
 </head>
 <body>
-<div id="board"><div class="pn"></div></div><div id="dest"></div><div id="hud"></div><div id="hud2"></div><div id="msg"></div><div id="hint"></div><div id="dot"></div>
+<div id="board"><div class="pn"></div></div><div id="dest"><div class="pn"></div></div><div id="bar"></div><div id="hud"></div><div id="hud2"></div><div id="msg"></div><div id="hint"></div><div id="dot"></div>
 <div id="start"><div class="pn">
 <div class="hdr"><div><h1>Fly Me to the Moon</h1><div class="sub">Build it, board it, fly it — real orbital physics, real Earth and Moon.</div></div><span class="chip acc">PC · VR · Phone</span></div>
 <div class="row"><button id="bSolo" class="pri">Play</button><button id="bHost">Host multiplayer</button><input id="iCode" maxlength="4" placeholder="code"><button id="bJoin">Join</button></div>
@@ -502,7 +501,7 @@ MAT.nozzle.side = MAT.niobium.side = THREE.DoubleSide;   // open bells: the insi
   const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;
   MAT.decal = new THREE.MeshStandardMaterial({ map: t, alphaTest: 0.5, roughness: 0.5 }); }
 MAT.lightp = new THREE.MeshBasicMaterial({ color: new THREE.Color(1.5, 1.38, 1.18) });   // diffuser panels (~3500 K), brighter than the lit walls
-const KEYS = document.createElement('canvas'); KEYS.width = 512; KEYS.height = 128;   // the console's backlit keys: lit = on (same keys as the keyboard)
+const KEYS = document.createElement('canvas'); KEYS.width = 768; KEYS.height = 128;   // the console's backlit keys: lit = on (same keys as the keyboard)
 MAT.keys = new THREE.MeshStandardMaterial({ color: 0x15161a, roughness: 0.5, emissive: 0xffffff, emissiveIntensity: 0.6, emissiveMap: new THREE.CanvasTexture(KEYS) });
 MAT.keys.emissiveMap.colorSpace = THREE.SRGBColorSpace;
 
@@ -1801,7 +1800,7 @@ function cabinGeo(k, add, hull) {
   const desk = (w, h, tilt, ry, x, y, z) => {
     const sh = Math.min(0.6 * h, 0.9 * w * 3 / 8), kh = 0.3 * h;
     for (const [m, g] of [['console', new RoundedBoxGeometry(w + 0.12, h + 0.12, 0.08, 3, 0.035).translate(0, 0, -0.045)],
-      ['screen', new THREE.PlaneGeometry(sh * 8 / 3, sh).translate(0, 0.47 * h - sh / 2, 0)], ['keys', new THREE.PlaneGeometry(Math.min(w, 4 * kh), kh).translate(0, -0.32 * h, 0)],
+      ['screen', new THREE.PlaneGeometry(sh * 8 / 3, sh).translate(0, 0.47 * h - sh / 2, 0)], ['keys', new THREE.PlaneGeometry(Math.min(w, 6 * kh), kh).translate(0, -0.32 * h, 0)],
       ['seat', new THREE.CapsuleGeometry(0.035, w, 4, 12).rotateZ(Math.PI / 2).translate(0, -h / 2 - 0.05, 0.01)]])
       add(m, g.rotateX(tilt).rotateY(ry).translate(x, y, z)); };
   if (k === 'pod1') {
@@ -3158,7 +3157,7 @@ addEventListener('wheel', e => { if (mode !== 'flight') return; if (MAP.on) MAP.
 // ---- inside the cabin: seated (the flight controls) or moving about (none of them). The player lives in the cabin's own frame
 // (a stationary proxy), so walking stays steady under thrust; only the camera goes to world space. Felt gravity = minus the
 // proper acceleration: 1 g down on the pad, pressed into the floor by thrust, floating when coasting (handrails: up to 0.8 m/s).
-const CAB = { on: false, part: null, seated: true, seat: 0, p: new THREE.Vector3(), v: new THREE.Vector3(), yaw: 0, pitch: 0, win: -1, ly: 0, lp: 0 }, WIN_IN = 0.35;
+const CAB = { key: -1, on: false, part: null, seated: true, seat: 0, p: new THREE.Vector3(), v: new THREE.Vector3(), yaw: 0, pitch: 0, win: -1, ly: 0, lp: 0 }, WIN_IN = 0.35;
 const _cg = new THREE.Vector3(), _cq = new THREE.Quaternion(), _cm = new THREE.Matrix4();
 // ---- cozy cabin: a warm cabin light, and the zero-g indicator crews fly: a small plush toy that floats free the moment the engines
 // stop (SpaceX Demo-1 flew a plush Earth). Here a 12 cm plush Earth (Blue Marble map) on a tether: a pendulum in the felt gravity
@@ -3309,20 +3308,34 @@ function screenDraw(alt, spd, vUp, o, dv, stg, guide, moon) {   // the cockpit d
   MAT.screen.map.needsUpdate = true;
 }
 let keysState = '';
-function keysDraw(stage, thr) {   // STAGE / SAS / RCS / AUTO lit when on, throttle bar; redrawn only on a change
-  const v = vessel, on = [stage, v.sasOn, v.rcsOn, !!v.assist], st = on.join() + Math.round(thr * 20);
+const KEY_N = ['STAGE', 'SAS', 'RCS', 'AUTO', 'MAP', 'DEST'], KEY_K = ['Space', 'T', 'R', 'G', 'M', 'Tab in map'];
+function keysDraw(stage, thr) {   // STAGE / SAS / RCS / AUTO lit when on, MAP / DEST open the map and the destination pop-up; throttle bar; redrawn on a change
+  const v = vessel, on = [stage, v.sasOn, v.rcsOn, !!v.assist, MAP.on, DEST.el.style.display === 'flex'], st = on.join() + Math.round(thr * 20) + CAB.key;
   if (st === keysState) return; keysState = st;
-  const x = KEYS.getContext('2d'); x.fillStyle = '#000'; x.fillRect(0, 0, 512, 128); x.textAlign = 'center';
-  for (let i = 0; i < 4; i++) {
-    const kx = 8 + 88 * i, lit = on[i];
-    x.fillStyle = lit ? (i ? '#7dff9a' : '#ffb347') : '#2a2622'; x.fillRect(kx, 16, 80, 96);
-    x.fillStyle = lit ? '#1a120a' : '#7a7068'; x.font = '700 22px system-ui, sans-serif'; x.fillText(['STAGE', 'SAS', 'RCS', 'AUTO'][i], kx + 40, 60);
-    x.font = '500 18px system-ui, sans-serif'; x.fillText(['Space', 'T', 'R', 'G'][i], kx + 40, 90);
+  const x = KEYS.getContext('2d'); x.fillStyle = '#000'; x.fillRect(0, 0, 768, 128); x.textAlign = 'center';
+  for (let i = 0; i < 6; i++) {
+    const kx = 8 + 96 * i, lit = on[i];
+    x.fillStyle = lit ? (i === 0 ? '#ffb347' : i < 4 ? '#7dff9a' : '#ffd08a') : CAB.key === i ? '#4a4038' : '#2a2622'; x.fillRect(kx, 16, 88, 96);
+    if (CAB.key === i) { x.strokeStyle = '#ffd9a8'; x.lineWidth = 3; x.strokeRect(kx + 1.5, 17.5, 85, 93); }
+    x.fillStyle = lit ? '#1a120a' : '#9a9088'; x.font = '700 22px system-ui, sans-serif'; x.fillText(KEY_N[i], kx + 44, 60);
+    x.font = '500 15px system-ui, sans-serif'; x.fillText(KEY_K[i], kx + 44, 90);
   }
-  x.fillStyle = '#7a7068'; x.font = '600 18px system-ui, sans-serif'; x.fillText('THROTTLE', 436, 44);
-  x.fillStyle = '#2a2622'; x.fillRect(372, 60, 128, 40); x.fillStyle = '#ffb347'; x.fillRect(372, 60, 128 * thr, 40);
+  x.fillStyle = '#7a7068'; x.font = '600 18px system-ui, sans-serif'; x.fillText('THROTTLE', 680, 44);
+  x.fillStyle = '#2a2622'; x.fillRect(600, 60, 160, 40); x.fillStyle = '#ffb347'; x.fillRect(600, 60, 160 * thr, 40);
   MAT.keys.emissiveMap.needsUpdate = true;
 }
+// clicking the console keys: seated, the crosshair (screen centre) on a key and a click presses it; the key under it is outlined
+const KEY_RC = new THREE.Raycaster(), _kc = new THREE.Vector2(), KEY_HIT = [];
+function keyUnder() {   // index of the console key under the crosshair, or -1
+  if (!(mode === 'flight' && CAB.on && CAB.seated && CAB.win < 0 && !MAP.on)) return -1;
+  KEY_RC.setFromCamera(_kc.set(0, 0), camera); KEY_RC.far = 3; KEY_HIT.length = 0;
+  vessel.root.traverse(o => { if (o.isMesh && o.material === MAT.keys) KEY_RC.intersectObject(o, false, KEY_HIT); });
+  if (!KEY_HIT.length) return -1; KEY_HIT.sort((a, b) => a.distance - b.distance);
+  const u = KEY_HIT[0].uv; if (!u) return -1; const px = u.x * 768, py = (1 - u.y) * 128, i = Math.floor((px - 8) / 96);
+  return i >= 0 && i < 6 && px - 8 - 96 * i < 88 && py > 16 && py < 112 ? i : -1;
+}
+function keyPress(i) { [() => stage(), () => keyAction({ code: 'KeyT' }), () => keyAction({ code: 'KeyR' }), () => toggleAssist(), () => mapToggle(), () => destToggle()][i](); keysState = ''; }
+renderer.domElement.addEventListener('mousedown', e => { if (e.button !== 0 || document.pointerLockElement !== renderer.domElement) return; const i = keyUnder(); if (i >= 0) keyPress(i); });
 // ---- EVA: out through the hab's airlock, or the capsule / pod hatch (the whole cabin is let down to vacuum), only in free
 // fall above the air. The body flies its own conic (exact Kepler) plus the jets; the mouse turns it (the unit's attitude
 // thrusters, gas use neglected). F within 2 m of the hatch: back in.
@@ -3446,6 +3459,7 @@ addEventListener('keydown', e => {
   keys.add(e.code); keyAction(e);
 });
 function keyAction(e) {   // a key press: from the keyboard, or { code, key } from the touch buttons
+  if (e.code === 'Escape' && DEST.el.style.display === 'flex') return destToggle();
   if (e.code === 'KeyH') { helpEl.style.display = helpEl.style.display === 'flex' ? 'none' : 'flex'; return; }
   if (e.code === 'Backquote') { hudFull = !hudFull; localStorage.setItem('fmttm.hud.v1', hudFull ? 'full' : 'simple'); hud.classList.toggle('full', hudFull); hud2.classList.toggle('full', hudFull); return; }
   if (e.code === 'Comma') warpIdx = Math.max(0, warpIdx - 1);
@@ -3480,7 +3494,7 @@ function keyAction(e) {   // a key press: from the keyboard, or { code, key } fr
     return;
   }
   if (e.code === 'KeyB' && MAP.on) return mapFocus(MAP.focus === 'moon' ? 'earth' : 'moon');
-  if (e.code === 'Tab') { if (MAP.on) destNext(); else cabToggle(); }
+  if (e.code === 'Tab') { if (MAP.on) destToggle(); else cabToggle(); }
   if (e.code === 'KeyB' && CAB.on) cabBuckle();
   if (e.code === 'KeyF' && CAB.on && !CAB.seated && vessel.status === 'flight' && Math.hypot(vessel.r[0], vessel.r[1], vessel.r[2]) - RE > ATM_TOP) return evaStart();   // below the air F leaves as before
   if (CAB.on && !CAB.seated && !['KeyM', 'KeyV', 'KeyF', 'KeyP', 'KeyN', 'F5', 'Backspace'].includes(e.code)) return;   // away from the seat: no flight controls
@@ -3878,11 +3892,10 @@ function mapToggle() {
   if (mode !== 'flight') return;
   MAP.on = !MAP.on;
   if (MAP.on) mapFocus(relTo(vessel.r, vessel.v).moon ? 'moon' : 'earth');
-  destDraw(); note(MAP.on ? 'Map — Tab or click a destination, G flies it · drag to turn, wheel / pinch to zoom, B Earth / Moon, M back' : 'Flight view');
+  note(MAP.on ? 'Map — Tab: destination · drag to turn, wheel / pinch to zoom, B Earth / Moon, M back' : 'Flight view');
 }
 function mapUpdate() {   // every frame in map view: lines at 10 Hz, markers sized to stay visible
-  MAP.root.visible = MAP.on && mode === 'flight'; if (!MAP.root.visible) { if (DEST.el.style.display !== 'none') DEST.el.style.display = 'none'; return; }
-  if (DEST.el.style.display === 'none') destDraw();
+  MAP.root.visible = MAP.on && mode === 'flight'; if (!MAP.root.visible) return;
   MAP.root.position.set(-origin.x, -origin.y, -origin.z);
   if ((MAP.t -= 1) <= 0) {
     MAP.t = 6;
@@ -3997,27 +4010,54 @@ const DEST_L = [
 const DEST = { k: '', el: document.getElementById('dest'), A: { n: new THREE.Vector3(), alt: 200e3 } };
 function destGet() { return DEST.k ? DEST_L.find(d => d.k === DEST.k) : null; }
 function destPick(k) {
-  DEST.k = k; const d = DEST_L.find(x => x.k === k); MAP.t = 0; destDraw();
+  DEST.k = k; const d = DEST_L.find(x => x.k === k); MAP.t = 0;
   if (vessel.assist?.phase === 'ascent') assistPlane(vessel.assist);   // re-aim an ascent in progress
   note(`Destination: ${d.name} — ${vessel.assist ? 'the assist flies it' : 'G to fly it'}`);
 }
-function destNext() { const i = DEST_L.findIndex(d => d.k === DEST.k); destPick(DEST_L[(i + 1) % DEST_L.length].k); }
-function destDraw() {
-  const E = DEST.el; E.style.display = MAP.on && mode === 'flight' ? 'block' : 'none'; if (E.style.display === 'none') return;
-  E.textContent = ''; const h = document.createElement('h2'); h.textContent = 'Destination'; E.append(h);
-  for (const d of DEST_L) {
-    const b = document.createElement('button'); b.className = d.k === DEST.k ? 'on' : ''; b.textContent = d.name;
-    const s = document.createElement('small'); s.textContent = d.sub; b.append(s); b.onclick = () => destPick(d.k); E.append(b);
+// ---- the menu bar (bottom left, PC): the pop-ups and views one click away; keys shown beside each (free the cursor with Esc)
+const BAR = { el: document.getElementById('bar'), st: '' };
+function barDraw() {
+  const vis = !renderer.xr.isPresenting && mode !== 'build' && [startEl, helpEl, boardEl, DEST.el].every(e => e.style.display !== 'flex');
+  const items = !vis ? [] : mode === 'foot' ? [['Board', 'B', 'KeyB'], ['Missions', 'P', 'KeyP'], ['Multiplayer', 'N', 'KeyN'], ['Controls', 'H', 'KeyH']]
+    : [['Map', 'M', 'KeyM'], ['Destination', 'Tab', 'dest'], ['Missions', 'P', 'KeyP'], ['Controls', 'H', 'KeyH'], ['All numbers', '`', 'Backquote']];
+  const st = items.map(i => i[0]).join(); if (st === BAR.st) return; BAR.st = st; BAR.el.textContent = '';
+  for (const [name, key, code] of items) {
+    const b = document.createElement('button'); b.textContent = name; const k = document.createElement('kbd'); k.textContent = key; b.append(k);
+    b.onclick = () => { if (code === 'dest') destToggle(); else keyAction({ code, key: '' }); BAR.st = ''; }; BAR.el.append(b);
   }
-  const f = document.createElement('div'); f.className = 'f'; f.textContent = 'Amber line: where the assist takes you. G: fly it · Tab: next · Esc frees the cursor'; E.append(f);
+}
+function destToggle() {   // the destination pop-up (console DEST key, the bar, Tab in the map)
+  const E = DEST.el; if (E.style.display === 'flex') { E.style.display = 'none'; return; }
+  if (mode !== 'flight') return note('Board first: the destination is set from the cockpit');
+  document.exitPointerLock(); destDraw(); E.style.display = 'flex';
+}
+const DEST_DV = { '': 9.4, leo: 9.4, iss: 9.8, polar: 10.0, gto: 11.9, moon: 12.7 };   // km/s of vacuum Δv from the pad (gravity, drag and steering losses included)
+function destDraw() {
+  const box = DEST.el.firstChild; box.textContent = '';
+  const el = (tag, cls, text, parent) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; (parent || box).append(e); return e; };
+  const hd = el('div', 'hdr'), ht = el('div', '', undefined, hd); el('h1', '', 'Destination', ht);
+  el('div', 'sub', 'Pick where to go. The map draws the planned orbit in amber; G flies it, or just watch the line.', ht);
+  const left = vessel.status === 'pad' ? dvSim(vessel.parts, vessel.chunks, vessel.pool, vessel.stageIdx, vessel.craft.nStages, 0, 0).reduce((a, x) => a + x.dv, 0) / 1000 : null;
+  if (left !== null) el('span', 'chip acc', `This vehicle: ${left.toFixed(1)} km/s`, hd);
+  const grid = el('div', 'grid'); grid.style.marginTop = '14px';
+  for (const d of DEST_L) {
+    const card = el('div', d.k === DEST.k ? 'card act' : 'card', undefined, grid);
+    el('div', 't', d.name, card); el('div', 's', d.sub, card);
+    const need = DEST_DV[d.k], n = el('div', 'need', undefined, card); n.append('Needs about ');
+    const bb = document.createElement('b'); bb.textContent = need.toFixed(1) + ' km/s'; n.append(bb);
+    if (left !== null) { const k = document.createElement('span'); k.className = left >= need ? 'ok' : 'no'; k.textContent = left >= need ? ' · enough' : ' · not enough'; n.append(k); }
+    const row = el('div', 'row', undefined, card), b = el('button', d.k === DEST.k ? '' : 'pri', d.k === DEST.k ? 'Selected' : 'Select', row);
+    b.onclick = () => { destPick(d.k); destToggle(); };
+  }
+  const cl = el('div', 'row'); cl.style.marginTop = '18px'; const x = el('button', '', 'Close  (Tab in the map)', cl); x.onclick = destToggle;
 }
 const _dsr = new Float64Array(3), _dsv = new Float64Array(3);
 function destPreview() {   // the planned orbit in amber while you have not reached it (on the pad, ascending, or before the transfer)
   const d = destGet(), A = vessel.assist, L = MAP.destL; L.visible = false;
-  if (!d || !(vessel.status === 'pad' || A && A.phase !== 'land' && A.phase !== 'entry')) return;
-  const P = DEST.A; if (A?.n) { P.n.copy(A.n); } else assistPlane(P);
+  if (!(vessel.status === 'pad' || A && A.phase !== 'land' && A.phase !== 'entry')) return;
+  const P = DEST.A; if (A?.n) { P.n.copy(A.n); P.alt = A.alt; } else assistPlane(P);
   const u = _a.set(vessel.r[0], vessel.r[1], vessel.r[2]); u.addScaledVector(P.n, -u.dot(P.n)).normalize();   // under the ship, in the plane
-  const rp = RE + d.alt, ra = d.xfer === 'gto' ? RE + 35786e3 : rp, w = _b.copy(P.n).cross(u), vp = Math.sqrt(MU * (2 / rp - 2 / (rp + ra)));
+  const rp = RE + P.alt, ra = d?.xfer === 'gto' ? RE + 35786e3 : rp, w = _b.copy(P.n).cross(u), vp = Math.sqrt(MU * (2 / rp - 2 / (rp + ra)));
   for (let i = 0; i < 3; i++) { _dsr[i] = u.getComponent(i) * rp; _dsv[i] = w.getComponent(i) * vp; }
   orbitLine(L, _dsr, _dsv, null, null); L.visible = true;
 }
@@ -5610,10 +5650,11 @@ hud.classList.toggle('full', hudFull); hud2.classList.toggle('full', hudFull);
 const fmtD = m => Math.abs(m) >= 1e5 ? (m / 1000).toFixed(1) + ' km' : m.toFixed(0) + ' m';
 const fmtT = s => !isFinite(s) ? '—' : s > 3600 ? `${(s / 3600) | 0}h ${((s % 3600) / 60) | 0}m` : `${(s / 60) | 0}m ${(s % 60 | 0).toString().padStart(2, '0')}s`;
 function updateHud(warp) {
+  barDraw();
   if (mode === 'flight' && vessel.status === 'flight' && (IMP.n = (IMP.n || 0) + 1) % 10 === 0) predictImpact();
   if (MIS.active) MIS.active.line = missionCheck();
   const w = `T+${fmtT(simT)}  warp ${warp}×${warp !== WARPS[warpIdx] ? ` (asked ${WARPS[warpIdx]}×: ${warpNote})` : ''}`;
-  const mp = NET.peer ? `\nMP ${NET.status}${NET.live ? ` · other ${NET.remDev.toUpperCase()} · ping ${NET.rtt.toFixed(0)} ms` : ''}` : '\nN: multiplayer';
+  const mp = NET.peer ? `\nMP ${NET.status}${NET.live ? ` · other ${NET.remDev.toUpperCase()} · ping ${NET.rtt.toFixed(0)} ms` : ''}` : '';
   hud.style.display = mode === 'build' ? 'none' : 'block';   // the hangar panel takes the left side
   if (mode === 'build') {
     const S = ED.stats;
@@ -5626,7 +5667,7 @@ function updateHud(warp) {
   if (mode === 'foot') {
     if (!hudFull) {
       hud.textContent = `On foot · ${w}\nsun ${(sunElev() / D2R).toFixed(0)}° above the horizon${mp}`;
-      hud2.textContent = `${vessel.craft.name}: ${STATUS_NAME[vessel.status]}${CAR.on ? `\nfunds ${fmtM(CAR.funds)}` : ''}${missionLine()}\nB board · P missions · H controls`;
+      hud2.textContent = `${vessel.craft.name}: ${STATUS_NAME[vessel.status]}${CAR.on ? `\nfunds ${fmtM(CAR.funds)}` : ''}${missionLine()}`;
       const h = interactables(); hintEl.style.display = h ? 'block' : 'none'; hintEl.textContent = h;
       if (renderer.xr.isPresenting) xrHud(hud.textContent + '\n' + h + '\n' + (msgT ? msgEl.textContent : '')); return;
     }
@@ -5651,7 +5692,8 @@ function updateHud(warp) {
   const chutes = vessel.chutes.map(c => c.state || 'stowed').join(' / ');
   const F = vessel.thrust, twr = F / weight, spd = altE < ATM_TOP && !moon ? gs : vo;
   const A = vessel.assist; milestones(altE, o, moon);
-  if (CAB.on && !EVA.on) { screenDraw(alt, spd, vUp, o, dvTot, `${vessel.stageIdx + 1}/${vessel.craft.nStages}`, guideLine(o, vUp, moon), moon); keysDraw(next.length > 0, vessel.throttle); }
+  if (CAB.on && !EVA.on) { screenDraw(alt, spd, vUp, o, dvTot, `${vessel.stageIdx + 1}/${vessel.craft.nStages}`, guideLine(o, vUp, moon), moon); CAB.key = keyUnder(); keysDraw(next.length > 0, vessel.throttle);
+    if (CAB.key >= 0) { hintEl.style.display = 'block'; hintEl.textContent = 'Click: ' + KEY_N[CAB.key]; } }
   if (!hudFull) {   // the few numbers that matter, and the one thing worth doing next
     hud.textContent =
 `${STATUS_NAME[vessel.status]}${vessel.status === 'destroyed' ? ' — ' + vessel.msgDestroy : ''}
@@ -5660,9 +5702,9 @@ speed      ${spd.toFixed(0)} m/s   ${vUp >= 0 ? '▲' : '▼'} ${Math.abs(vUp).t
 orbit      ${o.ap === Infinity ? 'escaping' : o.ap > 10e3 ? `high ${fmtD(o.ap)} · low ${o.pe > 0 ? fmtD(o.pe) : 'in the ground'}` : '—'}
 Δv left    ${dvTot.toFixed(0)} m/s · stage ${vessel.stageIdx + 1}/${vessel.craft.nStages}
 G ${vessel.gNow.toFixed(1)} · warp ${warp}×${warp !== WARPS[warpIdx] ? ` (${warpNote})` : ''}${moonLine()}${heatLine()}${nodeLine()}${impactLine()}${missionLine()}`;
-    hud2.textContent = `${guideLine(o, vUp, moon)}\nthrottle ${(vessel.throttle * 100).toFixed(0)} % · SAS ${vessel.sasOn ? vessel.sas : 'off'}${A ? ' · ASSIST' : ''}${NET.peer ? mp : ''}\n\` all numbers · H controls`;
+    hud2.textContent = `${guideLine(o, vUp, moon)}\nthrottle ${(vessel.throttle * 100).toFixed(0)} % · SAS ${vessel.sasOn ? vessel.sas : 'off'}${A ? ' · ASSIST' : ''}${NET.peer ? mp : ''}${MAP.on ? `\ndestination: ${destGet()?.name || 'mission / default'}` : ''}`;
     if (EVA.on) hud2.textContent += evaLine();
-    else if (CAB.on) { hud2.textContent += `\n${CAB.win >= 0 ? `window ${CAB.win + 1}` : CAB.seated ? 'strapped in' : 'floating free'} · Tab ${CAB.win >= 0 ? 'next' : 'windows'} · B seat`; }
+    else if (CAB.on && !CAB.seated) hud2.textContent += '\nfloating free · B seat';
     if (renderer.xr.isPresenting) xrHud(hud.textContent + '\n' + hud2.textContent + '\n' + (msgT ? msgEl.textContent : ''));
     return;
   }
@@ -5700,7 +5742,7 @@ function guideLine(o, vUp, moon) {   // the cozy guide: one suggestion for right
   if (A) return A.phase === 'ascent' ? `Autopilot to ${destGet()?.name.toLowerCase() || 'orbit'} — sit back, Tab to look out` : A.phase === 'plan' ? 'Autopilot planning the transfer…'
     : A.phase === 'node' ? `Autopilot: transfer burn in ${fmtT(Math.max(0, NODE.t - simT))} — warp is safe` : A.phase === 'wait' ? `Autopilot: course check in ${fmtT(Math.max(0, A.mcc - simT))} — warp is safe` : 'Assist flying — any steering takes over';
   if (NODE.on) return '4: point at the burn · Z full throttle at the timer';
-  if (o.pe > (moon ? 15e3 : ATM_TOP)) return `In ${moon ? 'lunar ' : ''}orbit · Tab windows · M map · Y plan a burn`;
+  if (o.pe > (moon ? 15e3 : ATM_TOP)) return `In ${moon ? 'lunar ' : ''}orbit · M map · Y plan a burn`;
   if (vUp < -1) return 'G: landing / entry assist';
   return 'Shift / C throttle · WASD steer · G autopilot';
 }
