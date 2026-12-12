@@ -15,34 +15,53 @@ canvas{display:block}
 #msg{left:50%;top:18%;transform:translateX(-50%);font-size:17px;padding:8px 18px;display:none}
 #hint{left:50%;bottom:14%;transform:translateX(-50%);padding:6px 14px;display:none}
 #dot{position:fixed;left:50%;top:50%;width:4px;height:4px;margin:-2px;background:#fff;border-radius:2px;pointer-events:none}
-#start,#help{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,.78)}
-#start>div,#help>div{max-width:760px;padding:20px 26px;background:#221a14;border:1px solid #5a4636;border-radius:16px;white-space:pre-wrap}
-#help,#board{display:none}
-#board{position:fixed;inset:0;z-index:5;align-items:center;justify-content:center;background:rgba(0,0,0,.78)}
-#board>div{max-width:820px;max-height:92vh;overflow:auto;padding:16px 22px;background:#221a14;border:1px solid #5a4636;border-radius:16px;white-space:pre-wrap}
-#board .c{border-top:1px solid #444;padding:8px 0}
-button,input{font:inherit;padding:6px 12px;background:#3a2e25;color:#f6ecdf;border:1px solid #7a6150;border-radius:8px}
-h1{font-size:18px;margin:0 0 10px}
-@media (pointer:coarse){#start>div{font-size:11px;max-height:90vh;overflow:auto;padding:12px 16px}}
+#start,#help,#board{position:fixed;inset:0;z-index:1000;align-items:center;justify-content:center;background:radial-gradient(ellipse at center,rgba(8,6,4,.55),rgba(0,0,0,.86));
+  font:14px/1.5 system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;color:#efe6da;font-variant-numeric:tabular-nums}
+#start{display:flex}#help,#board{display:none}
+.pn{width:min(880px,94vw);max-height:92vh;overflow:auto;box-sizing:border-box;padding:26px 30px;background:linear-gradient(180deg,rgba(34,27,21,.97),rgba(22,17,13,.97));
+  border:1px solid rgba(255,210,160,.16);border-radius:18px;box-shadow:0 24px 60px rgba(0,0,0,.55),inset 0 1px rgba(255,255,255,.04)}
+.pn h1{font-size:26px;font-weight:650;letter-spacing:.01em;margin:0}
+.pn h2{font-size:11px;font-weight:600;letter-spacing:.14em;text-transform:uppercase;color:#b89b80;margin:22px 0 10px}
+.sub{color:#b5a594;margin:4px 0 18px}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.hdr{display:flex;justify-content:space-between;align-items:flex-start;gap:16px;flex-wrap:wrap}
+.chip{display:inline-block;padding:3px 10px;border-radius:999px;font-size:12px;font-weight:600;background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.08);color:#d9cbbb}
+.chip.go{background:rgba(110,200,120,.14);border-color:rgba(110,200,120,.35);color:#a9e5ae}.chip.nogo{background:rgba(230,110,90,.14);border-color:rgba(230,110,90,.4);color:#f2a796}
+.chip.acc{background:rgba(255,180,90,.14);border-color:rgba(255,180,90,.4);color:#ffcf96}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:12px}
+.card{padding:14px 16px;border-radius:14px;background:rgba(255,255,255,.035);border:1px solid rgba(255,255,255,.07);display:flex;flex-direction:column;gap:6px}
+.card.act{border-color:rgba(255,180,90,.55);background:rgba(255,180,90,.07)}
+.card .t{font-weight:650;font-size:15px}.card .s{color:#c9b9a8;font-size:13px}.card .m{color:#a8988a;font-size:12px}.card .row{margin-top:auto;padding-top:6px;flex-wrap:nowrap}.card button{padding:6px 12px;font-size:13px;white-space:nowrap}
+.kv{display:grid;grid-template-columns:auto 1fr;gap:4px 14px;font-size:13px}.kv b{font-weight:600;color:#b89b80}
+.cols{display:grid;grid-template-columns:1fr 1fr;gap:6px 28px}.cols div{font-size:13px;color:#cdbfb0}.cols kbd{font:600 11px system-ui,sans-serif;padding:1px 6px;border-radius:5px;background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.12);color:#f6ecdf}
+.fine{font-size:11px;color:#8f8072;margin-top:20px;line-height:1.5}
+#help .pn{font-size:12.5px;line-height:1.55;color:#d8cabb}#help .pn div{white-space:pre-wrap;padding-left:12px;text-indent:-12px}
+button,input{font:inherit;padding:7px 14px;background:rgba(255,255,255,.06);color:#f6ecdf;border:1px solid rgba(255,255,255,.14);border-radius:9px;cursor:pointer;transition:background .12s,border-color .12s}
+button:hover{background:rgba(255,255,255,.11);border-color:rgba(255,255,255,.24)}
+button.pri{background:linear-gradient(180deg,#ffbe6e,#f09a3e);color:#241608;border-color:#ffc985;font-weight:650}button.pri:hover{background:linear-gradient(180deg,#ffc983,#f5a650)}
+button.tg::before{content:'';display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:8px;background:#6a5d52;vertical-align:1px}
+button.tg.on{border-color:rgba(255,180,90,.5);background:rgba(255,180,90,.1)}button.tg.on::before{background:#ffb45a;box-shadow:0 0 6px #ffb45a}
+input{cursor:text;width:70px;text-align:center}
+@media (pointer:coarse){.pn{padding:14px 16px;font-size:12px}.pn h1{font-size:20px}.cols{grid-template-columns:1fr}}
 </style>
 <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.187.0/examples/jsm/"}}</script>
 </head>
 <body>
-<div id="board"><div></div></div><div id="hud"></div><div id="hud2"></div><div id="msg"></div><div id="hint"></div><div id="dot"></div>
-<div id="start"><div><h1>Fly Me to the Moon</h1><button id="bSolo">Play</button>  <button id="bHost">Host multiplayer</button>  <input id="iCode" size="5" maxlength="4" placeholder="code"> <button id="bJoin">Join</button>
-PC and VR play together: host on one, join with the 4-digit code on the other, then press ENTER VR in the headset.
-H shows all controls. N opens multiplayer in game.
-Phone / tablet: hold it sideways. Left thumb stick (push to the rim to run), right thumb drag to look (pinch zoom in flight), buttons on the right.
-Crew figure: "Cooper" by Julien Hondaa, CC BY-SA 4.0 (adapted: rigged, grey). Motion: Mixamo locomotion. Earth imagery: NASA Earth Observatory (Blue Marble NG, Black Marble 2016). Terrain: NOAA ETOPO1. Clouds: NASA EOSDIS GIBS (NOAA GOES-East / West, JMA Himawari, NASA Aqua MODIS infrared, 1 Dec 2026 12:00 UTC). Concrete, asphalt and detail textures: ambientCG (CC0). Site props: Poly Haven (CC0; J. Camacho, A. Kumar, G. Felício, Monsta3D, J. R. Cock, A. Otterbeck, Y. Kervran, J. Dean). Apollo 11 CM: Smithsonian NASM 3D (CC0). Moon: NASA Scientific Visualization Studio CGI Moon Kit (LRO LROC WAC colour, LRO LOLA elevation).
-
-On foot: WASD walk, Shift run, mouse look, E/Q elevator up/down (or call),
-F interact (hangar console: design + launch · crew-arm hatch: board · bunker: mission board), 1-7 fast travel, B board now, P missions.
-Hangar: click a part, then a node (or a hull side for radial parts); right-drag look, WASD/Space/C fly.
-Flight: Tab cabin / outside view, B strap in / out (unstrapped: WASD move, Space/C float), Space stage, Shift/C throttle, Z full, X cut, WASD pitch/yaw, Q/E roll,
-T SAS, 1 hold / 2 prograde / 3 retrograde / 4 node / 5 target / 6 kill relative velocity, R RCS (I/K J/L U/O translate), G assist (pad to 200 km orbit; while falling: powered landing, or a capsule's lifting entry), V watch the booster,
-, . time warp, / 1x, M map, Y node (Ap / Pe / Moon: free return or midcourse correction), in the map U/J I/K O/L node Δv, F5 / F9 quicksave / load,
-Backspace revert to pad, F leave vessel (when landed at the site).</div></div>
-<div id="help"><div><h1>Controls</h1>ON FOOT
+<div id="board"><div class="pn"></div></div><div id="hud"></div><div id="hud2"></div><div id="msg"></div><div id="hint"></div><div id="dot"></div>
+<div id="start"><div class="pn">
+<div class="hdr"><div><h1>Fly Me to the Moon</h1><div class="sub">Build it, board it, fly it — real orbital physics, real Earth and Moon.</div></div><span class="chip acc">PC · VR · Phone</span></div>
+<div class="row"><button id="bSolo" class="pri">Play</button><button id="bHost">Host multiplayer</button><input id="iCode" maxlength="4" placeholder="code"><button id="bJoin">Join</button></div>
+<h2>Quick start</h2>
+<div class="cols">
+<div><kbd>WASD</kbd> walk · <kbd>Shift</kbd> run · mouse look</div><div><kbd>F</kbd> interact · <kbd>B</kbd> board now · <kbd>P</kbd> missions</div>
+<div><kbd>G</kbd> autopilot to orbit · <kbd>Space</kbd> stage</div><div><kbd>Shift</kbd>/<kbd>C</kbd> throttle · <kbd>W A S D Q E</kbd> steer</div>
+<div><kbd>M</kbd> map · <kbd>Y</kbd> plan a burn · <kbd>,</kbd> <kbd>.</kbd> time warp</div><div><kbd>Tab</kbd> cabin / windows / outside · <kbd>Backspace</kbd> revert</div>
+<div><kbd>1</kbd>–<kbd>7</kbd> fast travel (<kbd>3</kbd> hangar)</div><div><kbd>H</kbd> all controls · <kbd>N</kbd> multiplayer in game</div>
+</div>
+<div class="sub" style="margin:14px 0 0">PC and VR play together: host on one, join with the 4-digit code on the other, then Enter VR in the headset. Phone / tablet: hold it sideways; left thumb stick (rim = run), right thumb drag to look, buttons on the right.</div>
+<div class="fine">Crew figure: "Cooper" by Julien Hondaa, CC BY-SA 4.0 (adapted: rigged, grey). Motion: Mixamo locomotion. Earth imagery: NASA Earth Observatory (Blue Marble NG, Black Marble 2016). Terrain: NOAA ETOPO1. Clouds: NASA EOSDIS GIBS (NOAA GOES-East / West, JMA Himawari, NASA Aqua MODIS infrared, 1 Dec 2026 12:00 UTC). Concrete, asphalt and detail textures: ambientCG (CC0). Site props: Poly Haven (CC0; J. Camacho, A. Kumar, G. Felício, Monsta3D, J. R. Cock, A. Otterbeck, Y. Kervran, J. Dean). Apollo 11 CM: Smithsonian NASM 3D (CC0). Moon: NASA Scientific Visualization Studio CGI Moon Kit (LRO LROC WAC colour, LRO LOLA elevation).</div>
+</div></div>
+<div id="help"><div class="pn"><h1>Controls</h1>ON FOOT
   WASD walk · Shift run · mouse look · E elevator up / call · Q elevator down
   F interact: hangar console (VAB floor, fast travel 3) · crew-arm hatch · bunker consoles (mission board, launch control) · B board from anywhere · P mission board
   1 pad deck · 2 crew arm · 3 VAB floor (hangar console) · 4 VAB top catwalk · 5 bunker · 6 beach · 7 Landing Zone 1
@@ -3095,6 +3114,9 @@ function milestones(altE, o, moon) {
 
 function note(s) { msgEl.textContent = s; msgEl.style.display = 'block'; msgT = performance.now() + 3500; sndHit('tick'); }
 const startEl = document.getElementById('start'), helpEl = document.getElementById('help');
+{ const pn = helpEl.firstChild, lines = pn.lastChild.textContent.split('\n'); pn.lastChild.remove();   // the controls text: section names (caps at the line start) as headings, entries indented
+  for (const l of lines) { if (!l.trim()) continue; const h = /^[A-Z][A-Z +&()/-]{3,}(?= \(|$)/.exec(l); if (h) { const e = document.createElement('h2'); e.textContent = h[0]; pn.append(e); if (l.length > h[0].length) { const d = document.createElement('div'); d.textContent = l.slice(h[0].length).trim(); pn.append(d); } }
+    else { const d = document.createElement('div'); d.textContent = l.trim(); pn.append(d); } } }
 renderer.domElement.addEventListener('click', () => { if (mode !== 'build' && !MOBILE) renderer.domElement.requestPointerLock(); });
 renderer.domElement.addEventListener('mousedown', e => { if (mode !== 'build') return; if (e.button === 0) edPress(); if (e.button === 2) ED.rmb = true; });
 addEventListener('mouseup', e => { if (e.button === 2) ED.rmb = false; if (e.button === 0 && mode === 'build') edRelease(); });
@@ -4079,43 +4101,46 @@ function boardToggle() {
 function boardDraw() {
   const L = contracts(), rec = records(), box = boardEl.firstChild, { sfc, from, wmax, hmax, go } = wxNow();
   box.textContent = '';
-  const add = (tag, text, cls) => { const e = document.createElement(tag); e.textContent = text; if (cls) e.className = cls; box.append(e); return e; };
-  add('h1', `Mission board — day ${Math.floor(simT / 86400) + 1}`);
-  if (CAR.on) add('div', `CAREER  funds ${fmtM(CAR.funds)} · this vehicle ${fmtM(craftCost(compileCraft(LAUNCH_CRAFT).parts, true))} · flights ${CAR.n}`);
-  add('div', `LAUNCH WEATHER  surface ${sfc.toFixed(0)} m/s from ${from.toFixed(0)}° · strongest aloft ${wmax.toFixed(0)} m/s at ${(hmax / 1000).toFixed(1)} km · ${go ? 'GO' : 'NO-GO (limits: surface 15 m/s, aloft 40 m/s) — you may still fly'}`);
+  const el = (tag, cls, text, parent) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; (parent || box).append(e); return e; };
+  const btn = (text, fn, parent, cls) => { const e = el('button', cls, text, parent); e.onclick = fn; return e; };
+  const tog = (name, on, fn, parent) => btn(name, fn, parent, on ? 'tg on' : 'tg');
+  const pre = () => mode === 'flight' && vessel.status !== 'pad';
+  const hd = el('div', 'hdr'), ht = el('div', '', undefined, hd);
+  el('h1', '', 'Mission board', ht); el('div', 'sub', `Day ${Math.floor(simT / 86400) + 1} · four contracts a day, one lunar offer`, ht);
+  el('span', 'chip ' + (go ? 'go' : 'nogo'), go ? 'Launch weather GO' : 'Launch weather NO-GO', hd);
+  const kv = el('div', 'kv');
+  el('b', '', 'Surface wind', kv); el('span', '', `${sfc.toFixed(0)} m/s from ${from.toFixed(0)}°  (limit 15 m/s)`, kv);
+  el('b', '', 'Strongest aloft', kv); el('span', '', `${wmax.toFixed(0)} m/s at ${(hmax / 1000).toFixed(1)} km  (limit 40 m/s)${go ? '' : ' — you may still fly'}`, kv);
+  if (CAR.on) { el('b', '', 'Career funds', kv); el('span', '', `${fmtM(CAR.funds)} · this vehicle ${fmtM(craftCost(compileCraft(LAUNCH_CRAFT).parts, true))} · ${CAR.n} flights`, kv); }
+  el('h2', '', 'Contracts');
+  const grid = el('div', 'grid');
   for (const c of L) {
-    const d = add('div', '', 'c'), w = contractWindow(c), r = rec[c.type], act = MIS.active?.c.id === c.id;
-    d.textContent = `${act ? '▶ ' : ''}${c.title}${w !== null ? `\n  window: ${isFinite(w) ? (Math.abs(w - simT) < 120 ? 'OPEN NOW' : 'in ' + fmtT(w - simT)) : 'never from this site'}` : ''}${c.type === 'rdv' && isFinite(w) ? ` · then about ${fmtT(c.phT)} phasing in the ${(rdvPark(c) / 1e3).toFixed(0)} km assist orbit` : ''}${CAR.on ? `\n  pays up to ${fmtM(c.pay * (FAIL.on ? 1.2 : 1))}${CAR.done.includes(c.id) ? ' (paid)' : ''}` : ''}${r ? `\n  your best: ${r.score} points${r.dv ? `, Δv ${r.dv} m/s` : ''}` : ''}\n`;
-    const b = document.createElement('button'); b.textContent = act ? 'Accepted' : 'Accept'; b.onclick = () => { missionAccept(c); boardDraw(); }; d.append(b);
-    if (w !== null && isFinite(w) && w - simT > 90) {
-      const bw = document.createElement('button'); bw.textContent = 'Wait for the window'; bw.style.marginLeft = '8px';
-      bw.onclick = () => { if (mode === 'flight' && vessel.status !== 'pad') return note('Only before launch'); if (NET.live && !NET.host) return note('The host sets the clock');
-        missionAccept(c); simT = w - 60; updateEarth(); if (vessel.status === 'pad') attach(); note('Window in 60 s — board and press G'); boardDraw(); };
-      d.append(bw);
-    }
+    const w = contractWindow(c), r = rec[c.type], act = MIS.active?.c.id === c.id, k = c.title.indexOf(': ');
+    const card = el('div', act ? 'card act' : 'card', undefined, grid);
+    el('div', 't', k > 0 ? c.title.slice(0, k) : c.title, card); if (k > 0) el('div', 's', c.title.slice(k + 2), card);
+    if (w !== null) el('div', 'm', `Window: ${isFinite(w) ? (Math.abs(w - simT) < 120 ? 'open now' : 'in ' + fmtT(w - simT)) : 'never from this site'}${c.type === 'rdv' && isFinite(w) ? ` · then ~${fmtT(c.phT)} phasing at ${(rdvPark(c) / 1e3).toFixed(0)} km` : ''}`, card);
+    if (CAR.on) el('div', 'm', `Pays up to ${fmtM(c.pay * (FAIL.on ? 1.2 : 1))}${CAR.done.includes(c.id) ? ' · paid' : ''}`, card);
+    if (r) el('div', 'm', `Your best: ${r.score} points${r.dv ? ` · Δv ${r.dv} m/s` : ''}`, card);
+    const row = el('div', 'row', undefined, card);
+    btn(act ? 'Accepted' : 'Accept', () => { missionAccept(c); boardDraw(); }, row, act ? '' : 'pri');
+    if (w !== null && isFinite(w) && w - simT > 90) btn('Wait for window', () => { if (pre()) return note('Only before launch'); if (NET.live && !NET.host) return note('The host sets the clock');
+      missionAccept(c); simT = w - 60; updateEarth(); if (vessel.status === 'pad') attach(); note('Window in 60 s — board and press G'); boardDraw(); }, row);
   }
-  const fb = document.createElement('button'); fb.textContent = `Engineering+ failures: ${FAIL.on ? 'ON (scores ×1.2)' : 'OFF'}`;
-  fb.onclick = () => { if (mode === 'flight' && vessel.status !== 'pad') return note('Change it before launch'); FAIL.on = !FAIL.on; try { localStorage.setItem('fmttm.failures.v1', FAIL.on ? '1' : '0'); } catch { } boardDraw(); };
-  const cb = document.createElement('button'); cb.textContent = `Career budget: ${CAR.on ? 'ON' : 'OFF (sandbox)'}`; cb.style.marginLeft = '8px';
-  cb.onclick = () => { if (mode === 'flight' && vessel.status !== 'pad') return note('Change it before launch'); if (!CAR.on && (creFlight() || vessel.creative)) return note('Creative physics toggles on (or used this flight) — off and revert first'); CAR.on = !CAR.on; careerSave(); boardDraw(); };
-  box.append(document.createElement('br'), fb, cb, document.createElement('br'), document.createTextNode('CREATIVE (live; fuel / indestructible / zero-G flights are not scored, not in career): '));
-  for (const k in CRE_NAME) {
-    const t = document.createElement('button'); t.textContent = `${CRE_NAME[k]}: ${CRE[k] ? 'ON' : 'OFF'}`; t.style.marginRight = '6px';
-    t.onclick = () => { if (!CRE[k] && CAR.on && (k === 'fuel' || k === 'tough' || k === 'zeroG')) return note('Career flights are engineering only — career off first');
-      CRE[k] = !CRE[k]; try { localStorage.setItem('fmttm.creative.v1', JSON.stringify(CRE)); } catch { } if (MOBILE) touchButtons(); boardDraw(); };
-    box.append(t);
-  }
-  box.append(document.createElement('br'), document.createTextNode('VR COMFORT: '));
-  for (const [k, name] of [['vig', 'Vignette in motion / G'], ['horizon', 'Fixed horizon in the cabin']]) {
-    const t = document.createElement('button'); t.textContent = `${name}: ${VRC[k] ? 'ON' : 'OFF'}`; t.style.marginRight = '6px';
-    t.onclick = () => { VRC[k] = !VRC[k]; try { localStorage.setItem('fmttm.vr.v1', JSON.stringify(VRC)); } catch { } boardDraw(); };
-    box.append(t);
-  }
-  { const t = document.createElement('button'); t.textContent = `Sound: ${SND.on ? 'ON' : 'OFF'}`; t.style.marginLeft = '8px'; t.onclick = () => { sndToggle(); boardDraw(); }; box.append(t); }
-  if (CAR.on) { const rb = document.createElement('button'); rb.textContent = 'Restart career'; rb.style.marginLeft = '8px';
-    rb.onclick = () => { if (!confirm('Restart the career with ' + fmtM(CAR_START) + '?')) return; Object.assign(CAR, { funds: CAR_START, n: 0, done: [], rec: [] }); vessel.flight = 0; careerSave(); boardDraw(); }; box.append(rb); }
-  box.append(document.createElement('br'));
-  const x = document.createElement('button'); x.textContent = 'Close (P)'; x.style.marginTop = '6px'; x.onclick = boardToggle; box.append(x);
+  el('h2', '', 'Game mode');
+  const gm = el('div', 'row');
+  tog(`Career budget${CAR.on ? '' : ' (sandbox)'}`, CAR.on, () => { if (pre()) return note('Change it before launch'); if (!CAR.on && (creFlight() || vessel.creative)) return note('Creative physics toggles on (or used this flight) — off and revert first'); CAR.on = !CAR.on; careerSave(); boardDraw(); }, gm);
+  tog(`Engineering+ failures${FAIL.on ? ' · scores ×1.2' : ''}`, FAIL.on, () => { if (pre()) return note('Change it before launch'); FAIL.on = !FAIL.on; try { localStorage.setItem('fmttm.failures.v1', FAIL.on ? '1' : '0'); } catch { } boardDraw(); }, gm);
+  if (CAR.on) btn('Restart career', () => { if (!confirm('Restart the career with ' + fmtM(CAR_START) + '?')) return; Object.assign(CAR, { funds: CAR_START, n: 0, done: [], rec: [] }); vessel.flight = 0; careerSave(); boardDraw(); }, gm);
+  el('h2', '', 'Creative — live; fuel, indestructible and zero-G flights are not scored');
+  const cr = el('div', 'row');
+  for (const k in CRE_NAME) tog(CRE_NAME[k], CRE[k], () => { if (!CRE[k] && CAR.on && (k === 'fuel' || k === 'tough' || k === 'zeroG')) return note('Career flights are engineering only — career off first');
+    CRE[k] = !CRE[k]; try { localStorage.setItem('fmttm.creative.v1', JSON.stringify(CRE)); } catch { } if (MOBILE) touchButtons(); boardDraw(); }, cr);
+  el('h2', '', 'Comfort');
+  const cf = el('div', 'row');
+  for (const [k, name] of [['vig', 'VR vignette in motion / G'], ['horizon', 'VR fixed horizon in the cabin']])
+    tog(name, VRC[k], () => { VRC[k] = !VRC[k]; try { localStorage.setItem('fmttm.vr.v1', JSON.stringify(VRC)); } catch { } boardDraw(); }, cf);
+  tog('Sound', SND.on, () => { sndToggle(); boardDraw(); }, cf);
+  const cl = el('div', 'row'); cl.style.marginTop = '22px'; btn('Close  (P)', boardToggle, cl, 'pri');
 }
 function missionAccept(c) { MIS.active = { c, done: null }; note('Mission: ' + c.title); }
 function predictImpact() {   // where the vessel meets the surface: Kepler to the air, then drag (blunt end first) and the same winds; chutes ignored

@@ -366,3 +366,7 @@ Planned (each later pass must add its part):
 
 ### Fix: wreck flying round after a crash / break-up (done; in-game check needed)
 - `destroy()` froze the vessel's inertial state, so the turning Earth (465 m/s) or the orbiting Moon swept under the camera: the view flew round after a crash or a failed landing. The wreck site is now pinned to the body under it (`ecef` / `qE` like a landing) and `attach()`ed every step and on warp. Tested: break-up at 2.9 km holds 0.0 m/s over the ground for 20 s; Hopper landing stays at 0.00 m/s.
+
+### Professional menus + progression plan (done; in-game check needed)
+- Start screen, controls (H) and mission board redesigned as one design system (`.pn` panels, `.card` contract cards, `.chip` status, `button.pri` / `button.tg` toggles, `kbd` keys; sans-serif, warm accent `#ffb45a`, panels above the VR button). Start: title, Play / host / join, quick-start key grid, credits in small print. Board: weather GO / NO-GO chip and winds, contract cards (name, terms, window, pay, best), then Game mode / Creative / Comfort toggle groups. Controls: section headings parsed from the text.
+- `docs/PROGRESSION.md`: the earn-your-way-to-space plan (tiers unlocked by flying, hangar inventory and refurbishment, loans / insurance, reputation, engineering research, facilities, fun hooks). Not built yet.
