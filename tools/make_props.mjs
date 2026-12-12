@@ -8,7 +8,7 @@
 //   camera       security_camera_01 (Alexander Otterbeck, Yann Kervran): CCTV camera on its wall bracket
 //   lamp         street_lamp_01 (Josh Dean): 3.9 m path lamp
 //   fence, post  modular_chainlink_fence (James Ray Cock, Amal Kumar): a 1.9 m double chain-link panel and a line post
-// Each is cut to a PS1-era budget (a few hundred triangles) with meshoptimizer (attribute-aware: UV seams kept), textures to 128 px WebP (PS1-era size), mesh
+// Each is cut to a game budget with meshoptimizer (attribute-aware: UV seams kept), textures to 512 px WebP, mesh
 // (fence wire, condenser grille) alpha-tested, then meshopt-compressed (three's MeshoptDecoder).
 // Usage (needs packages not kept in the repo):
 //   npm i --no-save @gltf-transform/core@4 @gltf-transform/extensions@4 @gltf-transform/functions@4 meshoptimizer sharp
@@ -24,13 +24,13 @@ import { weld, simplify, prune, dedup, meshopt, textureCompress, mergeDocuments,
 import sharp from 'sharp';
 
 const PROPS = [   // key, Poly Haven id, nodes kept, share of triangles kept, error allowed (of the prop's size)
-  ['drum', 'Barrel_01', ['Barrel_01'], 0.15, 0.04],
-  ['barrier', 'concrete_road_barrier', ['concrete_road_barrier'], 0.01, 0.04],
-  ['hydrant', 'fire_hydrant', ['fire_hydrant', 'fire_hydrant_cap_01', 'fire_hydrant_cap_02', 'fire_hydrant_cap_03', 'fire_hydrant_chain'], 0.015, 0.04],
-  ['aircon', 'exterior_aircon_unit', ['exterior_aircon_unit'], 0.08, 0.04],
-  ['cabinet', 'utility_box_02', ['utility_box_02'], 0.08, 0.04],
-  ['camera', 'security_camera_01', ['security_camera_01'], 0.03, 0.04],
-  ['lamp', 'street_lamp_01', ['street_lamp_01'], 0.03, 0.04],
+  ['drum', 'Barrel_01', ['Barrel_01'], 0.6, 0.01],
+  ['barrier', 'concrete_road_barrier', ['concrete_road_barrier'], 0.04, 0.01],
+  ['hydrant', 'fire_hydrant', ['fire_hydrant', 'fire_hydrant_cap_01', 'fire_hydrant_cap_02', 'fire_hydrant_cap_03', 'fire_hydrant_chain'], 0.05, 0.01],
+  ['aircon', 'exterior_aircon_unit', ['exterior_aircon_unit'], 0.3, 0.01],
+  ['cabinet', 'utility_box_02', ['utility_box_02'], 0.4, 0.01],
+  ['camera', 'security_camera_01', ['security_camera_01'], 0.15, 0.01],
+  ['lamp', 'street_lamp_01', ['street_lamp_01'], 0.1, 0.01],
   ['fence', 'modular_chainlink_fence', ['modular_chainlink_fence_double'], 0.05, 0.05],
   ['post', 'modular_chainlink_fence', ['modular_chainlink_fence_post'], 0.1, 0.05]];
 
@@ -80,6 +80,6 @@ for (const [key, id, keep, ratio, error] of PROPS) {
     d.getRoot().listMeshes().reduce((t, m) => t + m.listPrimitives().reduce((u, p) => u + p.getIndices().getCount() / 3, 0), 0));
   if (!doc) doc = d; else { mergeDocuments(doc, d); const [s0, s1] = doc.getRoot().listScenes(); for (const n of s1.listChildren()) s0.addChild(n); s1.dispose(); }
 }
-await doc.transform(unpartition(), dedup(), textureCompress({ encoder: sharp, targetFormat: 'webp', resize: [128, 128] }), prune(), meshopt({ encoder: MeshoptEncoder, level: 'medium' }));
+await doc.transform(unpartition(), dedup(), textureCompress({ encoder: sharp, targetFormat: 'webp', resize: [512, 512] }), prune(), meshopt({ encoder: MeshoptEncoder, level: 'medium' }));
 await io.write(process.argv[2], doc);
 console.log('wrote', process.argv[2]);
