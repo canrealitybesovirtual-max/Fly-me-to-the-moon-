@@ -275,16 +275,16 @@ function ephAt(t) {   // EPH.m / EPH.mv: Moon position / velocity, EPH.s: Sun po
     EPH.s[j] = n[a + 6 + j] + x * (n[b + 6 + j] - n[a + 6 + j]);
   }
 }
-const _mq = new THREE.Quaternion(), _mx = new THREE.Vector3(1, 0, 0);
+const _mq = new THREE.Quaternion(), _mx = new THREE.Vector3(1, 0, 0), sD = x => Math.sin(x * D2R), cD = x => Math.cos(x * D2R);
 function moonRot(t, out) {   // body (x: 0° E, y: north, z: -(90° E)) -> ECI, IAU 2009 with its periodic terms
-  const d = EPOCH_JD - 2451545 + (t + TT_UT) / 86400, T = d / 36525, s = x => Math.sin(x * D2R), c = x => Math.cos(x * D2R);
+  const d = EPOCH_JD - 2451545 + (t + TT_UT) / 86400, T = d / 36525;
   const E1 = 125.045 - 0.0529921 * d, E2 = 250.089 - 0.1059842 * d, E3 = 260.008 + 13.0120009 * d, E4 = 176.625 + 13.3407154 * d, E5 = 357.529 + 0.9856003 * d,
     E6 = 311.589 + 26.4057084 * d, E7 = 134.963 + 13.0649930 * d, E8 = 276.617 + 0.3287146 * d, E9 = 34.226 + 1.7484877 * d, E10 = 15.134 - 0.1589763 * d,
     E11 = 119.743 + 0.0036096 * d, E12 = 239.961 + 0.1643573 * d, E13 = 25.053 + 12.9590088 * d;
-  const a0 = 269.9949 + 0.0031 * T - 3.8787 * s(E1) - 0.1204 * s(E2) + 0.0700 * s(E3) - 0.0172 * s(E4) + 0.0072 * s(E6) - 0.0052 * s(E10) + 0.0043 * s(E13);
-  const d0 = 66.5392 + 0.0130 * T + 1.5419 * c(E1) + 0.0239 * c(E2) - 0.0278 * c(E3) + 0.0068 * c(E4) - 0.0029 * c(E6) + 0.0009 * c(E7) + 0.0008 * c(E10) - 0.0009 * c(E13);
-  const W = 38.3213 + 13.17635815 * d - 1.4e-12 * d * d + 3.5610 * s(E1) + 0.1208 * s(E2) - 0.0642 * s(E3) + 0.0158 * s(E4) + 0.0252 * s(E5) - 0.0066 * s(E6)
-    - 0.0047 * s(E7) - 0.0046 * s(E8) + 0.0028 * s(E9) + 0.0052 * s(E10) + 0.0040 * s(E11) + 0.0019 * s(E12) - 0.0044 * s(E13);
+  const a0 = 269.9949 + 0.0031 * T - 3.8787 * sD(E1) - 0.1204 * sD(E2) + 0.0700 * sD(E3) - 0.0172 * sD(E4) + 0.0072 * sD(E6) - 0.0052 * sD(E10) + 0.0043 * sD(E13);
+  const d0 = 66.5392 + 0.0130 * T + 1.5419 * cD(E1) + 0.0239 * cD(E2) - 0.0278 * cD(E3) + 0.0068 * cD(E4) - 0.0029 * cD(E6) + 0.0009 * cD(E7) + 0.0008 * cD(E10) - 0.0009 * cD(E13);
+  const W = 38.3213 + 13.17635815 * d - 1.4e-12 * d * d + 3.5610 * sD(E1) + 0.1208 * sD(E2) - 0.0642 * sD(E3) + 0.0158 * sD(E4) + 0.0252 * sD(E5) - 0.0066 * sD(E6)
+    - 0.0047 * sD(E7) - 0.0046 * sD(E8) + 0.0028 * sD(E9) + 0.0052 * sD(E10) + 0.0040 * sD(E11) + 0.0019 * sD(E12) - 0.0044 * sD(E13);
   const e0 = 23.4392911 * D2R;
   out.setFromAxisAngle(_e.set(0, Math.cos(e0), Math.sin(e0)), 5028.796195 / 3600 * T * D2R)   // general precession J2000 -> date
     .multiply(_mq.setFromAxisAngle(Y_AXIS, (a0 + 90) * D2R)).multiply(_mq.setFromAxisAngle(_mx, (90 - d0) * D2R)).multiply(_mq.setFromAxisAngle(Y_AXIS, W * D2R));
@@ -417,12 +417,14 @@ const sun = new THREE.DirectionalLight(0xffffff, 2.6); scene.add(sun, sun.target
 renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFShadowMap; renderer.shadowMap.autoUpdate = false;
 sun.castShadow = true; sun.shadow.mapSize.setScalar(MOBILE ? 1024 : 2048); sun.shadow.bias = -0.0004;
 Object.assign(sun.shadow.camera, { near: 1, far: 700 });
-const SHD = { half: 0, p: new THREE.Vector3() };
+const SHD = { half: 0, p: new THREE.Vector3(), x: new THREE.Vector3(), y: new THREE.Vector3(), z: new THREE.Vector3() };
 function shadowFit(half) {   // half-size of the shadowed box (m) round the eye; sun 350 m up its own ray
   const c = sun.shadow.camera;
   if (half !== SHD.half) { SHD.half = half; c.left = c.bottom = -half; c.right = c.top = half; c.updateProjectionMatrix(); sun.shadow.normalBias = half * 1.5 / sun.shadow.mapSize.x; }
-  const q = 2 * half / sun.shadow.mapSize.x; camera.getWorldPosition(SHD.p);
-  SHD.p.set(Math.round(SHD.p.x / q) * q, Math.round(SHD.p.y / q) * q, Math.round(SHD.p.z / q) * q);
+  // snapped to whole texels on the light's own axes, in the Earth-fixed frame (the lit sun and the ground turn together): no crawl
+  const q = 2 * half / sun.shadow.mapSize.x, P = camera.getWorldPosition(SHD.p).add(origin).applyQuaternion(earthQi);
+  const z = SHD.z.copy(SUN).applyQuaternion(earthQi), x = SHD.x.crossVectors(Y_AXIS, z).normalize(), y = SHD.y.crossVectors(z, x), pz = P.dot(z);
+  P.copy(x).multiplyScalar(Math.round(P.dot(x) / q) * q).addScaledVector(y, Math.round(P.dot(y) / q) * q).addScaledVector(z, pz).applyQuaternion(earthQ).sub(origin);
   sun.target.position.copy(SHD.p); sun.position.copy(SHD.p).addScaledVector(SUN, 350);
 }
 // every lit (standard) mesh casts and takes sun shadow; window glass lets the light through
@@ -644,7 +646,7 @@ function detail(m, tx, s, k, d) {
       vec3 bw = pow(abs(normalize(vON)), vec3(4.0)); bw /= bw.x + bw.y + bw.z;
       vec3 tp = vOP * ${s.toFixed(3)}, tq = tp * 0.147;
       vec3 c = (texture2D(uDet, tp.zy).rgb * bw.x + texture2D(uDet, tp.xz).rgb * bw.y + texture2D(uDet, tp.xy).rgb * bw.z)
-             * (0.8 + 0.4 * (texture2D(uDet, tq.zy).rgb * bw.x + texture2D(uDet, tq.xz).rgb * bw.y + texture2D(uDet, tq.xy).rgb * bw.z) * 2.0);
+             * (0.6 + 0.4 * (texture2D(uDet, tq.zy).rgb * bw.x + texture2D(uDet, tq.xz).rgb * bw.y + texture2D(uDet, tq.xy).rgb * bw.z) * 2.0);
       diffuseColor.rgb *= mix(vec3(1.0), 2.0 * c, ${k.toFixed(2)}); detH = dot(c, vec3(0.333));`);
   };
   m.customProgramCacheKey = () => `det${tx.uuid}${s}${k}${d}`;
@@ -703,18 +705,18 @@ const clHash = (x, y, z) => {
   let v = (Math.imul(x + 65536, 73856093) ^ Math.imul(y + 65536, 19349663) ^ Math.imul(z + 65536, 83492791)) >>> 0;
   v = (Math.imul(v, 747796405) + 2891336453) >>> 0; v = Math.imul(((v >>> ((v >>> 28) + 4)) ^ v) >>> 0, 277803737) >>> 0; return (((v >>> 22) ^ v) >>> 0) / 4294967295;
 };
+const clS = t => t * t * (3 - 2 * t), clL = (a, b, t) => a + (b - a) * t, clPx = (P, c, jj, ii) => P[(jj * CL.w + ((ii % CL.w) + CL.w) % CL.w) * 4 + c] / 255;   // module scope: no closures per call
 function clNoise(x, y, z) {
-  const ix = Math.floor(x), iy = Math.floor(y), iz = Math.floor(z), s = t => t * t * (3 - 2 * t), fx = s(x - ix), fy = s(y - iy), fz = s(z - iz), L = (a, b, t) => a + (b - a) * t;
-  return L(L(L(clHash(ix, iy, iz), clHash(ix + 1, iy, iz), fx), L(clHash(ix, iy + 1, iz), clHash(ix + 1, iy + 1, iz), fx), fy),
-           L(L(clHash(ix, iy, iz + 1), clHash(ix + 1, iy, iz + 1), fx), L(clHash(ix, iy + 1, iz + 1), clHash(ix + 1, iy + 1, iz + 1), fx), fy), fz);
+  const ix = Math.floor(x), iy = Math.floor(y), iz = Math.floor(z), fx = clS(x - ix), fy = clS(y - iy), fz = clS(z - iz);
+  return clL(clL(clL(clHash(ix, iy, iz), clHash(ix + 1, iy, iz), fx), clL(clHash(ix, iy + 1, iz), clHash(ix + 1, iy + 1, iz), fx), fy),
+           clL(clL(clHash(ix, iy, iz + 1), clHash(ix + 1, iy, iz + 1), fx), clL(clHash(ix, iy + 1, iz + 1), clHash(ix + 1, iy + 1, iz + 1), fx), fy), fz);
 }
 function clMapAt(x, y, z, out) {   // the map at Earth-fixed direction (x, y, z) (bilinear): out = [mean tau, top (m), cover]; zeros until loaded
   out[0] = out[1] = out[2] = 0; if (!CL.px) return out;
   const r = Math.hypot(x, y, z), u = (Math.atan2(-z / r, x / r) / (2 * Math.PI) + 0.5) * CL.w - 0.5, v = (0.5 - Math.asin(clamp(y / r, -1, 1)) / Math.PI) * CL.h - 0.5;
   const i = Math.floor(u), j = clamp(Math.floor(v), 0, CL.h - 2), a = u - i, b = clamp(v - j, 0, 1), P = CL.px;
   for (let c = 0; c < 3; c++) {
-    const g = (jj, ii) => P[(jj * CL.w + ((ii % CL.w) + CL.w) % CL.w) * 4 + c] / 255;
-    const s = (g(j, i) * (1 - a) + g(j, i + 1) * a) * (1 - b) + (g(j + 1, i) * (1 - a) + g(j + 1, i + 1) * a) * b;
+    const s = (clPx(P, c, j, i) * (1 - a) + clPx(P, c, j, i + 1) * a) * (1 - b) + (clPx(P, c, j + 1, i) * (1 - a) + clPx(P, c, j + 1, i + 1) * a) * b;
     out[c] = c === 0 ? 80 * s * s : c === 1 ? 16000 * s : s;
   }
   return out;
@@ -755,7 +757,9 @@ function earthMat() {
       vec3 d = normalize(vE); float la = asin(clamp(d.y, -1.0, 1.0)), lo = atan(-d.z, d.x);
       vec2 uv = vec2(lo / (2.0 * PI) + 0.5, la / PI + 0.5);
       vec3 alb = equi(uDay, uv).rgb;
-      float w = texture2D(uWater, vec2((degrees(lo) - uWB.y) / (uWB.w - uWB.y), (degrees(la) - uWB.x) / (uWB.z - uWB.x))).r;
+      vec2 ws = vec2(textureSize(uWater, 0)), wuv = ((vec2(degrees(lo), degrees(la)) - uWB.yx) / (uWB.wz - uWB.yx) * (ws - 1.0) + 0.5) / ws;   // grid nodes on texel centres
+      vec2 wdx = dFdx(uv), wdy = dFdy(uv); float u2 = fract(uv.x + 0.5), ax = dFdx(u2), ay = dFdy(u2); if (abs(ax) + abs(ay) < abs(wdx.x) + abs(wdy.x)) { wdx.x = ax; wdy.x = ay; }   // no mip seam at 180°
+      float w = textureGrad(uWater, wuv, wdx, wdy).r;
       vec3 n = normalize(vN); float mu = dot(d, uSunE), nl = max(dot(n, uSunE), 0.0);
       vec3 sun = uE * sunT(length(vE) * 0.001, mu);
       vec3 sky = uE * vec3(0.09, 0.13, 0.21) * smoothstep(-0.12, 0.25, mu);   // sky light: diffuse ≈ 15 % of the direct sun on a clear day, blue
@@ -763,10 +767,10 @@ function earthMat() {
       vec3 cm = clMapD(uv); float cT = 1.0;
       if (cm.z > 0.004 && mu > 0.0) { vec3 q = vE + uSunE * (0.5 * (cm.y + clBase(cm)) / max(mu, 0.1)); cT = clT(clTau(q, clMap(clUv(normalize(q)), vec2(0.0), vec2(0.0)), length(fwidth(vE)) * 0.001)); }
       vec3 c = alb * (sun * nl + sky) * cT * RECIPROCAL_PI;
-      if (w > 0.01) {   // water: GGX glint (roughness 0.25), Fresnel from 2 %
+      if (w > 0.01 && nl > 0.0) {   // water: GGX glint (roughness 0.25), Fresnel from 2 %
         vec3 v = normalize(uCamE - vE), h = normalize(v + uSunE); float nh = max(dot(n, h), 0.0), a2 = 0.0039, dd = nh * nh * (a2 - 1.0) + 1.0;
         float F = 0.02 + 0.98 * pow(1.0 - max(dot(v, h), 0.0), 5.0), D = a2 / (PI * dd * dd), Vs = 0.25 / max(dot(n, v), 0.05);
-        c += w * sun * nl * F * D * Vs;
+        c += w * sun * F * D * Vs;   // F D G E / (4 n·v): the BRDF's 1 / n·l cancels the irradiance cosine
       }
       float lights = equi(uNight, uv).r; c += vec3(1.0, 0.62, 0.32) * 0.35 * lights * lights * smoothstep(0.06, -0.10, mu);   // sodium-orange city light at night
       gl_FragColor = vec4(c, 1.0);
@@ -1270,6 +1274,8 @@ class Elevator {
   }
   inside(x, z, feet) { return x > this.x0 && x < this.x1 && z > this.z0 && z < this.z1 && Math.abs(feet - this.y) < 0.35; }
   update(dt) {   // trapezoidal run: accelerate, cruise, brake to stop level with the floor
+    if (this.v) { const s = Math.sign(this.v), stop = this.y + s * this.v * this.v / (2 * LIFT_A);   // a new target behind or inside the braking distance: the first level it can stop at
+      if (s * (this.target - stop) < -1e-3) this.target = (s > 0 ? this.levels.find(L => L >= stop) : this.levels.findLast(L => L <= stop)) ?? this.levels[s > 0 ? this.levels.length - 1 : 0]; }
     const d = this.target - this.y, ad = Math.abs(d);
     if (ad < 0.001) { if (this.v) { this.y = this.target; this.v = 0; this.sync(); } return 0; }
     const sp = Math.min(LIFT_V, Math.sqrt(2 * LIFT_A * ad), Math.abs(this.v) + LIFT_A * dt), dy = Math.sign(d) * Math.min(ad, Math.max(sp, 0.05) * dt);
@@ -1302,7 +1308,7 @@ function padAt(idx, oz) {
   for (const [x, z] of [[GX0, GZ0], [GX1 - 0.8, GZ0], [GX0, GZ1 - 0.8], [GX1 - 0.8, GZ1 - 0.8]]) box(MAT.struct, x, deck, z, x + 0.8, top, z + 0.8, true, 0.06);
   box(MAT.struct, GX0, top, GZ0, GX1, top + 0.4, GZ1);  // roof
   for (let k = 0; k < lv.length; k++) {   // X-braced faces: a steel lattice tower, one X per storey and face (column centre lines)
-    const ya = lv[k], yb = k + 1 < lv.length ? lv[k + 1] : top, a = GX0 + 0.4, c = GX1 - 0.4, d = GZ0 + 0.4, e = GZ1 - 0.4;
+    const ya = lv[k], yb = k + 1 < lv.length ? lv[k + 1] : top, a = GX0 + 0.125, c = GX1 - 0.125, d = GZ0 + 0.125, e = GZ1 - 0.125;   // on the columns' outer faces: clear of the stairs and the walkable edge
     for (const [p, q, r, u] of [[a, d, c, d], [a, e, c, e], [a, d, a, e], [c, d, c, e]]) { member(MAT.struct, p, ya, q, r, yb, u, 0.25); member(MAT.struct, r, ya, u, p, yb, q, 0.25); }
   }
   for (const y of [top + 0.6, lv[7]]) for (const [x, z] of [[GX0, GZ0], [GX1, GZ0], [GX0, GZ1], [GX1, GZ1]]) C.beacons.push(x, y, z);
@@ -1368,6 +1374,7 @@ function padAt(idx, oz) {
     rail(stairH[1], stairH[2], stairH[1], stairH[3], L);
   }
   for (let k = 0; k < lv.length - 1; k++) stairs(stairH[0], stairH[1], stairH[2], stairH[3], lv[k], lv[k + 1]);
+  rail(stairH[0], stairH[3], (stairH[0] + stairH[1]) / 2, stairH[3], lv[lv.length - 1]);   // top level: no flight above, rail the stairwell's open edge
   const lift = new Elevator(elevH[0], elevH[1], elevH[2], elevH[3], lv, -1, ['x0', 'x1', 'z1']);
   // crew access arm: rebuilt by setArm() for the craft standing on this pad (walkway, rails, canopy, gate)
   const arm = { group: new THREE.Group(), gateGroup: new THREE.Group(), on: false, boxes: [], gates: [] };
@@ -1420,7 +1427,7 @@ function buildComplex() {
   box(MAT.struct, BX - bx - 1, -1, BZ - bz - 1, BX - bx, bh, BZ + bz + 1);
   box(MAT.struct, BX - bx, -1, BZ - bz - 1, ex, bh, BZ - bz); box(MAT.struct, BX - bx, -1, BZ + bz, ex, bh, BZ + bz + 1);
   for (const [z0, z1] of [[BZ - bz - 1, BZ - 0.6], [BZ + 0.6, BZ + bz + 1]]) box(MAT.struct, ex, -1, z0, ex + 1, wy0, z1);   // under the sills
-  box(MAT.struct, ex, wy1, BZ - bz - 1, ex + 1, bh, BZ + bz + 1); box(MAT.struct, ex, 2.1, BZ - 0.6, ex + 1, wy1, BZ + 0.6);   // over the windows, door lintel
+  box(MAT.struct, ex, wy1, BZ - bz - 1, ex + 1, bh, BZ + bz + 1); box(MAT.struct, ex, fl + 2.1, BZ - 0.6, ex + 1, wy1, BZ + 0.6);   // over the windows, door lintel (2.1 m clear)
   for (const [z0, z1] of [[BZ - bz - 1, WIN[0][0]], [WIN[0][1], BZ - 0.6], [BZ + 0.6, WIN[1][0]], [WIN[1][1], BZ + bz + 1]]) box(MAT.struct, ex, wy0, z0, ex + 1, wy1, z1);   // piers
   box(MAT.struct, BX - bx - 1, bh, BZ - bz - 1, ex + 1, bh + 1.5, BZ + bz + 1);
   for (const [z0, z1] of WIN) {   // laminated glass in bronze frames (mullions every 1.1 m), oak sills
@@ -1437,8 +1444,8 @@ function buildComplex() {
   lin(BX - bx, BZ + bz - 0.02, ex, BZ + bz, wy0, bh); wain(BX - bx, BZ + bz - 0.03, ex, BZ + bz);
   lin(ex - 0.02, BZ - bz, ex, BZ + bz, wy1, bh); for (const [z0, z1] of [[BZ - bz, BZ - 0.6], [BZ + 0.6, BZ + bz]]) wain(ex - 0.03, z0, ex, z1);
   for (const [z0, z1] of [[BZ - bz, WIN[0][0]], [WIN[0][1], BZ - 0.6], [BZ + 0.6, WIN[1][0]], [WIN[1][1], BZ + bz]]) lin(ex - 0.02, z0, ex, z1, wy0, wy1);
-  for (const z of [BZ - 0.68, BZ + 0.6]) box(MAT.desk, ex - 0.06, fl, z, ex, 2.18, z + 0.08, false);   // door casing
-  box(MAT.desk, ex - 0.06, 2.1, BZ - 0.68, ex, 2.18, BZ + 0.68, false);
+  for (const z of [BZ - 0.68, BZ + 0.6]) box(MAT.desk, ex - 0.06, fl, z, ex, fl + 2.18, z + 0.08, false);   // door casing
+  box(MAT.desk, ex - 0.06, fl + 2.1, BZ - 0.68, ex, fl + 2.18, BZ + 0.68, false);
   addGeo(MAT.ceil, new THREE.PlaneGeometry(2 * bx, 2 * bz).rotateX(Math.PI / 2).translate(BX, bh - 0.005, BZ));
   addGeo(MAT.carpet, new THREE.PlaneGeometry(2 * bx, 2 * bz).rotateX(-Math.PI / 2).translate(BX, fl + 0.003, BZ));
   for (const x of [BX - 7, BX - 2, BX + 3, BX + 7.5]) for (const dz of [-3, 3]) addGeo(MAT.lightp, new THREE.PlaneGeometry(1.2, 0.6).rotateX(Math.PI / 2).translate(x, bh - 0.012, BZ + dz));
@@ -1608,7 +1615,7 @@ def('eng.sl.3.75', { name: 'Sea-level engine cluster (9 × Merlin class)', tab: 
 def('eng.vac.1.25', { name: 'Vacuum engine (RL-10 class, LH2/LOX)', tab: 1, d: 1.25, h: 2.3, mat: 'engine', kind: 'vac', nodes: 'tb', bell: 0.6, dry: 300, eng: { thrVac: 110e3, ispVac: 465, ispSL: 200, minThr: 0.6, gimbal: 4 * D2R, ign: 15, fuel: 'hydrolox', rRoll: 0 } });
 def('eng.vac.2.5', { name: 'Vacuum engine (J-2 class, LH2/LOX)', tab: 1, d: 2.5, h: 3.4, mat: 'engine', kind: 'vac', nodes: 'tb', bell: 1.0, dry: 1790, eng: { thrVac: 1033e3, ispVac: 421, ispSL: 200, minThr: 0.6, gimbal: 7 * D2R, ign: 2, fuel: 'hydrolox', rRoll: 0 } });
 def('eng.vac.3.75', { name: 'Vacuum engine (Merlin-Vac class)', tab: 1, d: 3.75, h: 3.2, mat: 'engine', kind: 'vac', nodes: 'tb', bell: 1.6, dry: 490, eng: { thrVac: 981e3, ispVac: 348, ispSL: 180, minThr: 0.39, gimbal: 5 * D2R, ign: 4, fuel: 'kerolox', rRoll: 0 } });
-def('srb.1.25', { name: 'Solid rocket booster (GEM-40 class)', tab: 1, d: 1.25, h: 11, mat: 'tank', kind: 'srb', nodes: 't', surf: 1, bell: 0.4, ptype: 'solid', prop: 11800, dry: 1300, eng: { thrVac: 556e3, ispVac: 274, ispSL: 245, minThr: 1, gimbal: 0, fuel: 'solid', solid: 1, rRoll: 0 } });
+def('srb.1.25', { name: 'Solid rocket booster (GEM-40 class)', tab: 1, d: 1.25, h: 11, mat: 'tank', kind: 'srb', nodes: 't', surf: 1, bell: 0.4, ptype: 'solid', prop: 11800, dry: 1300, eng: { thrVac: 499e3, ispVac: 274, ispSL: 245, minThr: 1, gimbal: 0, fuel: 'solid', solid: 1, rRoll: 0 } });
 def('srb.s', { name: 'Solid motor, sounding (Black Brant class)', tab: 1, d: 0.6, sz: 1.25, h: 5.3, mat: 'tank', kind: 'srb', nodes: 't', surf: 1, bell: 0.25, ptype: 'solid', prop: 1000, dry: 280, eng: { thrVac: 80e3, ispVac: 248, ispSL: 225, minThr: 1, gimbal: 0, fuel: 'solid', solid: 1, rRoll: 0 } });
 def('rcs.quad', { name: '4-way RCS (400 N per nozzle)', tab: 1, mat: 'engine', kind: 'rcs', radial: 1, dry: 20, rcs: { F: 400, n: 4, isp: 220 } });
 def('mono.rad', { name: 'Radial monoprop tank', tab: 1, mat: 'tank', kind: 'sphere', radial: 1, mono: 270, dry: 40 });
@@ -1689,7 +1696,8 @@ function tplGeo(t) {
         cyl('carbon', 0.25, 0.3, 0.14, y - 0.14, x, z, 16, true); bell('nozzle', 0.22, t.bell, y - 0.1, 0, x, z, 20); ggDuct(0.22, t.bell, y - 0.1, 0, x, z, i < 0 ? Math.PI / 8 : a); } break; }
     case 'vac': { const rt = 0.3 * t.bell / 1.6 + 0.1, y = h - 0.5; cyl('steel', 0.35, 0.35, 0.5, y, 0, 0, 24); tpump(rt, y - 0.05, 0.4, 0);   // dark regen section, then the radiatively cooled niobium extension
       bell('niobium', rt, t.bell, y, 0, 0, 0, 40, 0.7, 'nozzle'); ggDuct(rt, t.bell, y, 0, 0, 0, 0, 0.62); break; }
-    case 'srb': cyl('paint', r, r, h - 2.2, 0.7); for (let i = 1; i < 4; i++) cyl('steel', r + 0.012, r + 0.012, 0.08, 0.7 + (h - 2.2) * i / 4 - 0.04, 0, 0, 48, true);   // field joints between the segments add('paint', LATHE([[0, h], [r * 0.3, h - 0.3], [r * 0.8, h - 1.0], [r, h - 1.5], [0, h - 1.5]])); bell('carbon', 0.25, t.bell, 0.7, 0); break;
+    case 'srb': cyl('paint', r, r, h - 2.2, 0.7); for (let i = 1; i < 4; i++) cyl('steel', r + 0.012, r + 0.012, 0.08, 0.7 + (h - 2.2) * i / 4 - 0.04, 0, 0, 48, true);   // field joints between the segments
+      add('paint', LATHE([[0, h - 1.5], [r, h - 1.5], [r * 0.8, h - 1.0], [r * 0.3, h - 0.3], [0, h]])); bell('carbon', 0.25, t.bell, 0.7, 0); break;   // nose cap, nozzle
     case 'nose': { const L = h, rho = (r * r + L * L) / (2 * r), p = [];   // tangent ogive
       for (let i = 0; i < 16; i++) { const y = L * i / 16; p.push([Math.sqrt(rho * rho - y * y) - rho + r, y]); }
       add('paint', LATHE([...p, [0, h], [0, 0]])); break; }
@@ -1709,7 +1717,7 @@ function tplGeo(t) {
       break; }
     case 'cm': for (const c of CMX) add(c.k, c.g.clone()); break;   // the scans: hull, windows, cabin
     case 'hab': cyl('mli', r, r, h, 0); rbox('mli', 1.4, 2.4, 1.4, r + 0.5, 1.6, 0, 0.25); cabinGeo(t.kind, add, [[r, 0], [r, h]]); break;
-    case 'cupola': add('mli', LATHE([[0, 0], [r, 0], [r * 0.6, h * 0.8], [r * 0.4, h], [0, h]], 7)); break;
+    case 'cupola': add('mli', LATHE([[0, 0], [r, 0], [r * 0.6, h * 0.8], [r * 0.4, h], [0, h]], 6)); break;   // six side windows: hexagonal
     case 'dock': cyl('alu', r * 0.7, r, h * 0.6, 0); cyl('alu', r * 0.7, r * 0.7, h * 0.4, h * 0.6, 0, 0, 48, true); break;
     case 'shield': add('pica', LATHE([[0, 0.05], [r * 0.6, 0.02], [r, 0], [r, h * 0.5], [r * 0.95, h], [0, h]])); break;
     case 'sep': rbox('alu', 0.35, 0.6, 0.35, 0.175, 0, 0); break;
@@ -1733,7 +1741,7 @@ function tplGeo(t) {
       const hull = new THREE.Vector3(0.04, 0.2 - 0.62 * h, 0), knee = at(0.68), mid = hull.clone().lerp(knee, 0.55);   // telescoping damper strut: cylinder, then the piston rod
       rod('alu', hull, mid, 0.06); rod('steel', mid, knee, 0.038); add('alu', new THREE.SphereGeometry(0.07, 12, 8).translate(knee.x, knee.y, 0));
       const ft = at(1);   // foot: a dished pad on a ball socket
-      add('alu', LATHE([[0, -0.08], [0.3, -0.08], [0.35, -0.04], [0.33, 0.02], [0.1, 0.06], [0.09, 0.12], [0, 0.12]], 32).translate(ft.x, ft.y + 0.03, 0)); break; }
+      add('alu', LATHE([[0, -0.08], [0.3, -0.08], [0.35, -0.04], [0.33, 0.02], [0.1, 0.06], [0.09, 0.12], [0, 0.12]], 32).translate(ft.x, ft.y + 0.08, 0)); break; }   // pad bottom on the contact point
     case 'solar': box('alu', 0.4, 0.1, 0.1, 0.2, 0, 0); box('cell', 4.0, 1.2, 0.04, 2.4, 0, 0); break;
     case 'batt': rbox('alu', 0.25, 0.5, 0.4, 0.125, 0, 0); break;
   }
@@ -1916,7 +1924,8 @@ function compileCraft(craft) {
   let ymin = Infinity; for (const p of P) ymin = Math.min(ymin, partSpan(p)[0]);
   const parts = P.map((p, i) => {
     const t = T[p.t], y = p.y - ymin;
-    const cy = t.radial ? y : y + t.h / 2, ox = t.radial ? Math.cos(p.ry || 0) * 0.4 : 0, oz = t.radial ? -Math.sin(p.ry || 0) * 0.4 : 0;
+    const lo = t.leg ? [0.1 + 0.5 * t.leg * Math.sin(0.32), 0.2 - 0.5 * t.leg * Math.cos(0.32)] : [0.4, 0];   // a leg's mass at its middle, hanging out and down from the hinge
+    const cy = t.radial ? y + lo[1] : y + t.h / 2, ox = t.radial ? Math.cos(p.ry || 0) * lo[0] : 0, oz = t.radial ? -Math.sin(p.ry || 0) * lo[0] : 0;
     return { i, t: p.t, tp: t, x: p.x, y, z: p.z, ry: p.ry || 0, h: t.h, d: t.radial ? 0.6 : t.d, dry: t.dry, g: chunk[i],
       cx: p.x + ox, cy, cz: p.z + oz, prop: t.prop || 0, mono0: t.mono || 0, eng: t.eng, rcs: t.rcs, lit: false, state: '',
       out: 0, ign: t.eng?.ign || 0, fire: false, stuck: -1, stuckT: 0, outA: 0 };   // failures: engines out of n, ignitions left, valve stuck at a level until stuckT
@@ -2075,12 +2084,12 @@ function craftProps() {   // geometry-dependent values: recomputed when parts ch
   for (const p of vessel.parts) {
     const t = p.tp, [a, b] = p.i >= 0 ? partSpan({ t: p.t, y: p.y }) : [p.y, p.y + p.h];
     ymin = Math.min(ymin, a); ymax = Math.max(ymax, b);
-    if (p.inFairing !== undefined && vessel.chunks[p.inFairing] && vessel.parts.some(q => q.g === p.inFairing)) continue;   // shielded by the shell
+    if (t.strut) struts++; if (t.leg) leg = Math.max(leg, t.leg);
+    crew += t.crew || 0; if (t.control) control++; draw += t.draw || 0;   // crew, command and power count under a fairing too
+    if (p.inFairing !== undefined && vessel.chunks[p.inFairing] && vessel.parts.some(q => q.g === p.inFairing)) continue;   // shielded by the shell: no aero
     if (!t.radial) { if (Math.hypot(p.x, p.z) < 0.1) R = Math.max(R, p.d / 2); else front += Math.PI * (p.d / 2) ** 2; if (!top || b > top.b) top = { b, p }; if (!bot || a < bot.a) bot = { a, p }; }
     const w = t.fin ? 0 : t.radial ? 0.15 : 1.1 * p.d * p.h;   // crossflow weight (fins act through their lift slope)
     sw += w; swx += w * p.cx; swy += w * p.cy; swz += w * p.cz;
-    if (t.strut) struts++; if (t.leg) leg = Math.max(leg, t.leg);
-    crew += t.crew || 0; if (t.control) control++; draw += t.draw || 0;
   }
   front += Math.PI * R * R;
   // axial drag: ogive nose 0.35, blunt top 0.8; tail-first: heat shield 1.3 (Apollo / Dragon class), engine base 1.0
@@ -2137,7 +2146,8 @@ const debris = [];
 function separate(set) {   // drop chunks and every chunk below them
   const all = dropSet(new Set(set));
   const gone = vessel.parts.filter(p => all.has(p.g)); if (!gone.length) return;
-  for (const p of gone) if (p.canopy) p.canopy.visible = false;
+  for (const p of gone) { if (p.canopy) p.canopy.visible = false; vessel.ecMax -= (p.tp.ec || 0) * 3.6e6; }   // dropped batteries take their charge
+  vessel.ec = Math.min(vessel.ec, vessel.ecMax);
   vessel.parts = vessel.parts.filter(p => !all.has(p.g));
   const sh = gone.length === 1 && gone[0].t === 'shell' ? gone[0] : null;
   if (sh) {   // fairing: two clamshell halves spring apart sideways, clear of the payload
@@ -2218,7 +2228,8 @@ function landGuide(st, up, u, h, aMax, aMin, g, off, kd, alt0, R0) {   // R0: ra
   } else {
     const aV = Math.max(g + 2 * (vdown - vt), 0);
     _lgh.copy(u).addScaledVector(up, vdown).multiplyScalar(-0.8); if (off) _lgh.addScaledVector(off, -0.05 * clamp((h - 20) / 60, 0, 1));   // seek the target high up; the last 20 m only null the drift
-    const hl = _lgh.length(), hmax = aV * (kd ? 0.27 : 0.58);   // tilt up to 15° in air, 30° in vacuum (weak gravity, little vertical thrust to lean) if (hl > hmax) _lgh.multiplyScalar(hmax / hl);
+    const hl = _lgh.length(), hmax = aV * (kd ? 0.27 : 0.58);   // tilt up to 15° in air, 30° in vacuum (weak gravity, little vertical thrust to lean)
+    if (hl > hmax) _lgh.multiplyScalar(hmax / hl);
     LG.dir.copy(up).multiplyScalar(aV).add(_lgh); const al = LG.dir.length();
     if (al < 1e-6) { LG.dir.copy(up); LG.thr = 0; } else { LG.dir.divideScalar(al); LG.thr = al / aMax; }
   }
@@ -2395,7 +2406,7 @@ function landAssist() {   // every tick: the player's vessel under landing guida
   if (vessel.status !== 'flight') { vessel.assist = null; return; }
   const p = P0 * atmosphere(rm - RE) / RHO0; let F = 0, Fmin = 0;
   for (const e of vessel.parts) if (e.eng && e.lit && !e.eng.solid && e.out < (e.eng.n || 1) && vessel.pool[e.g + ':' + e.eng.fuel] > 0) {
-    const f = e.eng.thrVac * (e.eng.ispVac + (e.eng.ispSL - e.eng.ispVac) * Math.min(p / P0, 1)) / e.eng.ispVac; F += f; Fmin += f * e.eng.minThr;
+    const n = e.eng.n || 1, f = (n - e.out) / n * e.eng.thrVac * (e.eng.ispVac + (e.eng.ispSL - e.eng.ispVac) * Math.min(p / P0, 1)) / e.eng.ispVac; F += f; Fmin += f * e.eng.minThr;   // engines out give nothing
   }
   if (!F) { vessel.assist = null; vessel.throttle = 0; return note('Landing assist: no lit throttleable engine with propellant — off'); }
   const lift = vessel.com.y - vessel.ymin, mx = r[0] - MOON.r[0], my = r[1] - MOON.r[1], mz = r[2] - MOON.r[2], mr = Math.hypot(mx, my, mz);
@@ -2767,7 +2778,7 @@ function aeroTorque(rho, ux, uy, uz, u) {   // body frame: slender-body nose for
   const Q = 0.5 * rho * u * u, ub = _c.set(ux, uy, uz).applyQuaternion(_q.copy(vessel.q).invert()), lat = Math.hypot(ub.x, ub.z);
   if (lat > 1e-6) {
     const sa = lat / u, lx = -ub.x / lat, lz = -ub.z / lat;
-    if (!(vessel.capRs && ub.y < 0)) { const fn = Q * 2 * vessel.noseA * sa; push(0, vessel.noseY, 0, lx * fn, 0, lz * fn); }
+    if (!(vessel.capRs && ub.y < 0)) { const fn = Q * 2 * vessel.noseA * sa; push(0, ub.y > 0 ? vessel.noseY : vessel.ymin, 0, lx * fn, 0, lz * fn); }   // at the leading end (engines first: the base)
     const fc = Q * vessel.sideW * sa * sa; push(vessel.cop.x, vessel.cop.y, vessel.cop.z, lx * fc, 0, lz * fc);
     for (const f of vessel.fins) { const ff = Q * f.tp.fin.area * f.tp.fin.k * sa; push(f.cx, f.cy, f.cz, lx * ff, 0, lz * ff); }
   }
@@ -2803,6 +2814,7 @@ function power(dt) {   // electric charge: batteries, solar arrays (sunlit, outs
 }
 
 function step(dt) {
+  if (vessel.status === 'destroyed') { attach(); vessel.thrust = 0; vessel.gNow = 0; vessel.aP.set(0, 0, 0); return; }   // the wreck: nothing burns, it stays put
   massProps(true); if (creFlight()) vessel.creative = true;
   const r = vessel.r, rm = Math.hypot(r[0], r[1], r[2]), alt = rm - RE, rho = atmosphere(alt), p = P0 * rho / RHO0;
   const F = engines(p); if (FAIL.on && F > 0) failTick(dt);
@@ -2822,7 +2834,6 @@ function step(dt) {
     } else if (st !== 'pad' && F * PH.axis.dot(_a.set(_bR[0], _bR[1], _bR[2]).divideScalar(br)) > weight) vessel.status = 'flight';
     vessel.aP.set(_bR[0], _bR[1], _bR[2]).multiplyScalar(CRE.zeroG ? 0 : bm / (br * br * br)); vessel.gNow = vessel.aP.length() / G0; return;   // held up by the ground: its weight felt
   }
-  if (st === 'destroyed') { attach(); vessel.thrust = 0; vessel.gNow = 0; vessel.aP.set(0, 0, 0); return; }
   if (st !== 'flight') return;
   // control authority: gimbal, fins (scale with dynamic pressure), RCS. Needs a command part; a drone needs power, SAS always does.
   const sx = vessel.v[0] - OMEGA * r[2], sy = vessel.v[1], sz = vessel.v[2] + OMEGA * r[0];   // surface-relative
@@ -2934,11 +2945,11 @@ function moonContact() {   // touchdown on the Moon: LOLA height under each end 
   }
 }
 function destroy(why) {   // the wreck site rides the body under it (else the frozen inertial point sweeps over the turning ground at up to 465 m/s)
-  sndHit('boom'); vessel.status = 'destroyed'; vessel.msgDestroy = why; vessel.root.visible = false; vessel.assist = null; vessel.throttle = 0; vessel.w.set(0, 0, 0);
+  sndHit('boom'); vessel.status = 'destroyed'; vessel.msgDestroy = why; vessel.root.visible = false; vessel.assist = null; vessel.throttle = 0;   // fragments keep the vehicle's velocity and spin (wreckBreak before the pin)
   const r = vessel.r; vessel.body = relTo(r, vessel.v).moon ? 'moon' : 'earth';
   if (vessel.body === 'moon') { vessel.qE.copy(MOON.qi).multiply(vessel.q); vessel.ecef.set(r[0] - MOON.r[0], r[1] - MOON.r[1], r[2] - MOON.r[2]).applyQuaternion(MOON.qi); }
   else { vessel.qE.copy(earthQi).multiply(vessel.q); vessel.ecef.set(r[0], r[1], r[2]).applyQuaternion(earthQi); }
-  attach(); wreckBreak(); cabWinEnd(); CAB.on = false; camDist = Math.max(camDist, 1.5 * WRECK.fire.D, 150);   // thrown to the outside view, back far enough to see it
+  wreckBreak(); vessel.w.set(0, 0, 0); attach(); cabWinEnd(); CAB.on = false; camDist = Math.max(camDist, 1.5 * WRECK.fire.D, 150);   // thrown to the outside view, back far enough to see it
   note(why + ' — Backspace to revert');
 }
 
@@ -3969,7 +3980,7 @@ function quicksave() {
   const S = { ver: 2, simT, craft: LAUNCH_CRAFT, myPad, gs: [...on], stageIdx: vessel.stageIdx, status: vessel.status, body: vessel.body, r: [...vessel.r], v: [...vessel.v], q: vessel.q.toArray(),
     w: vessel.w.toArray(), ecef: vessel.ecef.toArray(), qE: vessel.qE.toArray(), throttle: vessel.throttle, sas: vessel.sas, sasOn: vessel.sasOn, rcsOn: vessel.rcsOn,
     pool: vessel.pool, mono: vessel.mono, ec: vessel.ec, maxQ: vessel.maxQ, releaseT: vessel.releaseT,
-    assist: vessel.assist && { phase: vessel.assist.phase, stageAt: vessel.assist.stageAt, n: vessel.assist.n?.toArray(), alt: vessel.assist.alt, xfer: vessel.assist.xfer || '' }, dvUsed: vessel.dvUsed, maxAlt: vessel.maxAlt, minMoonAlt: Math.min(vessel.minMoonAlt, 1e12), moonLanded: vessel.moonLanded, flight: vessel.flight, creative: vessel.creative, ps: all.map(p => [p.lit ? 1 : 0, p.state || '', p.fill || 0, p.T, p.abl, p.out, p.ign]) };
+    assist: vessel.assist && { phase: vessel.assist.phase, stageAt: vessel.assist.stageAt, n: vessel.assist.n?.toArray(), alt: vessel.assist.alt, xfer: vessel.assist.xfer || '', mcc: vessel.assist.mcc || 0 }, dvUsed: vessel.dvUsed, maxAlt: vessel.maxAlt, minMoonAlt: Math.min(vessel.minMoonAlt, 1e12), moonLanded: vessel.moonLanded, flight: vessel.flight, creative: vessel.creative, ps: all.map(p => [p.lit ? 1 : 0, p.state || '', p.fill || 0, p.T, p.abl, p.out, p.ign]) };
   try { localStorage.setItem(QS_KEY, JSON.stringify(S)); note('Quicksaved — F9 to load'); } catch { note('Quicksave failed: storage full'); }
 }
 function quickload() {
@@ -3978,19 +3989,26 @@ function quickload() {
   const okV = (a, n) => Array.isArray(a) && a.length === n && finite(a);
   if (!S || S.ver !== 2 || !['earth', 'moon'].includes(S.body) || !craftValid(S.craft) || !Number.isFinite(S.simT) || !okV(S.r, 3) || !okV(S.v, 3) || !okV(S.q, 4) || !okV(S.w, 3) || !okV(S.ecef, 3) || !okV(S.qE, 4)
     || !['flight', 'landed', 'splashed', 'pad'].includes(S.status) || !Number.isInteger(S.stageIdx) || !Array.isArray(S.gs) || !S.gs.length || !Array.isArray(S.ps)
-    || !S.pool || typeof S.pool !== 'object' || !S.mono || typeof S.mono !== 'object') return note('No usable quicksave — F5 in flight');
-  LAUNCH_CRAFT = S.craft; myPad = S.myPad || 0; simT = S.simT; updateEarth();
+    || !S.pool || typeof S.pool !== 'object' || !S.mono || typeof S.mono !== 'object' || !Object.values(S.pool).every(Number.isFinite) || !Object.values(S.mono).every(Number.isFinite)
+    || S.stageIdx < 0 || S.stageIdx > compileCraft(S.craft).nStages) return note('No usable quicksave — F5 in flight');
+  const fl = Number.isInteger(S.flight) ? S.flight : 0;   // career: a recovered vehicle cannot fly again, and reloading this same flight refunds nothing
+  if (CAR.on && fl && CAR.rec.includes(fl)) return note('That vehicle was already recovered — no quickload');
+  if (CAR.on && fl && vessel.flight === fl) vessel.flight = 0;
+  TLI.gen = null;
+  LAUNCH_CRAFT = S.craft; myPad = S.myPad === 1 ? 1 : 0; simT = S.simT; updateEarth();
   resetVessel();
   const keep = new Set(S.gs);
   for (const g in vessel.groups) if (!keep.has(+g)) { vessel.inner.remove(vessel.groups[g]); vessel.groups[g].traverse(o => o.geometry?.dispose()); delete vessel.groups[g]; }
-  vessel.parts = vessel.parts.filter(p => keep.has(p.g));
+  vessel.parts = vessel.parts.filter(p => keep.has(p.g)); vessel.ecMax = 0; for (const p of vessel.parts) vessel.ecMax += (p.tp.ec || 0) * 3.6e6;
   vessel.craft.parts.forEach((p, i) => { const a = S.ps[i]; if (!a) return; p.lit = !!a[0]; p.state = a[1]; p.fill = a[2]; p.T = a[3]; p.abl = a[4]; p.out = Math.max(0, a[5] | 0); p.ign = Number.isInteger(a[6]) ? a[6] : p.ign; });
-  Object.assign(vessel, { stageIdx: S.stageIdx, status: S.status, body: S.body, throttle: S.throttle, sas: S.sas, sasOn: S.sasOn, rcsOn: S.rcsOn, pool: S.pool, mono: S.mono, ec: S.ec, maxQ: S.maxQ, releaseT: S.releaseT });
+  Object.assign(vessel, { stageIdx: S.stageIdx, status: S.status, body: S.body, throttle: clamp(+S.throttle || 0, 0, 1), sas: S.sas, sasOn: S.sasOn === true, rcsOn: S.rcsOn === true, pool: S.pool, mono: S.mono, ec: clamp(+S.ec || 0, 0, vessel.ecMax), maxQ: +S.maxQ || 0, releaseT: Number.isFinite(S.releaseT) ? S.releaseT : -1 });
   vessel.r.set(S.r); vessel.v.set(S.v); vessel.q.fromArray(S.q); vessel.w.fromArray(S.w); vessel.ecef.fromArray(S.ecef); vessel.qE.fromArray(S.qE);
   vessel.assist = S.assist && typeof S.assist.phase === 'string' ? { phase: S.assist.phase, stageAt: +S.assist.stageAt || -1, dir: new THREE.Vector3(),
-    n: okV(S.assist.n, 3) ? new THREE.Vector3().fromArray(S.assist.n) : new THREE.Vector3(0, 1, 0), alt: +S.assist.alt || 200e3, xfer: S.assist.xfer === 'gto' || S.assist.xfer === 'moon' ? S.assist.xfer : '' } : null;
-  vessel.dvUsed = +S.dvUsed || 0; vessel.maxAlt = +S.maxAlt || 0; vessel.minMoonAlt = +S.minMoonAlt || Infinity; vessel.moonLanded = S.moonLanded === true; vessel.flight = Number.isInteger(S.flight) ? S.flight : 0; vessel.creative = S.creative === true;
+    n: okV(S.assist.n, 3) ? new THREE.Vector3().fromArray(S.assist.n) : new THREE.Vector3(0, 1, 0), alt: +S.assist.alt || 200e3, xfer: S.assist.xfer === 'gto' || S.assist.xfer === 'moon' ? S.assist.xfer : '', mcc: +S.assist.mcc || 0 } : null;
+  vessel.dvUsed = +S.dvUsed || 0; vessel.maxAlt = +S.maxAlt || 0; vessel.minMoonAlt = S.minMoonAlt < 1e12 ? +S.minMoonAlt : Infinity; vessel.moonLanded = S.moonLanded === true; vessel.flight = Number.isInteger(S.flight) ? S.flight : 0; vessel.creative = S.creative === true;
   craftProps(); if (vessel.status !== 'flight') attach();
+  const A = vessel.assist;   // a transfer in progress: its node and planner are not saved, so plan again from here
+  if (A && (A.phase === 'plan' || A.phase === 'node')) { if (A.mcc) { A.phase = 'wait'; A.mcc = simT; } else xferPlan(A, elements(vessel.r, vessel.v)); }
   mode = 'flight'; note('Quickloaded');
 }
 // =============================================================== career budget (toggle on the mission board; off = sandbox)
@@ -4274,7 +4292,7 @@ function contractWindow(c) {   // launch window time for plane contracts (recomp
 }
 function boardToggle() {
   if (renderer.xr.isPresenting) {   // VR: each press takes the next offer
-    const L = contracts(); MIS.sel = (MIS.sel + 1) % L.length; missionAccept(L[MIS.sel]); return;
+    const L = contracts(); missionAccept(L[MIS.sel % L.length]); MIS.sel = (MIS.sel + 1) % L.length; return;   // first press: the first offer
   }
   if (boardEl.style.display === 'flex') { boardEl.style.display = 'none'; return; }
   document.exitPointerLock(); boardDraw(); boardEl.style.display = 'flex';
@@ -4304,7 +4322,7 @@ function boardDraw() {
     if (r) el('div', 'm', `Your best: ${r.score} points${r.dv ? ` · Δv ${r.dv} m/s` : ''}`, card);
     const row = el('div', 'row', undefined, card);
     btn(act ? 'Accepted' : 'Accept', () => { missionAccept(c); boardDraw(); }, row, act ? '' : 'pri');
-    if (w !== null && isFinite(w) && w - simT > 90) btn('Wait for window', () => { if (pre()) return note('Only before launch'); if (NET.live && !NET.host) return note('The host sets the clock');
+    if (w !== null && isFinite(w) && w - simT > 90) btn('Wait for window', () => { if (pre()) return note('Only before launch'); if (NET.live && !NET.host) return note('The host sets the clock'); if (NET.live && NET.vs?.vs === 'flight') return note('The other player is flying — wait until they are down');
       missionAccept(c); simT = w - 60; updateEarth(); if (vessel.status === 'pad') attach(); note('Window in 60 s — board and press G'); boardDraw(); }, row);
   }
   el('h2', '', 'Game mode');
@@ -4498,7 +4516,7 @@ function netRx(m) {
       simT = m.T; updateEarth(); myPad = 1;
       if (vessel.status === 'pad') resetVessel();
       if (mode === 'foot') travel(1);
-    }
+    } else if (myPad) { myPad = 0; if (vessel.status === 'pad') resetVessel(); }   // the host flies from pad A (also after an earlier game as a joiner)
     remoteCraft(m.craft);
     NET.status = (NET.host ? 'hosting ' : 'joined ') + NET.code; note('Player connected (' + NET.remDev.toUpperCase() + ')');
   } else if (m.t === 'ps') netPose(m);
@@ -4657,7 +4675,7 @@ function limbIK(B, upper, lower, end, root, target, pole, bindUp, parentW, endW)
   B[lower].quaternion.copy(IK.qU).invert().multiply(IK.qL);
   B[end].quaternion.copy(IK.qL).invert().multiply(endW);
 }
-const BIND_FWD = new THREE.Vector3(0, 0, -1), BIND_BACK = new THREE.Vector3(0, 0, 1), QX90 = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), Math.PI / 2);
+const BIND_FWD = new THREE.Vector3(0, 0, -1), BIND_BACK = new THREE.Vector3(0, 0, 1);
 const GRIP_WRIST = new THREE.Vector2(0.035, 0.08);   // wrist in a WebXR grip space: toward the back of the hand (x, sign by hand) and up the arm (y)
 const AW = { chest: new THREE.Quaternion(), arm: new THREE.Quaternion(), hand: new THREE.Quaternion(), tg: new THREE.Vector3(), cp: new THREE.Vector3(), root: new THREE.Vector3() };
 function avatarPose(av, x, feet, z, headPos, headQ, hands, dt, seat = null) {   // feet, head pose, hands ([left, right] grip poses or null) in the avatar's parent frame; seat: sit there
@@ -4716,7 +4734,7 @@ function avatarPose(av, x, feet, z, headPos, headQ, hands, dt, seat = null) {   
     const hand = hands?.[hi];
     if (hand) {
       AW.tg.set(side * GRIP_WRIST.x, GRIP_WRIST.y, 0).applyQuaternion(AW.hand.fromArray(hand, 3)).add(AV.c.fromArray(hand)).sub(AV.d.set(x, feet, z));   // the wrist, from the grip pose
-      limbIK(B, 'arm' + s1, 'fore' + s1, 'hand' + s1, sh, AW.tg, AV.pole.set(side * 0.6, -0.4, 0.7).applyQuaternion(yq), BIND_BACK, chestW, AW.hand.fromArray(hand, 3).multiply(QX90));
+      limbIK(B, 'arm' + s1, 'fore' + s1, 'hand' + s1, sh, AW.tg, AV.pole.set(side * 0.6, -0.4, 0.7).applyQuaternion(yq), BIND_BACK, chestW, AW.hand.fromArray(hand, 3));   // the bind hand lies along the grip axes (-Y to the fingers, palm inward)
     } else {
       const a = side * amp * sw;   // left arm back when the left foot is forward (phase 0)
       AW.arm.setFromAxisAngle(AV.d.set(1, 0, 0), a).premultiply(yq);
@@ -4809,15 +4827,16 @@ function vigTick(dt, on) {
 }
 const _hf = new THREE.Vector3(), _hx = new THREE.Vector3(), _hz = new THREE.Vector3(), _hm = new THREE.Matrix4();
 function horizonQ(q, up, out) {   // q's heading on the plane normal to up, with up as up (looking straight up / down: the head's way)
-  _hf.set(0, 0, -1).applyQuaternion(q).addScaledVector(up, -_hf.dot(up));
-  if (_hf.lengthSq() < 0.09) _hf.set(0, 1, 0).applyQuaternion(q).addScaledVector(up, -_hf.dot(up));
+  _hf.set(0, 0, -1).applyQuaternion(q); const fz = _hf.dot(up); _hf.addScaledVector(up, -fz);
+  if (_hf.lengthSq() < 0.09) _hf.set(0, fz > 0 ? -1 : 1, 0).applyQuaternion(q).addScaledVector(up, -_hf.dot(up));   // facing up the head's top points back, facing down it points ahead
   _hz.copy(_hf).normalize().negate(); _hx.crossVectors(up, _hz);
   return out.setFromRotationMatrix(_hm.makeBasis(_hx, up, _hz));
 }
 
 // =============================================================== VR input (Quest-style controllers)
 const XR = { src: [null, null], prev: {}, hud: null, ctx: null, tex: null, rays: [], rightRay: null, leftGrip: null };
-renderer.xr.addEventListener('sessionend', () => { XR.prev = {}; rig.position.set(0, 0, 0); rig.quaternion.identity(); WALK.x = WALK.z = 0; });
+renderer.xr.addEventListener('sessionend', () => { XR.prev = {}; rig.position.set(0, 0, 0); rig.quaternion.identity(); WALK.x = WALK.z = 0;
+  if (XR.hud) XR.hud.visible = false; VIG.k = 0; if (VIG.mesh) VIG.mesh.visible = false; });   // the head-locked panel and vignette hang on the desktop camera too
 const RAY_GEO = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), new THREE.Vector3(0, 0, -1)]);
 for (let i = 0; i < 2; i++) {
   const c = renderer.xr.getController(i), ray = new THREE.Line(RAY_GEO, new THREE.LineBasicMaterial({ color: 0xd0d0d0 }));
@@ -4932,6 +4951,7 @@ function xrHud(text) {   // head-locked readout panel (the DOM HUD is not visibl
     XR.hud = new THREE.Mesh(new THREE.PlaneGeometry(0.64, 0.32), new THREE.MeshBasicMaterial({ map: XR.tex, transparent: true, depthTest: false, fog: false }));
     XR.hud.position.set(0, -0.3, -0.85); XR.hud.rotation.x = -0.35; XR.hud.renderOrder = 1e4; camera.add(XR.hud);
   }
+  XR.hud.visible = true;
   const g = XR.ctx; g.clearRect(0, 0, 1024, 512); g.fillStyle = 'rgba(0,0,0,0.6)'; g.fillRect(0, 0, 1024, 512);
   g.fillStyle = '#e6e6e6'; g.font = '22px monospace';
   text.split('\n').slice(0, 21).forEach((l, i) => g.fillText(l, 16, 30 + i * 23)); XR.tex.needsUpdate = true;
@@ -4980,8 +5000,8 @@ function PB(name) {   // tiny craft builder: root part, then stack up / down, ra
     ring(i, t, fy, n, a0 = 0) { const q = P[i], r = T[q.t].d / 2, s = sym++; const out = [];
       for (let k = 0; k < n; k++) { const a = a0 + 2 * Math.PI * k / n; out.push(add({ t, x: q.x + r * Math.cos(a), y: q.y + fy * T[q.t].h, z: q.z - r * Math.sin(a), ry: a, p: i, n: 's', sym: n > 1 ? s : 0 })); }
       return out; },
-    side(seps, t) { return seps.map(i => { const q = P[i], tp = T[t], o = T[q.t].out + tp.d / 2;
-      return add({ t, x: q.x + o * Math.cos(q.ry), y: q.y - tp.h / 2, z: q.z - o * Math.sin(q.ry), ry: q.ry, p: i, n: 'o', sym: q.sym }); }); },
+    side(seps, t) { const s = seps.length > 1 ? sym++ : 0; return seps.map(i => { const q = P[i], tp = T[t], o = T[q.t].out + tp.d / 2;   // its own symmetry set (deleting a booster keeps the separators)
+      return add({ t, x: q.x + o * Math.cos(q.ry), y: q.y - tp.h / 2, z: q.z - o * Math.sin(q.ry), ry: q.ry, p: i, n: 'o', sym: s }); }); },
   };
   return b;
 }
@@ -5130,7 +5150,7 @@ function edPointer() {   // ray from the mouse (PC) or the right controller (VR)
   const hits = ED.ray.intersectObjects(ED.meshes, true); ED.hover = hits.length ? hits[0].object.userData.i : -1;
   if (!ED.sel) return edGhost(null);
   let pl = null;
-  if (!ED.craft.parts.length) pl = { t: ED.sel, x: 0, y: 0, z: 0, ry: 0, p: -1, n: '' };
+  if (!ED.craft.parts.length) pl = T[ED.sel].radial ? null : { t: ED.sel, x: 0, y: 0, z: 0, ry: 0, p: -1, n: '' };   // a radial part needs a hull to sit on
   else if (T[ED.sel].radial) { if (hits.length) pl = edSurfacePlacement(ED.hover, ED.group.worldToLocal(hits[0].point), ED.sel); }
   else {   // nearest open node to the ray, within a screen-ish tolerance
     let best = null, bd = Infinity; const o = ED.ray.ray.origin;
@@ -5283,6 +5303,7 @@ function warpCap() {   // highest warp this player's situation allows, and why
   const thrusting = vessel.thrust > 0 || vessel.releaseT > 0 || burning || (vessel.rcsOn && (IN.tf || IN.tr || IN.tu));
   if (mode !== 'flight') return [PHYS_WARP_MAX, mode === 'foot' ? 'on foot' : 'in the hangar'];
   if (dronesFlying()) return [PHYS_WARP_MAX, 'booster landing'];
+  if (st === 'destroyed') for (const pc of WRECK.pcs) if (!pc.rest && (pc.moon ? Math.hypot(pc.r[0] - MOON.r[0], pc.r[1] - MOON.r[1], pc.r[2] - MOON.r[2]) - MOON.R < 2e4 : Math.hypot(pc.r[0], pc.r[1], pc.r[2]) - RE < ATM_TOP + 1e4)) return [PHYS_WARP_MAX, 'wreckage falling'];   // short physics steps until it is down
   if (CRE.zeroG && st === 'flight') return [PHYS_WARP_MAX, 'zero-G (no orbit to coast on)'];
   if (st === 'flight' && thrusting || EVA.on && EVA.jet.lengthSq() > 0 && !EVA.surf) return [PHYS_WARP_MAX, 'thrusting'];
   if (EVA.on && EVA.surf) return [PHYS_WARP_MAX, 'walking on the Moon'];
@@ -5318,6 +5339,7 @@ function warpJump() {   // creative: coast on rails to 60 s before the next apsi
   if (!isFinite(t)) return note('Nothing ahead on this path');
   JUMP = t; warpIdx = 0; note(`Jumped ${fmtT(t)}: 60 s before ${what}`);
 }
+let simDt = 0;   // the sim time the last frame actually advanced (jumps, node stops and clock steering included)
 function simulate(fdt) {
   const want = WARPS[warpIdx], [cap, why] = warpCap();
   let warp = Math.min(want, cap); warpNote = warp < want ? why : '';
@@ -5362,7 +5384,7 @@ function simulate(fdt) {
   }
   dronesTick(sdt); wreckTick(sdt);
   if (EVA.on) evaTick(sdt);
-  NET.want = want; NET.cap = cap;
+  NET.want = want; NET.cap = cap; simDt = sdt;
   return warp;
 }
 
@@ -5924,7 +5946,7 @@ renderer.setAnimationLoop(t => {
   const night = sunElev() < 0.05; C.beacon.visible = t % 2000 < 600 && night;   // obstruction lights: night only, 30 flashes a minute
   MAT.flood.color.setRGB(night ? 9 : 0.4, night ? 8.6 : 0.4, night ? 7.6 : 0.4);   // floodlights: ~4000 K metal-halide at night
   place(); cozyTick(fdt, mode === 'flight' && CAB.on && !WATCH.on && !MAP.on && !EVA.on && vessel.parts.includes(CAB.part)); vigTick(fdt, VRC.vig && mode === 'flight' && renderer.xr.isPresenting); if (mode === 'build') { rig.updateMatrixWorld(true); complexRoot.updateMatrixWorld(true); edPointer(); }   // the site moves ~8 m a frame in ECI: pick with this frame's matrices
-  smokeTick(fdt * warp); cloudTick(fdt * warp); netTick(fdt); remoteVessel(fdt); remoteAvatar(); selfAvatar(); touchUpdate();
+  smokeTick(simDt); cloudTick(simDt); netTick(fdt); remoteVessel(fdt); remoteAvatar(); selfAvatar(); touchUpdate();
   if (t > hudT) { hudT = t + 100; updateHud(warp); }
   if (mode === 'foot' && t > stT) { stT = t + 1000; stationDraw(); }
   if (msgT && t > msgT) { msgEl.style.display = 'none'; msgT = 0; }
