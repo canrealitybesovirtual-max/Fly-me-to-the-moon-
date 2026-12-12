@@ -42,12 +42,17 @@ button.pri{background:linear-gradient(180deg,#ffbe6e,#f09a3e);color:#241608;bord
 button.tg::before{content:'';display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:8px;background:#6a5d52;vertical-align:1px}
 button.tg.on{border-color:rgba(255,180,90,.5);background:rgba(255,180,90,.1)}button.tg.on::before{background:#ffb45a;box-shadow:0 0 6px #ffb45a}
 input{cursor:text;width:70px;text-align:center}
+#dest{position:fixed;right:12px;top:140px;width:270px;max-height:calc(100vh - 200px);overflow:auto;box-sizing:border-box;display:none;z-index:4;padding:12px 14px;background:rgba(28,20,14,.78);color:#f6ecdf;border:1px solid rgba(255,210,160,.18);border-radius:12px;
+  box-shadow:0 4px 18px rgba(0,0,0,.35);font:13px/1.4 system-ui,-apple-system,'Segoe UI',Roboto,sans-serif}
+#dest h2{font-size:11px;font-weight:600;letter-spacing:.14em;text-transform:uppercase;color:#b89b80;margin:0 0 8px}
+#dest button{display:block;width:100%;text-align:left;margin:0 0 5px;padding:5px 9px;font-size:12.5px}#dest button small{display:block;color:#b5a594;font-size:11px}
+#dest button.on{border-color:rgba(255,180,90,.6);background:rgba(255,180,90,.12)}#dest .f{color:#b5a594;font-size:11.5px;margin-top:4px}
 @media (pointer:coarse){.pn{padding:14px 16px;font-size:12px}.pn h1{font-size:20px}.cols{grid-template-columns:1fr}}
 </style>
 <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.187.0/examples/jsm/"}}</script>
 </head>
 <body>
-<div id="board"><div class="pn"></div></div><div id="hud"></div><div id="hud2"></div><div id="msg"></div><div id="hint"></div><div id="dot"></div>
+<div id="board"><div class="pn"></div></div><div id="dest"></div><div id="hud"></div><div id="hud2"></div><div id="msg"></div><div id="hint"></div><div id="dot"></div>
 <div id="start"><div class="pn">
 <div class="hdr"><div><h1>Fly Me to the Moon</h1><div class="sub">Build it, board it, fly it — real orbital physics, real Earth and Moon.</div></div><span class="chip acc">PC · VR · Phone</span></div>
 <div class="row"><button id="bSolo" class="pri">Play</button><button id="bHost">Host multiplayer</button><input id="iCode" maxlength="4" placeholder="code"><button id="bJoin">Join</button></div>
@@ -2934,6 +2939,7 @@ function assistUpdate() {   // 10 Hz of sim time
   if ((out || !lit) && useful) {
     if (A.stageAt < 0) A.stageAt = simT + 1.5; else if (simT >= A.stageAt) { stage(); A.stageAt = -1; note('Auto-stage'); }
   } else if (!lit) { vessel.assist = null; vessel.throttle = 0; note('Ascent assist: no engines left — assist off'); return; }
+  if (A.phase === 'plan' || A.phase === 'node' || A.phase === 'wait') return xferFly(A);
   const vUp = (v[0] * up.x + v[1] * up.y + v[2] * up.z), hor = _b.set(v[0], v[1], v[2]).addScaledVector(up, -vUp), vh = hor.length();
   hor.divideScalar(Math.max(vh, 1e-6));
   const Fcap = vessel.thrust / Math.max(vessel.throttle, 0.4), gLim = 4.2;
@@ -2974,7 +2980,9 @@ function assistUpdate() {   // 10 Hz of sim time
     A.dir.copy(up).multiplyScalar(s).addScaledVector(A.n, q).addScaledVector(hor, Math.sqrt(Math.max(0, 1 - s * s - q * q))).normalize();
     vessel.throttle = A.phase === 'circ' && PH.axis.angleTo(A.dir) > 0.15 ? 0 : vc - vh < 150 && Math.abs(vUp) < 30 ? Math.min(thrG, 0.4) : thrG;
     if (o.pe > A.alt - 8e3 || Hi === A.alt && o.pe > Math.min(h, A.alt) - 8e3 && Math.abs(vUp) < 20 || vh >= vc - 1 && A.phase === 'circ') {
-      vessel.throttle = 0; vessel.assist = null; vessel.sas = 'pro'; vessel.sasOn = true;
+      vessel.throttle = 0;
+      if (A.xfer) { note(`Parking orbit ${(o.ap / 1000).toFixed(0)} × ${(o.pe / 1000).toFixed(0)} km — planning the transfer`); return xferPlan(A, o); }
+      vessel.assist = null; vessel.sas = 'pro'; vessel.sasOn = true;
       note(`Orbit: ${(o.ap / 1000).toFixed(0)} × ${(o.pe / 1000).toFixed(0)} km — assist off`);
     } else if (A.phase === 'insert' && Hi < A.alt && o.ap > A.alt - 3e3 && o.pe > ATM_TOP + 20e3) {   // high orbit: coast up, burn at apoapsis
       vessel.throttle = 0; A.phase = 'coast'; note(`Coast to apoapsis ${(o.ap / 1000).toFixed(0)} km`);
@@ -3472,7 +3480,7 @@ function keyAction(e) {   // a key press: from the keyboard, or { code, key } fr
     return;
   }
   if (e.code === 'KeyB' && MAP.on) return mapFocus(MAP.focus === 'moon' ? 'earth' : 'moon');
-  if (e.code === 'Tab') cabToggle();
+  if (e.code === 'Tab') { if (MAP.on) destNext(); else cabToggle(); }
   if (e.code === 'KeyB' && CAB.on) cabBuckle();
   if (e.code === 'KeyF' && CAB.on && !CAB.seated && vessel.status === 'flight' && Math.hypot(vessel.r[0], vessel.r[1], vessel.r[2]) - RE > ATM_TOP) return evaStart();   // below the air F leaves as before
   if (CAB.on && !CAB.seated && !['KeyM', 'KeyV', 'KeyF', 'KeyP', 'KeyN', 'F5', 'Backspace'].includes(e.code)) return;   // away from the seat: no flight controls
@@ -3506,7 +3514,7 @@ const TOUCH_BTN = {
   foot: [['Jet ▲', 'Space', 1], ['Jet ▼', 'KeyC', 1], ['Use', 'KeyF'], ['Board', 'KeyB'], ['Missions', 'KeyP'], ['Lift ▲', 'KeyE'], ['Lift ▼', 'KeyQ'], ['Travel', 'travel'], ['Multi', 'KeyN']],
   flight: [['Stage', 'Space'], ['Assist', 'KeyG'], ['Thr +', 'ShiftLeft', 1], ['Thr −', 'KeyC', 1], ['Full', 'KeyZ'], ['Cut', 'KeyX'], ['Roll ◀', 'KeyQ', 1], ['Roll ▶', 'KeyE', 1],
     ['View', 'Tab'], ['Info', 'Backquote'], ['Seat', 'KeyB'], ['EVA / Exit', 'KeyF'], ['SAS', 'KeyT'], ['Prograde', 'Digit2'], ['Retro', 'Digit3'], ['Target', 'Digit5'], ['Kill rel', 'Digit6'], ['RCS', 'KeyR'], ['RCS fwd', 'KeyI', 1], ['RCS back', 'KeyK', 1], ['Warp −', 'Comma'], ['Warp +', 'Period'], ['Map', 'KeyM'], ['Booster', 'KeyV'], ['Save', 'F5'], ['Load', 'F9'], ['Revert', 'Backspace']],
-  map: [['Flight', 'KeyM'], ['Earth / Moon', 'KeyB'], ['Node', 'KeyY'], ['Pro +', 'KeyU', 1], ['Pro −', 'KeyJ', 1], ['Nrm +', 'KeyI', 1], ['Nrm −', 'KeyK', 1], ['Rad +', 'KeyO', 1], ['Rad −', 'KeyL', 1],
+  map: [['Flight', 'KeyM'], ['Destination', 'Tab'], ['Earth / Moon', 'KeyB'], ['Node', 'KeyY'], ['Pro +', 'KeyU', 1], ['Pro −', 'KeyJ', 1], ['Nrm +', 'KeyI', 1], ['Nrm −', 'KeyK', 1], ['Rad +', 'KeyO', 1], ['Rad −', 'KeyL', 1],
     ['To node', 'Digit4'], ['Jump ⏭', 'Digit9'], ['Stage', 'Space'], ['Thr +', 'ShiftLeft', 1], ['Thr −', 'KeyC', 1], ['Cut', 'KeyX'], ['Warp −', 'Comma'], ['Warp +', 'Period']],
   eva: [['Back in', 'KeyF'], ['Up', 'Space', 1], ['Down', 'KeyC', 1], ['Roll ◀', 'KeyQ', 1], ['Roll ▶', 'KeyE', 1], ['View', 'Tab'], ['Map', 'KeyM']],
   build: [['Exit', 'KeyF'], ['Remove', 'KeyX'], ['Symmetry', 'KeyZ'], ['Up', 'Space', 1], ['Down', 'KeyC', 1]],
@@ -3611,6 +3619,10 @@ function toggleAssist() {
   }
   else if (vessel.status === 'flight' && vUp < -1 && (rm - RE < ATM_TOP || elements(r, v).pe < 0)) { vessel.assist = { phase: 'land', dir: new THREE.Vector3(), burn: false }; vessel.throttle = 0; note('Landing assist: engines-first, hoverslam, soft touchdown'); }
   else if (vessel.status === 'pad' || vessel.status === 'flight') {
+    if (DEST.k === 'moon' && vessel.status === 'pad' && !(NET.live && !NET.host)) {   // the Moon: wait on the pad for the site to pass under the Moon's orbit plane
+      const w = windowNext(moonPlane(simT), simT - 240);
+      if (isFinite(w) && w - simT > 120) { simT = w - 60; updateEarth(); attach(); note('Waited for the lunar launch window: liftoff in 60 s'); }
+    }
     const A = vessel.assist = { phase: 'ascent', dir: new THREE.Vector3(), stageAt: -1, n: new THREE.Vector3(), alt: 200e3 }; vessel.throttle = 1; assistPlane(A);
     note(`Ascent assist: ${(A.alt / 1000).toFixed(0)} km circular, ${(Math.acos(clamp(A.n.y, -1, 1)) / D2R).toFixed(1)}°${A.win ? ' (mission plane)' : ''}`);
   }
@@ -3643,7 +3655,7 @@ const ORB_N = 361, PATH_N = 1500, _rn = new Float64Array(3), _vn = new Float64Ar
   const line = (c, n = ORB_N) => { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(n * 3), 3));
     const l = new THREE.Line(g, new THREE.LineBasicMaterial({ color: c })); l.frustumCulled = false; MAP.root.add(l); return l; };
   const path = c => ({ lines: [line(c, PATH_N), line(c, PATH_N), line(c, PATH_N)], num: false, ca: Infinity, tca: 0, hit: '', caR: new Float64Array(3), caM: new Float64Array(3), h: { h: 60 } });
-  MAP.cur = path(0xe8e8e8); MAP.plan = path(0x8a8a8a); MAP.tgtL = line(0x6e6e6e); MAP.tgtL.visible = false; MAP.moonL = line(0x5a5a5a);
+  MAP.cur = path(0xe8e8e8); MAP.plan = path(0x8a8a8a); MAP.tgtL = line(0x6e6e6e); MAP.tgtL.visible = false; MAP.destL = line(0xffb45a); MAP.destL.visible = false; MAP.moonL = line(0x5a5a5a);
   for (const [k, c] of [['ap', 0xffffff], ['pe', 0xb0b0b0], ['ship', 0xffffff], ['node', 0x8a8a8a], ['imp', 0x6a6a6a], ['tgt', 0xd0d0d0], ['ca', 0xffffff], ['mca', 0x8a8a8a]]) {
     const m = new THREE.Mesh(k === 'ship' ? new THREE.OctahedronGeometry(1) : new THREE.SphereGeometry(1, 12, 8), new THREE.MeshBasicMaterial({ color: c }));
     MAP.marks[k] = m; MAP.root.add(m);
@@ -3866,10 +3878,11 @@ function mapToggle() {
   if (mode !== 'flight') return;
   MAP.on = !MAP.on;
   if (MAP.on) mapFocus(relTo(vessel.r, vessel.v).moon ? 'moon' : 'earth');
-  note(MAP.on ? 'Map — drag to turn, wheel / pinch to zoom, B Earth / Moon, M back' : 'Flight view');
+  destDraw(); note(MAP.on ? 'Map — Tab or click a destination, G flies it · drag to turn, wheel / pinch to zoom, B Earth / Moon, M back' : 'Flight view');
 }
 function mapUpdate() {   // every frame in map view: lines at 10 Hz, markers sized to stay visible
-  MAP.root.visible = MAP.on && mode === 'flight'; if (!MAP.root.visible) return;
+  MAP.root.visible = MAP.on && mode === 'flight'; if (!MAP.root.visible) { if (DEST.el.style.display !== 'none') DEST.el.style.display = 'none'; return; }
+  if (DEST.el.style.display === 'none') destDraw();
   MAP.root.position.set(-origin.x, -origin.y, -origin.z);
   if ((MAP.t -= 1) <= 0) {
     MAP.t = 6;
@@ -3878,6 +3891,7 @@ function mapUpdate() {   // every frame in map view: lines at 10 Hz, markers siz
     M.ca.visible = C.num && C.ca < 3 * MOON.soi; M.mca.visible = M.ca.visible && C.ca > MOON.soi;   // closest approach (and the Moon then, on a miss)
     if (M.ca.visible) { if (C.ca < MOON.soi) M.ca.position.set(MOON.r[0] + C.caR[0] - C.caM[0], MOON.r[1] + C.caR[1] - C.caM[1], MOON.r[2] + C.caR[2] - C.caM[2]); else M.ca.position.fromArray(C.caR); M.mca.position.fromArray(C.caM); }
     M.node.visible = NODE.on; for (const l of MAP.plan.lines) l.visible = NODE.on && l.visible;
+    destPreview();
     const rv = MIS.active?.c.type === 'rdv';
     MAP.marks.imp.visible = IMP.ok; MAP.marks.tgt.visible = !!MIS.active?.c.pt || rv; MAP.tgtL.visible = rv;
     if (rv) { tgtAt(MIS.active.c, simT, TGT.r, TGT.v); orbitLine(MAP.tgtL, TGT.r, TGT.v, null, null); }
@@ -3903,7 +3917,7 @@ function quicksave() {
   const S = { ver: 2, simT, craft: LAUNCH_CRAFT, myPad, gs: [...on], stageIdx: vessel.stageIdx, status: vessel.status, body: vessel.body, r: [...vessel.r], v: [...vessel.v], q: vessel.q.toArray(),
     w: vessel.w.toArray(), ecef: vessel.ecef.toArray(), qE: vessel.qE.toArray(), throttle: vessel.throttle, sas: vessel.sas, sasOn: vessel.sasOn, rcsOn: vessel.rcsOn,
     pool: vessel.pool, mono: vessel.mono, ec: vessel.ec, maxQ: vessel.maxQ, releaseT: vessel.releaseT,
-    assist: vessel.assist && { phase: vessel.assist.phase, stageAt: vessel.assist.stageAt, n: vessel.assist.n?.toArray(), alt: vessel.assist.alt }, dvUsed: vessel.dvUsed, maxAlt: vessel.maxAlt, minMoonAlt: Math.min(vessel.minMoonAlt, 1e12), moonLanded: vessel.moonLanded, flight: vessel.flight, creative: vessel.creative, ps: all.map(p => [p.lit ? 1 : 0, p.state || '', p.fill || 0, p.T, p.abl, p.out, p.ign]) };
+    assist: vessel.assist && { phase: vessel.assist.phase, stageAt: vessel.assist.stageAt, n: vessel.assist.n?.toArray(), alt: vessel.assist.alt, xfer: vessel.assist.xfer || '' }, dvUsed: vessel.dvUsed, maxAlt: vessel.maxAlt, minMoonAlt: Math.min(vessel.minMoonAlt, 1e12), moonLanded: vessel.moonLanded, flight: vessel.flight, creative: vessel.creative, ps: all.map(p => [p.lit ? 1 : 0, p.state || '', p.fill || 0, p.T, p.abl, p.out, p.ign]) };
   try { localStorage.setItem(QS_KEY, JSON.stringify(S)); note('Quicksaved — F9 to load'); } catch { note('Quicksave failed: storage full'); }
 }
 function quickload() {
@@ -3922,7 +3936,7 @@ function quickload() {
   Object.assign(vessel, { stageIdx: S.stageIdx, status: S.status, body: S.body, throttle: S.throttle, sas: S.sas, sasOn: S.sasOn, rcsOn: S.rcsOn, pool: S.pool, mono: S.mono, ec: S.ec, maxQ: S.maxQ, releaseT: S.releaseT });
   vessel.r.set(S.r); vessel.v.set(S.v); vessel.q.fromArray(S.q); vessel.w.fromArray(S.w); vessel.ecef.fromArray(S.ecef); vessel.qE.fromArray(S.qE);
   vessel.assist = S.assist && typeof S.assist.phase === 'string' ? { phase: S.assist.phase, stageAt: +S.assist.stageAt || -1, dir: new THREE.Vector3(),
-    n: okV(S.assist.n, 3) ? new THREE.Vector3().fromArray(S.assist.n) : new THREE.Vector3(0, 1, 0), alt: +S.assist.alt || 200e3 } : null;
+    n: okV(S.assist.n, 3) ? new THREE.Vector3().fromArray(S.assist.n) : new THREE.Vector3(0, 1, 0), alt: +S.assist.alt || 200e3, xfer: S.assist.xfer === 'gto' || S.assist.xfer === 'moon' ? S.assist.xfer : '' } : null;
   vessel.dvUsed = +S.dvUsed || 0; vessel.maxAlt = +S.maxAlt || 0; vessel.minMoonAlt = +S.minMoonAlt || Infinity; vessel.moonLanded = S.moonLanded === true; vessel.flight = Number.isInteger(S.flight) ? S.flight : 0; vessel.creative = S.creative === true;
   craftProps(); if (vessel.status !== 'flight') attach();
   mode = 'flight'; note('Quickloaded');
@@ -3970,9 +3984,96 @@ function windowNext(n, from) {   // next time the site passes through the plane 
   for (let t = from + 120; t < from + 86400 + 240; t += 120) { const f1 = f(t); if (f0 * f1 <= 0) { let lo = t0, hi = t; for (let k = 0; k < 30; k++) { const m = (lo + hi) / 2; if (f(lo) * f(m) <= 0) hi = m; else lo = m; } return (lo + hi) / 2; } t0 = t; f0 = f1; }
   return NaN;   // plane never reaches the site (inclination below the site latitude)
 }
-function assistPlane(A) {   // the ascent assist's target: the accepted orbit contract, else a circular 200 km orbit due east
-  const c = MIS.active?.c, r = vessel.r, rm = Math.hypot(r[0], r[1], r[2]), up = _a.set(r[0], r[1], r[2]).divideScalar(rm);
-  A.win = false;
+// ---- destinations: the trajectory planner in the map. Pick where to go (Tab, a click or a tap); the map draws the planned orbit in
+// amber; G flies it: the ascent into that plane and height, then for a transfer the planned burn (GTO: prograde at the next equator
+// crossing to a 35,786 km apoapsis; the Moon: the free-return injection), executed at its time (half the burn before the node).
+const DEST_L = [
+  { k: '', name: 'Mission / default', sub: 'the accepted orbit contract, else 200 km due east' },
+  { k: 'leo', name: 'Low orbit', sub: '200 km circular, due east', alt: 200e3, inc: 0 },
+  { k: 'iss', name: 'Space-station orbit', sub: '400 km circular, 51.6°', alt: 400e3, inc: 51.6 * D2R },
+  { k: 'polar', name: 'Polar orbit', sub: '600 km circular, 90°', alt: 600e3, inc: 90 * D2R },
+  { k: 'gto', name: 'Geostationary transfer', sub: '200 km parking orbit, then a burn at the equator to 35,786 km', alt: 200e3, inc: 0, xfer: 'gto' },
+  { k: 'moon', name: 'The Moon', sub: 'parking orbit in the Moon\'s plane, then a free-return injection', alt: 200e3, xfer: 'moon' }];
+const DEST = { k: '', el: document.getElementById('dest'), A: { n: new THREE.Vector3(), alt: 200e3 } };
+function destGet() { return DEST.k ? DEST_L.find(d => d.k === DEST.k) : null; }
+function destPick(k) {
+  DEST.k = k; const d = DEST_L.find(x => x.k === k); MAP.t = 0; destDraw();
+  if (vessel.assist?.phase === 'ascent') assistPlane(vessel.assist);   // re-aim an ascent in progress
+  note(`Destination: ${d.name} — ${vessel.assist ? 'the assist flies it' : 'G to fly it'}`);
+}
+function destNext() { const i = DEST_L.findIndex(d => d.k === DEST.k); destPick(DEST_L[(i + 1) % DEST_L.length].k); }
+function destDraw() {
+  const E = DEST.el; E.style.display = MAP.on && mode === 'flight' ? 'block' : 'none'; if (E.style.display === 'none') return;
+  E.textContent = ''; const h = document.createElement('h2'); h.textContent = 'Destination'; E.append(h);
+  for (const d of DEST_L) {
+    const b = document.createElement('button'); b.className = d.k === DEST.k ? 'on' : ''; b.textContent = d.name;
+    const s = document.createElement('small'); s.textContent = d.sub; b.append(s); b.onclick = () => destPick(d.k); E.append(b);
+  }
+  const f = document.createElement('div'); f.className = 'f'; f.textContent = 'Amber line: where the assist takes you. G: fly it · Tab: next · Esc frees the cursor'; E.append(f);
+}
+const _dsr = new Float64Array(3), _dsv = new Float64Array(3);
+function destPreview() {   // the planned orbit in amber while you have not reached it (on the pad, ascending, or before the transfer)
+  const d = destGet(), A = vessel.assist, L = MAP.destL; L.visible = false;
+  if (!d || !(vessel.status === 'pad' || A && A.phase !== 'land' && A.phase !== 'entry')) return;
+  const P = DEST.A; if (A?.n) { P.n.copy(A.n); } else assistPlane(P);
+  const u = _a.set(vessel.r[0], vessel.r[1], vessel.r[2]); u.addScaledVector(P.n, -u.dot(P.n)).normalize();   // under the ship, in the plane
+  const rp = RE + d.alt, ra = d.xfer === 'gto' ? RE + 35786e3 : rp, w = _b.copy(P.n).cross(u), vp = Math.sqrt(MU * (2 / rp - 2 / (rp + ra)));
+  for (let i = 0; i < 3; i++) { _dsr[i] = u.getComponent(i) * rp; _dsv[i] = w.getComponent(i) * vp; }
+  orbitLine(L, _dsr, _dsv, null, null); L.visible = true;
+}
+function xferPlan(A, o) {   // in the parking orbit: place the transfer node
+  A.phase = 'plan'; vessel.rcsOn = true;
+  if (A.xfer === 'moon') { NODE.on = false; NODE.at = 'moon'; TLI.mcc = false; TLI.gen = tliPlan(simT, o.period); return; }
+  // GTO: the next equator crossing at least a minute and half the burn ahead (the transfer's apoapsis then lies over the equator)
+  const r = _dsr, v = _dsv, step = o.period / 180, tMin = 60 + burnTime(2500) / 2; let t = 0, sPrev = vessel.r[1] < 0;
+  r.set(vessel.r); v.set(vessel.v);
+  for (let k = 0; k < 400; k++) {
+    keplerStep(r, v, step); t += step; const sNow = r[1] < 0;
+    if (t > tMin && sNow !== sPrev) {   // bisect the crossing
+      let lo = t - step, hi = t;
+      for (let j = 0; j < 30; j++) { const m = (lo + hi) / 2; r.set(vessel.r); v.set(vessel.v); keplerStep(r, v, m); if ((r[1] < 0) === sPrev) lo = m; else hi = m; }
+      r.set(vessel.r); v.set(vessel.v); keplerStep(r, v, hi);
+      const rm = Math.hypot(r[0], r[1], r[2]), ra = RE + 35786e3, dv = Math.sqrt(MU * (2 / rm - 2 / (rm + ra))) - Math.hypot(v[0], v[1], v[2]);
+      const have = dvSim(vessel.parts, vessel.chunks, vessel.pool, vessel.stageIdx, vessel.craft.nStages, 0, 0).reduce((a, x) => a + x.dv, 0);
+      if (have < dv) { vessel.assist = null; vessel.sas = 'pro'; vessel.sasOn = true; return note(`Transfer needs ${dv.toFixed(0)} m/s, this vehicle has ${have.toFixed(0)} m/s left — parked in orbit (pick a bigger rocket)`); }
+      NODE.on = true; NODE.at = 'xfer'; NODE.t = simT + hi; NODE.dv.set(dv, 0, 0); nodeSet();
+      return note(`Transfer burn: ${dv.toFixed(0)} m/s prograde in ${fmtT(hi)} at the equator — warp is safe, it stops before the burn`);
+    }
+    sPrev = sNow;
+  }
+  vessel.assist = null; note('No equator crossing found — assist off');
+}
+function xferFly(A) {   // wait for the plan, hold the burn attitude, burn at the node (throttled down for the last ~2 s), then hand back
+  vessel.rcsOn = true;
+  if (A.phase === 'wait') {   // coasting out: the midcourse correction is planned at A.mcc (as Apollo's MCC-1 / MCC-2 checks)
+    vessel.throttle = 0; A.dir.set(vessel.v[0], vessel.v[1], vessel.v[2]).normalize();
+    if (simT < A.mcc) return;
+    A.phase = 'plan'; NODE.at = 'moon'; TLI.mcc = true; TLI.gen = mccPlan(simT); return;
+  }
+  if (A.phase === 'plan') {
+    vessel.throttle = 0; A.dir.set(vessel.v[0], vessel.v[1], vessel.v[2]).normalize();
+    if (TLI.gen) return;
+    if (!NODE.on) { vessel.assist = null; vessel.sas = 'pro'; vessel.sasOn = true; return note(A.mcc ? 'On course to the Moon — M to watch, warp to arrive' : 'No transfer found from this orbit — assist off (Y to plan by hand)'); }
+    A.phase = 'node';
+  }
+  if (!NODE.on && A.xfer === 'moon' && !A.mcc) { vessel.throttle = 0; A.mcc = simT + 7200; A.phase = 'wait'; return note('Translunar injection done — the autopilot checks the course in 2 h (warp is safe)'); }
+  if (!NODE.on) {
+    vessel.throttle = 0; vessel.assist = null; vessel.sas = 'pro'; vessel.sasOn = true;
+    return note(A.xfer === 'moon' ? 'On the way to the Moon — M to watch, Y for a midcourse correction' : 'Geostationary transfer flown — M to watch the climb to 35,786 km');
+  }
+  const left = nodeLeft(_d), dl = left.length(); A.dir.copy(left).divideScalar(Math.max(dl, 1e-9));
+  const tb = burnTime(dl);
+  vessel.throttle = simT >= NODE.t - tb / 2 && PH.axis.angleTo(A.dir) < 0.08 ? clamp(tb / 2, 0.05, 1) : 0;
+}
+function assistPlane(A) {   // the ascent assist's target: the chosen destination, else the accepted orbit contract, else a circular 200 km orbit due east
+  const r = vessel.r, rm = Math.hypot(r[0], r[1], r[2]), up = _a.set(r[0], r[1], r[2]).divideScalar(rm), d = destGet();
+  A.win = false; A.xfer = d?.xfer || '';
+  if (d) {
+    A.alt = d.alt; if (d.xfer === 'moon') { A.n.copy(moonPlane(simT)); A.win = true; return; }
+    const lat = Math.asin(up.y), az = Math.asin(clamp(Math.cos(d.inc) / Math.cos(lat), -1, 1)), east = _b.set(up.z, 0, -up.x).normalize(), north = _c.copy(up).cross(east);
+    A.n.copy(up).cross(_d.copy(north).multiplyScalar(Math.cos(az)).addScaledVector(east, Math.sin(az))).normalize(); return;
+  }
+  const c = MIS.active?.c;
   if (c && (c.type === 'orbit' || c.type === 'gto')) A.alt = c.type === 'orbit' ? c.alt : 200e3;
   if (c?.type === 'rdv') A.alt = rdvPark(c);   // phasing orbit below the target: lower is faster, so it catches up
   if (c && (c.type === 'orbit' && c.raan !== null || c.type === 'rdv')) { A.n.copy(planeNormal(c.inc, c.raan)); A.win = true; return; }
@@ -5595,8 +5696,9 @@ const STATUS_NAME = { pad: 'On the pad', flight: 'Flying', landed: 'Landed', spl
 function guideLine(o, vUp, moon) {   // the cozy guide: one suggestion for right now
   const s = vessel.status, A = vessel.assist;
   if (s === 'destroyed' || s === 'landed' || s === 'splashed') return 'Backspace: back to the pad';
-  if (s === 'pad') return A ? 'Space: light the engines' : 'G: autopilot to orbit, then Space to launch';
-  if (A) return A.phase === 'ascent' ? 'Autopilot to orbit — sit back, Tab to look out' : 'Assist flying — any steering takes over';
+  if (s === 'pad') return A ? 'Space: light the engines' : `G: autopilot to ${destGet()?.name.toLowerCase() || 'orbit'} (M: pick a destination), then Space`;
+  if (A) return A.phase === 'ascent' ? `Autopilot to ${destGet()?.name.toLowerCase() || 'orbit'} — sit back, Tab to look out` : A.phase === 'plan' ? 'Autopilot planning the transfer…'
+    : A.phase === 'node' ? `Autopilot: transfer burn in ${fmtT(Math.max(0, NODE.t - simT))} — warp is safe` : A.phase === 'wait' ? `Autopilot: course check in ${fmtT(Math.max(0, A.mcc - simT))} — warp is safe` : 'Assist flying — any steering takes over';
   if (NODE.on) return '4: point at the burn · Z full throttle at the timer';
   if (o.pe > (moon ? 15e3 : ATM_TOP)) return `In ${moon ? 'lunar ' : ''}orbit · Tab windows · M map · Y plan a burn`;
   if (vUp < -1) return 'G: landing / entry assist';
@@ -5648,7 +5750,7 @@ renderer.setAnimationLoop(t => {
   renderer.render(scene, camera);
 });
 
-if (TEST) window.__sim = { destroy, WRECK, SND, COZY, CMX, SKY, ENV, envUpdate, CL, CLOUD, clTau, clMapAt, cloudLight, clHashT: clHash, MAT, sun, SMK, smokeTick, GLOW, PLUME_LIGHT, renderer, VRC, VIG, vigTarget, vigTick, horizonQ, rig, CRE, warpJump, updateFoot, P, EVA, evaStart, evaEnd, evaTick, evaTurn, evaInput, ladderDist, hatchECI, CAB, cabEnter, cabToggle, cabBuckle, cabMove, CABIN, TGT, tgtAt, rdvWindow, rdvPark, IN, vessel, C, P, surfaceBelow, droneAhead, ORB, elements, CAR, craftCost, careerSave, FAIL, failLine, MIS, WX, IMP, contracts, missionAccept, windAt, predictImpact, boardToggle, contractWindow, missionCheck, raanOf, stage, board, keys, debris, get simT() { return simT; },
+if (TEST) window.__sim = { destPick, DEST, NODE, destroy, WRECK, SND, COZY, CMX, SKY, ENV, envUpdate, CL, CLOUD, clTau, clMapAt, cloudLight, clHashT: clHash, MAT, sun, SMK, smokeTick, GLOW, PLUME_LIGHT, renderer, VRC, VIG, vigTarget, vigTick, horizonQ, rig, CRE, warpJump, updateFoot, P, EVA, evaStart, evaEnd, evaTick, evaTurn, evaInput, ladderDist, hatchECI, CAB, cabEnter, cabToggle, cabBuckle, cabMove, CABIN, TGT, tgtAt, rdvWindow, rdvPark, IN, vessel, C, P, surfaceBelow, droneAhead, ORB, elements, CAR, craftCost, careerSave, FAIL, failLine, MIS, WX, IMP, contracts, missionAccept, windAt, predictImpact, boardToggle, contractWindow, missionCheck, raanOf, stage, board, keys, debris, get simT() { return simT; },
   assist() { vessel.assist = null; toggleAssist(); },
   run(sec) { const n = Math.round(sec / DT); for (let i = 0; i < n; i++) { simT += DT; updateEarth(); step(DT); dronesTick(DT); wreckTick(DT); if (EVA.on) evaTick(DT); assistT += DT; if (assistT >= 0.1) { assistT = 0; assistUpdate(); } } }, DRONES, WATCH, toggleAssist,
   coast(sec) { propagate(vessel.r, vessel.v, simT, sec, RAIL.hv, railMoon); simT += sec; updateEarth(); }, propagate, ephAt, EPH, MOON, relElements, REL, moonH, moonHd, mPatches, CR, SUN, mapFocus, pathUpdate,
