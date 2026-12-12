@@ -2769,6 +2769,7 @@ function step(dt) {
     } else if (st !== 'pad' && F * PH.axis.dot(_a.set(_bR[0], _bR[1], _bR[2]).divideScalar(br)) > weight) vessel.status = 'flight';
     vessel.aP.set(_bR[0], _bR[1], _bR[2]).multiplyScalar(CRE.zeroG ? 0 : bm / (br * br * br)); vessel.gNow = vessel.aP.length() / G0; return;   // held up by the ground: its weight felt
   }
+  if (st === 'destroyed') { attach(); vessel.thrust = 0; vessel.gNow = 0; vessel.aP.set(0, 0, 0); return; }
   if (st !== 'flight') return;
   // control authority: gimbal, fins (scale with dynamic pressure), RCS. Needs a command part; a drone needs power, SAS always does.
   const sx = vessel.v[0] - OMEGA * r[2], sy = vessel.v[1], sz = vessel.v[2] + OMEGA * r[0];   // surface-relative
@@ -2879,7 +2880,13 @@ function moonContact() {   // touchdown on the Moon: LOLA height under each end 
     return;
   }
 }
-function destroy(why) { sndHit('boom'); vessel.status = 'destroyed'; vessel.msgDestroy = why; vessel.root.visible = false; vessel.assist = null; note(why + ' — Backspace to revert'); }
+function destroy(why) {   // the wreck site rides the body under it (else the frozen inertial point sweeps over the turning ground at up to 465 m/s)
+  sndHit('boom'); vessel.status = 'destroyed'; vessel.msgDestroy = why; vessel.root.visible = false; vessel.assist = null; vessel.throttle = 0; vessel.w.set(0, 0, 0);
+  const r = vessel.r; vessel.body = relTo(r, vessel.v).moon ? 'moon' : 'earth';
+  if (vessel.body === 'moon') { vessel.qE.copy(MOON.qi).multiply(vessel.q); vessel.ecef.set(r[0] - MOON.r[0], r[1] - MOON.r[1], r[2] - MOON.r[2]).applyQuaternion(MOON.qi); }
+  else { vessel.qE.copy(earthQi).multiply(vessel.q); vessel.ecef.set(r[0], r[1], r[2]).applyQuaternion(earthQi); }
+  attach(); note(why + ' — Backspace to revert');
+}
 
 // =============================================================== ascent assist (ease of use: pad -> 200 km circular)
 // Phase 1: pitch program east with a low-AoA limit through max-Q. Phase 2 (> 45 km, q < 3 kPa): closed-loop
@@ -5022,7 +5029,7 @@ function simulate(fdt) {
     else sdt = Math.max(0, sdt + clamp(err * 2 * fdt, -(0.5 * fdt * warp + 0.02), 0.5 * fdt * warp + 0.02));
   }
   const attached = st === 'pad' || st === 'landed' || st === 'splashed' || st === 'destroyed';
-  if (warp > PHYS_WARP_MAX && attached) { simT += sdt; updateEarth(); if (st !== 'destroyed') attach(); }
+  if (warp > PHYS_WARP_MAX && attached) { simT += sdt; updateEarth(); attach(); }
   else if (warp > PHYS_WARP_MAX || jump) {   // coast on rails (Earth + Moon + Sun gravity); attitude frozen
     if (NODE.on) {   // stop 30 s before the burn should start (half the burn before the node)
       const tStop = NODE.t - burnTime(nodeLeft(_a).length()) / 2 - 30;
@@ -5462,7 +5469,7 @@ renderer.setAnimationLoop(t => {
   renderer.render(scene, camera);
 });
 
-if (TEST) window.__sim = { SND, COZY, CMX, SKY, ENV, envUpdate, CL, CLOUD, clTau, clMapAt, cloudLight, clHashT: clHash, MAT, sun, SMK, smokeTick, GLOW, PLUME_LIGHT, renderer, VRC, VIG, vigTarget, vigTick, horizonQ, rig, CRE, warpJump, updateFoot, P, EVA, evaStart, evaEnd, evaTick, evaTurn, evaInput, ladderDist, hatchECI, CAB, cabEnter, cabToggle, cabBuckle, cabMove, CABIN, TGT, tgtAt, rdvWindow, rdvPark, IN, vessel, C, P, surfaceBelow, droneAhead, ORB, elements, CAR, craftCost, careerSave, FAIL, failLine, MIS, WX, IMP, contracts, missionAccept, windAt, predictImpact, boardToggle, contractWindow, missionCheck, raanOf, stage, board, keys, debris, get simT() { return simT; },
+if (TEST) window.__sim = { destroy, SND, COZY, CMX, SKY, ENV, envUpdate, CL, CLOUD, clTau, clMapAt, cloudLight, clHashT: clHash, MAT, sun, SMK, smokeTick, GLOW, PLUME_LIGHT, renderer, VRC, VIG, vigTarget, vigTick, horizonQ, rig, CRE, warpJump, updateFoot, P, EVA, evaStart, evaEnd, evaTick, evaTurn, evaInput, ladderDist, hatchECI, CAB, cabEnter, cabToggle, cabBuckle, cabMove, CABIN, TGT, tgtAt, rdvWindow, rdvPark, IN, vessel, C, P, surfaceBelow, droneAhead, ORB, elements, CAR, craftCost, careerSave, FAIL, failLine, MIS, WX, IMP, contracts, missionAccept, windAt, predictImpact, boardToggle, contractWindow, missionCheck, raanOf, stage, board, keys, debris, get simT() { return simT; },
   assist() { vessel.assist = null; toggleAssist(); },
   run(sec) { const n = Math.round(sec / DT); for (let i = 0; i < n; i++) { simT += DT; updateEarth(); step(DT); dronesTick(DT); if (EVA.on) evaTick(DT); assistT += DT; if (assistT >= 0.1) { assistT = 0; assistUpdate(); } } }, DRONES, WATCH, toggleAssist,
   coast(sec) { propagate(vessel.r, vessel.v, simT, sec, RAIL.hv, railMoon); simT += sec; updateEarth(); }, propagate, ephAt, EPH, MOON, relElements, REL, moonH, moonHd, mPatches, CR, SUN, mapFocus, pathUpdate,

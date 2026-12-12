@@ -363,3 +363,6 @@ Planned (each later pass must add its part):
 
 ### PS1 style removed (done; in-game check needed)
 - User (Dec 12): no PS1 / PSX style, it does not look good. Both PS1 steps reverted: full-resolution frame with anti-aliasing, filtered textures, shadow maps back, original segment counts, detail textures 512 px, props and the CM at their earlier detail.
+
+### Fix: wreck flying round after a crash / break-up (done; in-game check needed)
+- `destroy()` froze the vessel's inertial state, so the turning Earth (465 m/s) or the orbiting Moon swept under the camera: the view flew round after a crash or a failed landing. The wreck site is now pinned to the body under it (`ecef` / `qE` like a landing) and `attach()`ed every step and on warp. Tested: break-up at 2.9 km holds 0.0 m/s over the ground for 20 s; Hopper landing stays at 0.00 m/s.
