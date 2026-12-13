@@ -5650,14 +5650,25 @@ function wristToggle() { WRIST.open = !WRIST.open; WRIST.hover = -1; WRIST.drawT
 function wristKeys() {   // [label, action, lit] for the situation now (built only when the panel redraws)
   const k = c => () => keyAction({ code: c }), V = [['Vignette', () => vrc('vig'), VRC.vig], ['Horizon', () => vrc('horizon'), VRC.horizon]];
   const W = [['Warp −', k('Comma')], ['Warp +', k('Period')]], dn = (DEST_L.find(d => d.k === DEST.k) || DEST_L[0]).name;
-  const dest = ['Dest: ' + dn.split(' ')[0], destNext];
+  const dest = ['Dest: ' + dn.split(' ')[0], destNext], rocket = ['Rocket ▸', () => { WRIST.page = 'rocket'; WRIST.drawT = 0; }];
+  if (WRIST.page === 'rocket' && mode !== 'build') return rocketKeys(dest, W);
   if (mode === 'build') return [['Exit', k('KeyF')], ['Launch', edLaunch], ['Remove', () => edDelete(ED.pick >= 0 ? ED.pick : ED.hover)], ['Move', () => edTake(ED.pick >= 0 ? ED.pick : ED.hover, true)], ['Copy', () => edTake(ED.pick >= 0 ? ED.pick : ED.hover, false)], ['Undo', () => edHistory(true)], ['Redo', () => edHistory(false)], ['Symmetry ×' + ED.sym, k('KeyZ')], ['Size ' + ED.size + ' m', edSize], ...V];
   if (mode === 'foot') return [['Use', interact], ['Board', board], ['Mission ▸', boardToggle], ['Go: ' + TOUCH_BTN.travel[(XR.tp || 0) % TOUCH_BTN.travel.length][0], travelNext],
-    ['Lift ▲', () => liftKey(true)], ['Lift ▼', () => liftKey(false)], ...W, ['Warp 1×', k('Slash')], ...V, ['Close', wristToggle]];
-  if (EVA.on) return [['Back in', k('KeyF')], ['Map', k('KeyM'), MAP.on], ['View', k('Tab')], ...W, ...V, ['Close', wristToggle]];
+    ['Lift ▲', () => liftKey(true)], ['Lift ▼', () => liftKey(false)], ...W, rocket, ...V, ['Close', wristToggle]];
+  if (EVA.on) return [['Back in', k('KeyF')], ['Map', k('KeyM'), MAP.on], ['View', k('Tab')], ...W, rocket, ...V, ['Close', wristToggle]];
   if (MAP.on) return [['Flight', k('KeyM')], ['Earth / Moon / Sun', k('KeyB')], ['Node', k('KeyY'), NODE.on], dest, ['SAS → node', k('Digit4')], ['Stage', k('Space')], ...W, ['Jump ⏭', k('Digit9')], ['Close', wristToggle]];
-  return [dest, ['Map', k('KeyM'), MAP.on], ['SAS', k('KeyT'), vessel.sasOn], ['RCS', k('KeyR'), vessel.rcsOn], ['Autopilot', toggleAssist, !!vessel.assist], ['Stage', k('Space')],
+  return [rocket, ['Map', k('KeyM'), MAP.on], ['SAS', k('KeyT'), vessel.sasOn], ['RCS', k('KeyR'), vessel.rcsOn], ['Autopilot', toggleAssist, !!vessel.assist], ['Stage', k('Space')],
     ...W, CAB.on ? [CAB.seated ? 'Unstrap' : 'Strap in', k('KeyB'), CAB.seated] : ['Cabin', k('Tab')], [CAB.on && !CAB.seated && vessel.status === 'flight' ? 'EVA' : 'Exit', k('KeyF')], ...V];
+}
+function rocketKeys(dest, W) {   // remote launch control: fly your rocket from the ground, the control room, EVA or the cabin and watch it go
+  const st = vessel.status, none = st === 'none', thr = d => () => {   // a hand on the throttle takes it back from the autopilot
+    if (none) return note('The pad is clear — build a rocket in the hangar first');
+    if (vessel.assist) { vessel.assist = null; note('Autopilot off — the throttle is yours'); }
+    vessel.throttle = clamp(Math.round((vessel.throttle + d) * 10) / 10, 0, 1);
+  };
+  return [[st === 'pad' || none ? 'LAUNCH' : 'Stage', () => none ? note('The pad is clear — build a rocket in the hangar first') : stage()], ['Autopilot', () => none ? note('No rocket on the pad') : toggleAssist(), !!vessel.assist], dest,
+    ['Throttle ▲', thr(0.1)], ['Throttle ▼', thr(-0.1)], vessel.throttle > 0 ? ['Cut engines', thr(-1)] : ['Full throttle', thr(1)],
+    ...W, ['SAS', () => { vessel.sasOn = !vessel.sasOn; note('SAS ' + (vessel.sasOn ? 'on' : 'off')); }, vessel.sasOn], ['◀ Back', () => { WRIST.page = ''; WRIST.drawT = 0; }], ['Close', wristToggle]];
 }
 function wristDraw() {
   if (!WRIST.mesh) {
@@ -5669,7 +5680,8 @@ function wristDraw() {
   const g = WRIST.ctx, K = WRIST.keys = wristKeys();
   g.clearRect(0, 0, 640, 490); g.fillStyle = 'rgba(28,24,20,0.88)'; g.beginPath(); g.roundRect(0, 0, 640, 490, 28); g.fill();
   g.fillStyle = '#ffb45a'; g.font = 'bold 30px sans-serif'; g.textBaseline = 'middle';
-  g.fillText(`${mode === 'build' ? 'Hangar' : mode === 'foot' ? 'On foot' : EVA.on ? 'EVA' : MAP.on ? 'Map' : vessel.status === 'pad' ? 'On the pad' : 'Flight'} · warp ${WARPS[warpIdx]}×`, 22, 32);
+  g.fillText(WRIST.page === 'rocket' && mode !== 'build' ? `Rocket · ${vessel.status === 'none' ? 'pad clear' : vessel.status} · throttle ${Math.round(vessel.throttle * 100)} %${vessel.assist ? ' · auto' : ''}`
+    : `${mode === 'build' ? 'Hangar' : mode === 'foot' ? 'On foot' : EVA.on ? 'EVA' : MAP.on ? 'Map' : vessel.status === 'pad' ? 'On the pad' : 'Flight'} · warp ${WARPS[warpIdx]}×`, 22, 32, 596);
   g.fillStyle = '#e8e2d8'; g.font = '24px sans-serif';
   const line = msgT ? msgEl.textContent : MIS.active ? 'Mission: ' + MIS.active.c.title : 'No mission — Mission ▸ on foot takes one';
   g.fillText(line.length > 46 ? line.slice(0, 45) + '…' : line, 22, 70);
@@ -6973,7 +6985,7 @@ if (TEST) window.__sim = { MC, lambert, marsPlan, marsBurn, marsMcc, MARS, mapFo
   run(sec) { const n = Math.round(sec / DT); for (let i = 0; i < n; i++) { simT += DT; updateEarth(); step(DT); dronesTick(DT); wreckTick(DT); if (EVA.on) evaTick(DT); assistT += DT; if (assistT >= 0.1) { assistT = 0; assistUpdate(); } } }, DRONES, WATCH, toggleAssist,
   coast(sec) { propagate(vessel.r, vessel.v, simT, sec, RAIL.hv, railMoon); simT += sec; updateEarth(); }, propagate, ephAt, EPH, MOON, relElements, REL, moonH, moonHd, mPatches, CR, SUN, mapFocus, pathUpdate,
   walk(code, sec) { keys.add(code); const n = Math.round(sec * 60); for (let i = 0; i < n; i++) updateFoot(1 / 60); keys.delete(code); },
-  liftKey, surfaceBelow, mode: () => mode, ED, PRESETS, PB, compileCraft, dvSim, poolsOf, edEnter, edExit, edLaunch, edPress, edRelease, edDelete, edNodes, edPointer, edHistory, edTake, edDrop, edNudge, edTweak, edChanged, edClick, edGhost, edSymCopies, edAssembly, edFits, edPlacementAt, keyAction, interact,
+  liftKey, surfaceBelow, mode: () => mode, ED, PRESETS, PB, compileCraft, dvSim, poolsOf, edEnter, edExit, edLaunch, edPress, edRelease, edDelete, edNodes, edPointer, edHistory, edTake, edDrop, edNudge, edTweak, wristKeys, rocketKeys, edChanged, edClick, edGhost, edSymCopies, edAssembly, edFits, edPlacementAt, keyAction, interact,
   setCraft(c) { LAUNCH_CRAFT = c; resetVessel(); }, cam(y, p, d) { camYaw = y; camPitch = p; camDist = d; },
   moonLocal() { return new THREE.Vector3(MOON.r[0], MOON.r[1], MOON.r[2]).sub(_a.copy(SITE_O).applyQuaternion(earthQ)).normalize().applyQuaternion(earthQi).applyQuaternion(siteQi); }, MAP, NODE, TLI, tliEval, tliPlan, mccPlan, tliPump, nodeCycle, nodeSet, nodeLeft, burnTime, mapToggle, quicksave, quickload, heating, setSimT(t) { simT = t; updateEarth(); if (vessel.status !== 'flight') attach(); }, get board_mode() { return mode; }, NET, origin, patches, netHost, netJoin, myPad: () => myPad, warp: () => NET.effW, get av() { return NET.av; }, AVA, makeAvatar, avatarPose, renderer, scene, camera, get rv() { return NET.rv; }, warpIdx: v => warpIdx = v, setCam(p, y, d) { camPitch = p; camYaw = y; camDist = d; } };
 </script>
