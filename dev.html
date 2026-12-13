@@ -2056,9 +2056,10 @@ function compileCraft(craft, res = 0) {   // res: career research bits (`RES`), 
     const t = T[p.t], y = p.y - ymin;
     const lo = t.leg ? [0.1 + 0.5 * t.leg * Math.sin(0.32), 0.2 - 0.5 * t.leg * Math.cos(0.32)] : [0.4, 0];   // a leg's mass at its middle, hanging out and down from the hinge
     const cy = t.radial ? y + lo[1] : y + t.h / 2, ox = t.radial ? Math.cos(p.ry || 0) * lo[0] : 0, oz = t.radial ? -Math.sin(p.ry || 0) * lo[0] : 0;
-    const eng = res && t.eng && !t.eng.solid ? resEng(t.eng, res) : t.eng, liq = t.ptype === 'kerolox' || t.ptype === 'hydrolox';
+    const fill = !t.eng && p.fill >= 0 && p.fill < 1 ? p.fill : 1, re = res && t.eng && !t.eng.solid ? resEng(t.eng, res) : t.eng, liq = t.ptype === 'kerolox' || t.ptype === 'hydrolox';
+    const eng = re && !re.solid && p.lim < 1 ? limEng(re, p.lim) : re;   // a thrust limiter derates the engine: lower maximum, same lowest thrust
     return { i, t: p.t, tp: t, x: p.x, y, z: p.z, ry: p.ry || 0, h: t.h, d: t.radial ? 0.6 : t.d, dry: t.dry * (res & 4 && liq ? 0.9 : 1), g: chunk[i],
-      cx: p.x + ox, cy, cz: p.z + oz, prop: (t.prop || 0) * (res & 32 && t.ptype === 'kerolox' ? 1.03 : 1), mono0: t.mono || 0, eng, rcs: t.rcs, lit: false, state: '', lights: 0,
+      cx: p.x + ox, cy, cz: p.z + oz, prop: (t.prop || 0) * fill * (res & 32 && t.ptype === 'kerolox' ? 1.03 : 1), mono0: (t.mono || 0) * fill, eng, rcs: t.rcs, lit: false, state: '', lights: 0,
       out: 0, ign: eng?.ign || 0, fire: false, stuck: -1, stuckT: 0, outA: 0 };   // failures: engines out of n, ignitions left, valve stuck at a level until stuckT
   });
   for (const fp of parts.filter(q => q.tp.fairing)) {   // procedural fairing shell over everything above the base in its chunk
@@ -3732,9 +3733,21 @@ function keyAction(e) {   // a key press: from the keyboard, or { code, key } fr
   if (e.code === 'Period') warpIdx = Math.min(WARPS.length - 1, warpIdx + 1);
   if (e.code === 'Slash') warpIdx = 0;
   if (mode === 'build') {
-    if (e.code === 'KeyF' || e.code === 'Escape') edExit();
-    if (e.code === 'KeyX' || e.code === 'Delete') edDelete(ED.hover);
-    if (e.code === 'KeyZ') { ED.sym = [1, 2, 3, 4, 6][([1, 2, 3, 4, 6].indexOf(ED.sym) + 1) % 5]; ED.ghostKey = '#'; edPanelDraw(); }
+    const ctl = e.ctrlKey || e.metaKey, at = ED.pick >= 0 ? ED.pick : ED.hover;
+    if (ctl && (e.code === 'KeyY' || e.code === 'KeyZ' && e.shiftKey)) return edHistory(false);
+    if (ctl && e.code === 'KeyZ') return edHistory(true);
+    if (ctl && e.code === 'KeyC') return edTake(at, false);
+    if (e.code === 'Escape') { if (ED.hand) edDrop(); else if (ED.pick >= 0) { ED.pick = -1; edPickBox(); edPanelDraw(); } else if (ED.sel) { ED.sel = ''; ED.ghostKey = '#'; edPanelDraw(); } else edExit(); return; }
+    if (e.code === 'KeyF') edExit();
+    if (e.code === 'KeyX' || e.code === 'Delete') edDelete(at);
+    if (e.code === 'KeyG') edTake(at, true);
+    if (ED.pick >= 0) {   // arrows turn / slide a side-mounted part, - / + tune the load or thrust limit
+      const a = 15 * D2R, tp = T[ED.craft.parts[ED.pick].t], k = tp.eng ? (tp.eng.solid ? '' : 'lim') : tp.prop || tp.mono ? 'fill' : '', st = k === 'lim' ? 0.05 : 0.1;
+      if (e.code === 'ArrowLeft') edNudge(ED.pick, -a, 0); if (e.code === 'ArrowRight') edNudge(ED.pick, a, 0);
+      if (e.code === 'ArrowUp') edNudge(ED.pick, 0, 0.25); if (e.code === 'ArrowDown') edNudge(ED.pick, 0, -0.25);
+      if (k && e.code === 'Minus') edTweak(ED.pick, k, -st); if (k && e.code === 'Equal') edTweak(ED.pick, k, st);
+    }
+    if (e.code === 'KeyZ' && !ctl) { ED.sym = [1, 2, 3, 4, 6][([1, 2, 3, 4, 6].indexOf(ED.sym) + 1) % 5]; ED.ghostKey = '#'; edPanelDraw(); }
     const t = +e.key; if (t >= 1 && t <= 4) { ED.tab = t - 1; edPanelDraw(); }
     return;
   }
@@ -4309,6 +4322,7 @@ function resEng(e, res) {   // an upgraded copy of a liquid engine's figures (at
   return o;
 }
 const resNow = () => CAR.on ? CAR.res : 0;
+const limEng = (e, lim) => { const k = Math.max(lim, e.minThr); return Object.assign({}, e, { thrVac: e.thrVac * k, minThr: Math.min(1, e.minThr / k) }); };   // mass flow scales with thrust: Isp unchanged
 function proveCheck() {   // every HUD frame on a paid career flight: the firsts not proven yet
   if (!CAR.on || V_CRE()) return;
   for (let i = 0; i < PROVE.length; i++) if (!(CAR.prov & 1 << i) && PROVE[i][1](vessel)) { CAR.prov |= 1 << i; CAR.pts += 10; careerSave(); note(`First ${PROVE[i][0]} proven: +10 telemetry points (${CAR.pts}) — research on the mission board`); patchDraw(); }
@@ -5102,7 +5116,7 @@ function impactLine() { return IMP.ok && vessel.status === 'flight' ? `\nIMPACT 
 // Peer to peer (PeerJS / WebRTC). The host owns the clock and the time warp; each player flies their own vessel.
 // Everything sent is device-independent: site-local poses for people, ECI / Earth-fixed states for vessels.
 // A VR player adds two hand poses; a PC player's hands are drawn at the sides.
-const NET_PROTO = 9, NET_PREFIX = 'fmttm-', NET_HZ = 20;
+const NET_PROTO = 10, NET_PREFIX = 'fmttm-', NET_HZ = 20;
 const NET = { peer: null, rel: null, fast: null, host: false, live: false, code: '', status: 'single player',
   remWant: 1000, remCap: 1000, remDev: '', hostT: 0, hostW: 1, hostAt: 0, rtt: 0, txT: 0, lastRx: 0,
   buf: [], vs: null, rv: null, av: null, why: '' };
@@ -5581,8 +5595,8 @@ function xrInput(dt) {
     if (xedge('snap', Math.abs(rx) > 0.7)) ED.cam.yaw -= Math.sign(rx) * Math.PI / 6;
     const trig = bt(Rg, 0), was = !!XR.prev.rt;
     if (xedge('rt', trig) && !PTR.busy) edPress(); else if (was && !trig) edRelease();
-    if (A) edDelete(ED.hover);
-    if (B) keyAction({ code: 'KeyZ' });
+    if (A) edDelete(ED.pick >= 0 ? ED.pick : ED.hover);
+    if (B) edHistory(true);
     if (X) edSize();
     return;
   }
@@ -5635,7 +5649,7 @@ function wristKeys() {   // [label, action, lit] for the situation now (built on
   const k = c => () => keyAction({ code: c }), V = [['Vignette', () => vrc('vig'), VRC.vig], ['Horizon', () => vrc('horizon'), VRC.horizon]];
   const W = [['Warp −', k('Comma')], ['Warp +', k('Period')]], dn = (DEST_L.find(d => d.k === DEST.k) || DEST_L[0]).name;
   const dest = ['Dest: ' + dn.split(' ')[0], destNext];
-  if (mode === 'build') return [['Exit', k('KeyF')], ['Launch', edLaunch], ['Remove', () => edDelete(ED.hover)], ['Symmetry ×' + ED.sym, k('KeyZ')], ['Size ' + ED.size + ' m', edSize], ...V];
+  if (mode === 'build') return [['Exit', k('KeyF')], ['Launch', edLaunch], ['Remove', () => edDelete(ED.pick >= 0 ? ED.pick : ED.hover)], ['Move', () => edTake(ED.pick >= 0 ? ED.pick : ED.hover, true)], ['Copy', () => edTake(ED.pick >= 0 ? ED.pick : ED.hover, false)], ['Undo', () => edHistory(true)], ['Redo', () => edHistory(false)], ['Symmetry ×' + ED.sym, k('KeyZ')], ['Size ' + ED.size + ' m', edSize], ...V];
   if (mode === 'foot') return [['Use', interact], ['Board', board], ['Mission ▸', boardToggle], ['Go: ' + TOUCH_BTN.travel[(XR.tp || 0) % TOUCH_BTN.travel.length][0], travelNext],
     ['Lift ▲', () => liftKey(true)], ['Lift ▼', () => liftKey(false)], ...W, ['Warp 1×', k('Slash')], ...V, ['Close', wristToggle]];
   if (EVA.on) return [['Back in', k('KeyF')], ['Map', k('KeyM'), MAP.on], ['View', k('Tab')], ...W, ...V, ['Close', wristToggle]];
@@ -5833,19 +5847,21 @@ const storeGet = k => { try { return JSON.parse(localStorage.getItem(k)) || null
 const storeSet = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch { note('Could not save (storage full or blocked)'); } };
 function craftValid(c) {   // also guards craft data from the other player
   return !!c && typeof c.name === 'string' && Array.isArray(c.parts) && c.parts.length > 0 && c.parts.length <= 400 &&
-    c.parts.every((p, i) => p && Object.hasOwn(T, p.t) && finite([p.x, p.y, p.z, p.ry ?? 0]) && Number.isInteger(p.p) && p.p >= -1 && p.p < c.parts.length && p.p !== i);
+    c.parts.every((p, i) => p && Object.hasOwn(T, p.t) && finite([p.x, p.y, p.z, p.ry ?? 0]) && Number.isInteger(p.p) && p.p >= -1 && p.p < c.parts.length && p.p !== i &&
+    (p.fill === undefined || p.fill >= 0 && p.fill <= 1) && (p.lim === undefined || p.lim > 0 && p.lim <= 1));
 }
 
 // =============================================================== hangar editor (walk-in, 1:1; PC mouse and VR controller share one panel)
 const MLP_TOP = 7.9;
 const ED = { craft: null, size: 2.5, sym: 1, tab: 1, sel: '', hover: -1, place: [], cam: { x: 0, y: 25, z: 60, yaw: 0, pitch: -0.15 }, preset: 0, slot: 0,
   group: new THREE.Group(), meshes: [], ghost: new THREE.Group(), marks: new THREE.Group(), ray: new THREE.Raycaster(), ndc: new THREE.Vector2(), stats: null,
-  drag: null, rmb: false, panel: null, overPanel: false, ghostKey: "", placeOk: false };
+  drag: null, rmb: false, panel: null, overPanel: false, ghostKey: "", placeOk: false,
+  undo: [], redo: [], last: '', pick: -1, hand: null, handCut: false, handId: 0, hovDrawn: -2, pickBox: new THREE.Box3Helper(new THREE.Box3(), 0xffb45a) };   // hand: parts picked up (Move / Copy), local parent indices
 const GHOST_MAT = new THREE.MeshBasicMaterial({ color: 0xd0d0d0, transparent: true, opacity: 0.4, depthWrite: false });
 const GHOST_BAD = new THREE.MeshBasicMaterial({ color: 0x404040, transparent: true, opacity: 0.4, depthWrite: false });
 function edInit() {
   ED.craft = storeGet(STORE.cur); if (!craftValid(ED.craft)) ED.craft = { name: 'My rocket', parts: [], manual: false };   // a new hangar floor is empty
-  ED.group.add(ED.ghost, ED.marks); complexRoot.add(ED.group); ED.marks.visible = false;   // the design stands on the launcher platform, walk round it
+  ED.group.add(ED.ghost, ED.marks, ED.pickBox); complexRoot.add(ED.group); ED.marks.visible = false; ED.pickBox.visible = false; ED.last = JSON.stringify(ED.craft);   // the design stands on the launcher platform, walk round it
   const mk = (geo, v) => { const m = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color: new THREE.Color().setScalar(v), depthTest: false })); m.renderOrder = 5; ED.marks.add(m); return m; };
   ED.mCoM = mk(new THREE.SphereGeometry(0.6, 16, 12), 0.82); ED.mCoP = mk(new THREE.BoxGeometry(0.9, 0.9, 0.9), 0.35);   // markers draw through the hull
   ED.mCoT = mk(new THREE.ConeGeometry(0.6, 2.5, 12).translate(0, -1.25, 0).rotateX(Math.PI), 0.6);
@@ -5858,19 +5874,31 @@ function edEnter() {   // build camera framed on the craft, east of it, looking 
   let top = 0; for (const p of ED.craft.parts) top = Math.max(top, partSpan(p)[1] - ED.ymin); const H = Math.max(top, 8);
   Object.assign(ED.cam, { x: C.VX + Math.min(110, 6 + 0.75 * H), y: MLP_TOP + 0.55 * H, z: 0, yaw: Math.PI / 2, pitch: -0.05 }); note('Hangar — pick a part, place it on a node; right-drag to look, WASD / Space / C to fly'); edPanelDraw(); }
 function edExit() {
+  if (ED.hand) edDrop(); ED.pick = -1;
   mode = 'foot'; dotEl.style.display = 'block'; ED.marks.visible = false; ED.panel.mesh.visible = false; ED.sel = ''; ED.drag = null; edGhost(null);
   if (!renderer.xr.isPresenting) renderer.domElement.requestPointerLock()?.catch?.(() => {});
   Object.assign(P, { x: C.hangarConsole.x + 2, feet: 0.3, z: C.hangarConsole.z, yaw: Math.PI / 2, vy: 0, pitch: 0 }); }
-function edChanged() { storeSet(STORE.cur, ED.craft); edRebuild(); }
+function edChanged() {   // every change goes through here: one undo step each
+  const s = JSON.stringify(ED.craft);
+  if (s !== ED.last) { ED.undo.push(ED.last); if (ED.undo.length > 60) ED.undo.shift(); ED.redo.length = 0; ED.last = s; }
+  storeSet(STORE.cur, ED.craft); edRebuild();
+}
+function edHistory(back) {   // undo / redo
+  const from = back ? ED.undo : ED.redo, to = back ? ED.redo : ED.undo;
+  if (!from.length) return note(back ? 'Nothing to undo' : 'Nothing to redo');
+  to.push(ED.last); ED.last = from.pop(); ED.craft = JSON.parse(ED.last); ED.hand = null; ED.ghostKey = '#';
+  storeSet(STORE.cur, ED.craft); edRebuild();
+}
 function disposeGroup(g) { for (const c of [...g.children]) { g.remove(c); c.traverse(o => o.geometry?.dispose()); } }
 function edRebuild() {   // meshes per part (for picking), stats, CoM / CoT / CoP markers, panel
   ED.nodes = null;   // open nodes are recomputed on the next pointer pass, once per change
   for (const m of ED.meshes) { ED.group.remove(m); m.traverse(o => o.geometry?.dispose()); }
-  if (!ED.craft.parts.length) { ED.meshes = []; ED.ymin = 0; ED.group.position.set(C.VX, MLP_TOP, 0); ED.marks.children.forEach(m => m.position.set(0, -50, 0));
+  if (!ED.craft.parts.length) { ED.meshes = []; ED.ymin = 0; ED.pick = -1; ED.pickBox.visible = false; ED.group.position.set(C.VX, MLP_TOP, 0); ED.marks.children.forEach(m => m.position.set(0, -50, 0));
     ED.stats = { m: 0, cost: 0, n: 0, crew: 0, cc: { parts: [], chunks: [], nStages: 0 }, vac: [], sl: [] }; return edPanelDraw(); }
   ED.meshes = ED.craft.parts.map((p, i) => { const g = mergeByMat([partGeo(p)]); g.userData.i = i; g.traverse(o => o.userData.i = i); ED.group.add(g); return g; });
   let ymin = 0; for (const p of ED.craft.parts) ymin = Math.min(ymin, partSpan(p)[0]);
   ED.ymin = ymin; ED.group.position.set(C.VX, MLP_TOP - ymin, 0);
+  edPickBox();
   const cc = compileCraft(ED.craft, resNow()), pool = poolsOf(cc.parts);
   let m = 0, cx = 0, cy = 0, cz = 0, ft = 0, tx = 0, ty = 0, tz = 0, na = 0, ny = 0, fa = 0, fy = 0, R = 0, top = -Infinity;
   for (const p of cc.parts) {
@@ -5924,21 +5952,21 @@ function edSymCopies(pl) {   // N-fold copies about the craft axis; off-axis par
   }
   return out;
 }
-function edFits(list) {   // no overlap between stack-type bodies; keep clear of the gantry (9 m from the axis)
+function edFits(list, skip) {   // no overlap between stack-type bodies; keep clear of the gantry (9 m from the axis). skip: parts being moved
   const P = ED.craft.parts, body = p => !T[p.t].radial;
   for (const a of list) {
     const ta = T[a.t], ra = ta.radial ? 0.3 : ta.d / 2, [a0, a1] = partSpan(a);
     if (Math.hypot(a.x, a.z) + ra > 9) return false;
     if (!body(a)) continue;
     for (const [j, b] of P.entries()) {
-      if (!body(b) || j === a.p) continue;
+      if (!body(b) || j === a.p || skip?.has(j)) continue;
       if (T[a.t].enclose && T[b.t].eng && P[a.p] === b) continue;
       const tb = T[b.t], [b0, b1] = partSpan(b);
       if (Math.min(a1, b1) - Math.max(a0, b0) > 0.02 && Math.hypot(a.x - b.x, a.z - b.z) < ra + tb.d / 2 - 0.02) return false;
     }
   }
   for (let i = 0; i < list.length; i++) for (let j = i + 1; j < list.length; j++) {   // symmetry copies against each other
-    const a = list[i], b = list[j]; if (!body(a) || !body(b)) continue;
+    const a = list[i], b = list[j]; if (!body(a) || !body(b) || a._c !== undefined && a._c === b._c) continue;   // one assembly: its own stack fits
     const [a0, a1] = partSpan(a), [b0, b1] = partSpan(b);
     if (Math.min(a1, b1) - Math.max(a0, b0) > 0.02 && Math.hypot(a.x - b.x, a.z - b.z) < (T[a.t].d + T[b.t].d) / 2 - 0.02) return false;
   }
@@ -5954,41 +5982,100 @@ function edPointer() {   // ray from the mouse (PC) or the right controller (VR)
   ED.hover = -1; ED.rayD = ph ? ph.distance : -1;
   if (ph) return edGhost(null);
   const hits = ED.ray.intersectObjects(ED.meshes, true); ED.hover = hits.length ? hits[0].object.userData.i : -1; if (hits.length) ED.rayD = hits[0].distance;
-  if (!ED.sel) return edGhost(null);
+  if (ED.hover !== ED.hovDrawn && ED.pick < 0 && !ED.sel && !ED.hand) edPanelDraw();   // the inspector shows the part under the pointer
+  const tid = ED.hand ? ED.hand[0].t : ED.sel;
+  if (!tid) return edGhost(null);
   let pl = null;
-  if (!ED.craft.parts.length) pl = T[ED.sel].radial ? null : { t: ED.sel, x: 0, y: 0, z: 0, ry: 0, p: -1, n: '' };   // a radial part needs a hull to sit on
-  else if (T[ED.sel].radial) { if (hits.length) pl = edSurfacePlacement(ED.hover, ED.group.worldToLocal(hits[0].point), ED.sel); }
+  if (!ED.craft.parts.length) pl = T[tid].radial ? null : { t: tid, x: 0, y: 0, z: 0, ry: 0, p: -1, n: '' };   // a radial part needs a hull to sit on
+  else if (T[tid].radial) { if (hits.length) pl = edSurfacePlacement(ED.hover, ED.group.worldToLocal(hits[0].point), tid); }
   else {   // nearest open node to the ray, within a screen-ish tolerance
     let best = null, bd = Infinity; const o = ED.ray.ray.origin;
-    for (const nd of (ED.nodes ??= edNodes())) { const w = ED.group.localToWorld(_a.copy(nd.v)), d = ED.ray.ray.distanceToPoint(w), tol = 0.8 + 0.035 * w.distanceTo(o); if (d < tol && d < bd) { const q = edPlacementAt(nd, ED.sel); if (q) { bd = d; best = q; } } }
+    for (const nd of (ED.nodes ??= edNodes())) { const w = ED.group.localToWorld(_a.copy(nd.v)), d = ED.ray.ray.distanceToPoint(w), tol = 0.8 + 0.035 * w.distanceTo(o); if (d < tol && d < bd) { const q = edPlacementAt(nd, tid); if (q) { bd = d; best = q; } } }
     pl = best;
   }
   edGhost(pl);
 }
 function edGhost(pl) {   // translucent preview of the part and its symmetry copies (rebuilt only when it moves)
-  const key = pl ? [pl.t, pl.p, pl.n, pl.x.toFixed(2), pl.y.toFixed(2), pl.z.toFixed(2), ED.sym].join() : '';
+  const key = pl ? [pl.t, pl.p, pl.n, pl.x.toFixed(2), pl.y.toFixed(2), pl.z.toFixed(2), (pl.ry || 0).toFixed(3), ED.sym, ED.hand ? ED.handId : 0].join() : '';
   if (key === ED.ghostKey) return; ED.ghostKey = key;
   disposeGroup(ED.ghost); ED.place = []; ED.placeOk = false; if (!pl) return;
-  ED.place = edSymCopies(pl); ED.placeOk = edFits(ED.place);
+  ED.place = edAssembly(edSymCopies(pl)); ED.placeOk = edFits(ED.place);
   for (const q of ED.place) { const g = mergeByMat([partGeo(q)]); g.traverse(o => { if (o.isMesh) o.material = ED.placeOk ? GHOST_MAT : GHOST_BAD; }); ED.ghost.add(g); }
 }
-function edClick() {   // place the ghost (with its symmetry copies)
+function edAssembly(copies) {   // the hand's subtree on each symmetry copy of its root, turned about the vertical through the root
+  if (!ED.hand) return copies.map((q, k) => (q._c = k, q));
+  const out = [], H = ED.hand, r0 = H[0];
+  copies.forEach((q, k) => {
+    const a = (q.ry || 0) - (r0.ry || 0), c = Math.cos(a), s = Math.sin(a), base = out.length;
+    H.forEach((h, j) => {
+      const dx = h.x - r0.x, dz = h.z - r0.z, o = { ...h, x: q.x + dx * c + dz * s, y: q.y + h.y - r0.y, z: q.z - dx * s + dz * c, ry: (h.ry || 0) + a, _c: k };
+      if (j) { o._lp = base + h.p; o.p = -2; } else { o.p = q.p; o.n = q.n; }   // -2: inside the hand until placed
+      out.push(o);
+    });
+  });
+  return out;
+}
+function edClick() {   // place the ghost (with its symmetry copies), or pick the part under the pointer
+  if (!ED.sel && !ED.hand) { ED.pick = ED.hover; edPickBox(); edPanelDraw(); return; }
   if (!ED.place.length || !ED.placeOk) return;
-  const P = ED.craft.parts; let sym = 0, stNew = 0;   // ids from the craft itself: unique after a reload; one stage for all symmetry copies
+  const P = ED.craft.parts, base = P.length, roots = ED.place.filter(q => q._lp === undefined).length, ids = new Map(); let sym = 0, stNew = 0;   // ids from the craft itself: unique after a reload; one stage for all symmetry copies
   for (const o of P) { sym = Math.max(sym, o.sym || 0); if (Number.isFinite(o.st)) stNew = Math.max(stNew, o.st + 1); }
-  sym = ED.place.length > 1 ? sym + 1 : 0;
+  const rootSym = roots > 1 ? ++sym : 0;
   for (const q of ED.place) {
-    if (sym) q.sym = sym;
-    if (ED.craft.manual && (T[q.t].eng || T[q.t].act)) q.st = stNew;
-    P.push(q);
+    const o = { ...q }; delete o._c; delete o._lp;
+    if (q._lp !== undefined) { o.p = base + q._lp; if (q.sym) { const k = q._c + ':' + q.sym; if (!ids.has(k)) ids.set(k, ++sym); o.sym = ids.get(k); } }   // a copied ring keeps its own symmetry set
+    else if (rootSym) o.sym = rootSym; else delete o.sym;
+    if (ED.craft.manual && (T[o.t].eng || T[o.t].act) && !Number.isFinite(o.st)) o.st = stNew;
+    P.push(o);
   }
+  if (ED.hand) { note(ED.handCut ? 'Moved' : 'Copy placed'); ED.hand = null; }
   ED.ghostKey = '#'; edChanged();
+}
+function edPickBox() {   // amber box round the picked part
+  if (ED.pick >= ED.craft.parts.length) ED.pick = -1;
+  ED.pickBox.visible = ED.pick >= 0; if (ED.pick < 0) return;
+  const b = ED.pickBox.box.makeEmpty(); ED.meshes[ED.pick].traverse(o => { if (o.geometry) { o.geometry.computeBoundingBox(); b.union(o.geometry.boundingBox); } }); b.expandByScalar(0.15);
+}
+function edSubtree(i) { const P = ED.craft.parts, out = [], walk = k => { out.push(k); P.forEach((o, j) => { if (o.p === k) walk(j); }); }; walk(i); return out; }
+function edTake(i, cut) {   // Move (cut) or Copy: the part and everything attached under it go into the hand
+  const P = ED.craft.parts; if (i < 0 || i >= P.length) return note('Point at a part first');
+  if (ED.hand) edDrop();
+  const ids = edSubtree(i), at = new Map(ids.map((k, j) => [k, j]));
+  ED.hand = ids.map(k => { const o = JSON.parse(JSON.stringify(P[k])); o.p = k === i ? -1 : at.get(P[k].p); return o; });
+  delete ED.hand[0].sym; ED.handCut = cut; ED.handId++; ED.sel = ''; ED.pick = -1; ED.ghostKey = '#';
+  note(`${cut ? 'Moving' : 'Copying'} ${T[P[i].t].short}${ids.length > 1 ? ` + ${ids.length - 1} attached` : ''} — click a node to place, Esc to cancel`);
+  if (cut) edRemove(new Set(ids)); else edPanelDraw();
+}
+function edDrop() {   // cancel a Move (puts it back) or a Copy
+  const cut = ED.handCut; ED.hand = null; ED.ghostKey = '#'; edGhost(null);
+  if (cut) edHistory(true); else edPanelDraw();
+}
+function edNudge(i, da, dy) {   // a surface-mounted part with what hangs on it: round its parent's axis and / or along it; symmetry partners alike
+  const P = ED.craft.parts; let r = i; while (r >= 0 && P[r].n !== 's') r = P[r].p;
+  if (r < 0) return note('Only side-mounted parts turn and slide');
+  const s = P[r].sym, moved = [], skip = new Set();
+  P.forEach((o, j) => {
+    if (j !== r && !(s && o.sym === s && o.n === 's')) return;
+    const q = P[o.p], qt = T[q.t], y1 = clamp(o.y + dy, q.y + 0.3, q.y + qt.h - 0.3), c = Math.cos(da), sn = Math.sin(da);
+    for (const k of edSubtree(j)) { const b = P[k], dx = b.x - q.x, dz = b.z - q.z; skip.add(k); moved.push([k, { ...b, x: q.x + dx * c + dz * sn, z: q.z - dx * sn + dz * c, ry: (b.ry || 0) + da, y: b.y + y1 - o.y, _c: j }]); }
+  });
+  if (!edFits(moved.map(m => m[1]), skip)) return note('No room there');
+  for (const [k, o] of moved) { delete o._c; P[k] = o; }
+  edChanged();
+}
+function edTweak(i, key, d) {   // tank load or engine thrust limit, on the part and its symmetry partners
+  const P = ED.craft.parts, p = P[i], e = T[p.t].eng, lo = key === 'lim' ? e.minThr : 0, v = clamp(Math.round(((p[key] ?? 1) + d) * 100) / 100, lo, 1);
+  for (const o of P) if (o === p || p.sym && o.sym === p.sym) { if (v >= 1) delete o[key]; else o[key] = v; }
+  edChanged();
 }
 function edDelete(i) {   // remove a part, its children and its symmetric counterparts
   const P = ED.craft.parts; if (i < 0 || i >= P.length) return;
   const kill = new Set(), add = k => { if (kill.has(k)) return; kill.add(k); P.forEach((o, j) => { if (o.p === k) add(j); }); };
   add(i); if (P[i].sym) P.forEach((o, j) => { if (o.sym === P[i].sym) add(j); });
-  const map = new Map(); const keep = P.filter((o, j) => !kill.has(j));
+  ED.pick = -1; edRemove(kill);
+}
+function edRemove(kill) {   // drop these parts; parent indices renumbered
+  const P = ED.craft.parts, map = new Map(), keep = P.filter((o, j) => !kill.has(j));
   P.forEach((o, j) => { if (!kill.has(j)) map.set(j, map.size); });
   for (const o of keep) o.p = o.p >= 0 ? (map.has(o.p) ? map.get(o.p) : -1) : -1;
   if (keep.length && !keep.some(o => o.p < 0)) keep[0].p = -1;
@@ -6009,7 +6096,7 @@ function edLaunch() {
 }
 
 // ---- panel: one canvas, hit regions shared by mouse and controller ray
-const PW = 800, PH_ = 1300;
+const PW = 800, PH_ = 1480;
 function edPanelInit() {
   const cv = document.createElement('canvas'); cv.width = PW; cv.height = PH_;
   const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace;
@@ -6041,7 +6128,7 @@ function edPanelDraw() {
   [1, 2, 3, 4, 6].forEach((n, i) => btn(520 + i * 54, 112, 48, 40, '×' + n, () => { ED.sym = n; ED.ghostKey = '#'; edPanelDraw(); }, ED.sym === n));
   g.font = '18px monospace';   // one row per part; size-graded parts show the chosen size only
   const list = Object.values(T).filter(t => t.tab === ED.tab && (t.radial || (t.sz ?? t.d) === ED.size || !Object.values(T).some(o => o !== t && o.name === t.name)));
-  list.slice(0, 18).forEach((t, i) => CAR.on && t.tier > CAR.tier ? btn(10, 162 + i * 27, PW - 20, 25, `[tier ${t.tier}] ${t.name}`, () => note(`${t.short}: tier ${t.tier} (${TIERS[t.tier][0]}). Next to unlock: ${TIERS[CAR.tier + 1][1]}`), false, { lock: 1 }) : btn(10, 162 + i * 27, PW - 20, 25, `${t.name}${t.radial ? '' : ' · ' + (t.sz ?? t.d) + ' m'} · ${((t.dry + (t.prop || 0) + (t.mono || 0)) / 1000).toFixed(2)} t${CAR.on && CAR.inv[t.id] ? ` · ${CAR.inv[t.id]} in stock` : ''}`, () => { ED.sel = ED.sel === t.id ? '' : t.id; ED.ghostKey = '#'; edPanelDraw(); }, ED.sel === t.id));
+  list.slice(0, 18).forEach((t, i) => CAR.on && t.tier > CAR.tier ? btn(10, 162 + i * 27, PW - 20, 25, `[tier ${t.tier}] ${t.name}`, () => note(`${t.short}: tier ${t.tier} (${TIERS[t.tier][0]}). Next to unlock: ${TIERS[CAR.tier + 1][1]}`), false, { lock: 1 }) : btn(10, 162 + i * 27, PW - 20, 25, `${t.name}${t.radial ? '' : ' · ' + (t.sz ?? t.d) + ' m'} · ${((t.dry + (t.prop || 0) + (t.mono || 0)) / 1000).toFixed(2)} t${CAR.on && CAR.inv[t.id] ? ` · ${CAR.inv[t.id]} in stock` : ''}`, () => { if (ED.hand) edDrop(); ED.pick = -1; edPickBox(); ED.sel = ED.sel === t.id ? '' : t.id; ED.ghostKey = '#'; edPanelDraw(); }, ED.sel === t.id));
   g.font = '20px monospace';
   // stats
   const S = ED.stats; let y = 672;
@@ -6051,9 +6138,10 @@ function edPanelDraw() {
   g.fillText(`Δv ${dvv.toFixed(0)} m/s vac · ${dvs.toFixed(0)} sea level`, 14, y); y += 26;
   g.fillStyle = '#bbb'; g.fillText('CoM sphere · CoP box (keep it below CoM or rely on gimbal) · CoT cone', 14, y, PW - 28); y += 28;
   S.vac.slice(0, 5).forEach((b, i) => { g.fillStyle = '#e6e6e6'; g.fillText(`burn ${i + 1} (stage ${b.s}) Δv ${b.dv.toFixed(0)} m/s · TWR ${(S.sl[i]?.twr ?? b.twr).toFixed(2)} · ${b.t.toFixed(0)} s`, 14, y, PW - 28); y += 24; });
+  edInspect(g, btn);
   // staging list: chips (symmetry groups) dragged between stage rows
-  y = 860; g.fillStyle = '#bbb'; g.fillText('Staging (drag chips between stages; stage 0 fires first)', 14, y); y += 10;
-  const cc = S.cc, rows = Math.min(cc.nStages + 1, 7), rh = Math.min(44, 270 / rows);
+  y = 1062; g.fillStyle = '#bbb'; g.fillText('Staging (drag chips between stages; stage 0 fires first)', 14, y); y += 10;
+  const cc = S.cc, rows = Math.min(cc.nStages + 1, 7), rh = Math.min(44, 262 / rows);
   for (let s = 0; s < rows; s++) {
     const ry = y + s * rh; g.fillStyle = '#2a2a2a'; g.fillRect(10, ry, PW - 20, rh - 4); g.fillStyle = '#bbb'; g.fillText(s < cc.nStages ? 'S' + s : 'new', 16, ry + rh / 2 + 6);
     H.push({ x: 10, y: ry, w: PW - 20, h: rh - 4, drop: s });
@@ -6065,7 +6153,7 @@ function edPanelDraw() {
     }
   }
   // actions
-  y = 1150;
+  y = 1340;
   btn(10, y, 190, 42, 'Auto stage', () => { ED.craft.manual = false; for (const o of ED.craft.parts) delete o.st; edChanged(); });
   btn(206, y, 390, 42, 'Preset ▸ ' + PRESETS[ED.preset]().name, () => { ED.craft = PRESETS[ED.preset](); ED.preset = (ED.preset + 1) % PRESETS.length; edChanged(); });
   btn(602, y, 188, 42, 'New', () => { ED.craft = { name: 'My rocket', parts: [], manual: false }; edChanged(); });
@@ -6076,6 +6164,29 @@ function edPanelDraw() {
   btn(10, y + 96, 586, 44, `LAUNCH ▸ ${C.pads[myPad].name}`, () => { if (!ED.craft.parts.length) return note('Nothing to launch'); edLaunch(); }, true);
   btn(602, y + 96, 188, 44, 'Exit hangar', edExit);
   ED.panel.tex.needsUpdate = true;
+}
+function edInspect(g, btn) {   // part figures (picked, under the pointer, in the hand or chosen in the list) and the picked part's tweaks
+  const y = 866, P = ED.craft.parts, i = ED.pick >= 0 ? ED.pick : !ED.sel && !ED.hand ? ED.hover : -1, p = i >= 0 ? P[i] : null;
+  const t = p ? T[p.t] : ED.hand ? T[ED.hand[0].t] : ED.sel ? T[ED.sel] : null; ED.hovDrawn = ED.hover;
+  g.fillStyle = '#2a2a2a'; g.fillRect(10, y - 6, PW - 20, 182);
+  btn(560, y, 112, 36, 'Undo', () => edHistory(true), false, { lock: !ED.undo.length }); btn(678, y, 112, 36, 'Redo', () => edHistory(false), false, { lock: !ED.redo.length });
+  g.fillStyle = '#ffb45a'; g.font = 'bold 20px monospace';
+  if (!t) { g.fillText('Part figures', 18, y + 26); g.fillStyle = '#bbb'; g.font = '18px monospace'; g.fillText('Point at a part · click to pick it (move, copy, tune)', 18, y + 62, PW - 36); g.font = '20px monospace'; return; }
+  g.fillText((ED.hand ? 'In hand: ' : p && ED.pick >= 0 ? 'Picked: ' : '') + t.name, 18, y + 26, 530);
+  const e = p ? compileCraft({ parts: [{ ...p, p: -1 }] }, resNow()).parts[0] : null, eng = e ? e.eng : t.eng, fill = !t.eng && (p?.fill ?? 1);
+  const L = [`${t.radial ? 'side mount' : (t.sz ?? t.d) + ' m'} · dry ${(t.dry / 1000).toFixed(2)} t · full ${((t.dry + (t.prop || 0) + (t.mono || 0)) / 1000).toFixed(2)} t · ${fmtM(t.cost)}` + (CAR.on ? ` · tier ${t.tier}` : '')];
+  if (eng) L.push(`${eng.n ? eng.n + ' × ' : ''}thrust ${(eng.thrVac * eng.ispSL / eng.ispVac / 1e3).toFixed(0)} kN sea level / ${(eng.thrVac / 1e3).toFixed(0)} vac · Isp ${eng.ispSL} / ${eng.ispVac} s`,
+    eng.solid ? `solid motor: burns to the end once lit · ${((t.prop || 0) / 1000).toFixed(1)} t grain` : `throttle ${Math.round(eng.minThr * 100)}-100 % · gimbal ${(eng.gimbal / D2R).toFixed(0)}° · ${eng.ign} ignitions · ${eng.fuel}` + (p?.lim < 1 ? ` · limited to ${Math.round(Math.max(p.lim, t.eng.minThr) * 100)} %` : ''));
+  else if (t.prop || t.mono) L.push(`${t.prop ? `${t.ptype} ${((t.prop * fill) / 1000).toFixed(1)} of ${(t.prop / 1000).toFixed(1)} t` : ''}${t.mono ? `${t.prop ? ' · ' : ''}monoprop ${(t.mono * fill).toFixed(0)} of ${t.mono.toFixed(0)} kg` : ''}${fill < 1 ? ` (${Math.round(fill * 100)} % loaded)` : ''}`);
+  if (t.crew) L.push(`${t.crew} crew`);
+  g.fillStyle = '#e6e6e6'; g.font = '18px monospace'; L.slice(0, 3).forEach((l, k) => g.fillText(l, 18, y + 58 + k * 24, PW - 36)); g.font = '20px monospace';
+  if (!(p && ED.pick >= 0)) return;
+  const r = y + 128, sp = (x, w, lab, f) => btn(x, r, w, 40, lab, f);
+  sp(10, 104, 'Move', () => edTake(i, true)); sp(118, 104, 'Copy', () => edTake(i, false)); sp(226, 112, 'Remove', () => edDelete(i));
+  let side = i; while (side >= 0 && P[side].n !== 's') side = P[side].p;
+  if (t.eng && !t.eng.solid) { sp(346, 50, ' −', () => edTweak(i, 'lim', -0.05)); g.fillStyle = '#e6e6e6'; g.fillText(`max ${Math.round(Math.max(p.lim ?? 1, t.eng.minThr) * 100)} %`, 404, r + 27, 120); sp(526, 50, ' +', () => edTweak(i, 'lim', 0.05)); }
+  else if (!t.eng && (t.prop || t.mono)) { sp(346, 50, ' −', () => edTweak(i, 'fill', -0.1)); g.fillStyle = '#e6e6e6'; g.fillText(`load ${Math.round(fill * 100)} %`, 404, r + 27, 120); sp(526, 50, ' +', () => edTweak(i, 'fill', 0.1)); }
+  if (side >= 0) { const a = 15 * D2R; sp(582, 50, '◀', () => edNudge(i, -a, 0)); sp(634, 50, '▶', () => edNudge(i, a, 0)); sp(686, 50, '▲', () => edNudge(i, 0, 0.25)); sp(738, 52, '▼', () => edNudge(i, 0, -0.25)); }
 }
 function edPanelHit() { if (!ED.panelUV) return null; const x = ED.panelUV.x * PW, y = (1 - ED.panelUV.y) * PH_; for (let i = ED.panel.hits.length - 1; i >= 0; i--) { const h = ED.panel.hits[i]; if (x >= h.x && x <= h.x + h.w && y >= h.y && y <= h.y + h.h) return h; } return null; }
 function edPress() {   // mouse button / trigger down
@@ -6630,8 +6741,8 @@ function updateHud(warp) {
   hud.style.display = mode === 'build' ? 'none' : 'block';   // the hangar panel takes the left side
   if (mode === 'build') {
     const S = ED.stats;
-    hud2.textContent = `HANGAR — ${ED.craft.name}\n${(S.m / 1000).toFixed(1)} t · ${S.n} parts · ${S.cc.nStages} stages · ${fmtM(S.cost)}${CAR.on ? ` (funds ${fmtM(CAR.funds)})` : ''}\n${ED.sel ? 'placing: ' + T[ED.sel].name : 'pick a part in the panel'}\n` +
-      (renderer.xr.isPresenting ? 'trigger click / drag · A remove · B symmetry · X size · Y exit' : 'click place · right-drag look · WASD/Space/C fly · X remove · Z symmetry · F exit') + mp;
+    hud2.textContent = `HANGAR — ${ED.craft.name}\n${(S.m / 1000).toFixed(1)} t · ${S.n} parts · ${S.cc.nStages} stages · ${fmtM(S.cost)}${CAR.on ? ` (funds ${fmtM(CAR.funds)})` : ''}\n${ED.hand ? 'placing: ' + T[ED.hand[0].t].name + (ED.hand.length > 1 ? ' + ' + (ED.hand.length - 1) : '') : ED.sel ? 'placing: ' + T[ED.sel].name : 'pick a part in the panel, or click one on the rocket'}\n` +
+      (renderer.xr.isPresenting ? 'trigger click / drag · A remove · B undo · X size · wrist: move, copy, symmetry' : 'click place or pick · G move · Ctrl+C copy · Ctrl+Z undo · X remove · Z symmetry · F exit') + mp;
     if (ED.hover >= 0) hud2.textContent += '\nunder cursor: ' + T[ED.craft.parts[ED.hover].t].name;
     hintEl.style.display = 'none';
     if (renderer.xr.isPresenting) xrHud(hud2.textContent + '\n' + (msgT ? msgEl.textContent : '')); return;
@@ -6774,7 +6885,7 @@ if (TEST) window.__sim = { MC, lambert, marsPlan, marsBurn, marsMcc, MARS, mapFo
   run(sec) { const n = Math.round(sec / DT); for (let i = 0; i < n; i++) { simT += DT; updateEarth(); step(DT); dronesTick(DT); wreckTick(DT); if (EVA.on) evaTick(DT); assistT += DT; if (assistT >= 0.1) { assistT = 0; assistUpdate(); } } }, DRONES, WATCH, toggleAssist,
   coast(sec) { propagate(vessel.r, vessel.v, simT, sec, RAIL.hv, railMoon); simT += sec; updateEarth(); }, propagate, ephAt, EPH, MOON, relElements, REL, moonH, moonHd, mPatches, CR, SUN, mapFocus, pathUpdate,
   walk(code, sec) { keys.add(code); const n = Math.round(sec * 60); for (let i = 0; i < n; i++) updateFoot(1 / 60); keys.delete(code); },
-  liftKey, surfaceBelow, mode: () => mode, ED, PRESETS, PB, compileCraft, dvSim, poolsOf, edEnter, edExit, edLaunch, edPress, edRelease, edDelete, edNodes, edPointer, interact,
+  liftKey, surfaceBelow, mode: () => mode, ED, PRESETS, PB, compileCraft, dvSim, poolsOf, edEnter, edExit, edLaunch, edPress, edRelease, edDelete, edNodes, edPointer, edHistory, edTake, edDrop, edNudge, edTweak, edChanged, edClick, edGhost, edSymCopies, edAssembly, edFits, edPlacementAt, keyAction, interact,
   setCraft(c) { LAUNCH_CRAFT = c; resetVessel(); }, cam(y, p, d) { camYaw = y; camPitch = p; camDist = d; },
   moonLocal() { return new THREE.Vector3(MOON.r[0], MOON.r[1], MOON.r[2]).sub(_a.copy(SITE_O).applyQuaternion(earthQ)).normalize().applyQuaternion(earthQi).applyQuaternion(siteQi); }, MAP, NODE, TLI, tliEval, tliPlan, mccPlan, tliPump, nodeCycle, nodeSet, nodeLeft, burnTime, mapToggle, quicksave, quickload, heating, setSimT(t) { simT = t; updateEarth(); if (vessel.status !== 'flight') attach(); }, get board_mode() { return mode; }, NET, origin, patches, netHost, netJoin, myPad: () => myPad, warp: () => NET.effW, get av() { return NET.av; }, AVA, makeAvatar, avatarPose, renderer, scene, camera, get rv() { return NET.rv; }, warpIdx: v => warpIdx = v, setCam(p, y, d) { camPitch = p; camYaw = y; camDist = d; } };
 </script>
