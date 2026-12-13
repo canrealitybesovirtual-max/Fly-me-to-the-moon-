@@ -1653,6 +1653,12 @@ const PROP_COST = { kerolox: 0.5, hydrolox: 0.85, solid: 0 }, MONO_COST = 200;
   const perKg = t => t.id.startsWith('tank.hl') ? 2000 : t.id.startsWith('tank') ? 1200 : t.id.startsWith('mono') ? 3000 : t.shield ? 10000 : t.chute ? 6000 :
     t.leg || t.fairing || t.kind === 'fin' ? 3000 : t.act ? 3000 : t.control ? 12000 : 1500;   // guidance rings: avionics
   for (const id in T) T[id].cost = fixed[id] ?? Math.round(T[id].dry * perKg(T[id]) / 1e3) * 1e3;
+  // career tier that puts each part in the shop (docs/PROGRESSION.md): sounding kit, small solids, Merlin-class, Falcon-class
+  // kerolox (2.5 / 3.75 m, cluster, MVac, fairings), recovery hardware, crew vehicles, hydrolox upper stages, lunar CM, cupola
+  const tier = { 'srb.s': 0, 'fin.delta.S': 0, 'fin.delta.L': 0, 'nose.1.25': 0, 'chute.drogue.1.25': 0, 'chute.main.1.25': 0, 'probe.1.25': 0,
+    'eng.sl.1.25': 2, 'rcs.quad': 2, 'mono.rad': 2, 'mono.1.25': 2, 'dec.1.25': 2, 'fin.grid': 4, 'cap.3': 5, 'dock.1.25': 5, 'dock.2.5': 5, 'hab.2.5': 5,
+    'eng.vac.1.25': 6, 'eng.vac.2.5': 6, 'eng.sl.2.5': 6, 'cm.apollo': 7, 'cupola.2.5': 8 };
+  for (const id in T) { const t = T[id]; t.tier = tier[id] ?? (t.leg ? 4 : t.ptype === 'hydrolox' ? 6 : (t.sz ?? t.d) < 2 ? 1 : 3); }
 }
 function craftCost(parts, fuel) {   // hardware, plus the propellant loaded (fuel)
   let c = 0; for (const p of parts) { c += p.tp.cost; if (fuel) c += p.prop * (PROP_COST[p.tp.ptype] || 0) + p.mono0 * MONO_COST; }
@@ -4153,13 +4159,40 @@ function quickload() {
 // splashed intact (revert / new launch) refurbishes it: 90 % of the hardware back; a booster that lands on its own pays
 // back the same. Contracts pay once each (60 % for completion + 40 % by accuracy). Quickload never pays twice: every
 // flight has an id, recovered once.
-const CAR_KEY = 'fmttm.career.v1', CAR_START = 250e6, PAY = { orbit: 60e6, gto: 120e6, hop: 8e6, karman: 15e6, splash: 50e6, rtls: 30e6, rdv: 90e6, dock: 140e6, lflyby: 150e6, lorbit: 200e6, lland: 300e6, lret: 500e6 };
+const CAR_KEY = 'fmttm.career.v1', CAR_START = 25e6, PAY = { orbit: 60e6, gto: 120e6, hop: 8e6, karman: 15e6, splash: 50e6, rtls: 30e6, rdv: 90e6, dock: 140e6, lflyby: 150e6, lorbit: 200e6, lland: 300e6, lret: 500e6 };
 const CAR = (() => { let c = null; try { c = JSON.parse(localStorage.getItem(CAR_KEY)); } catch { }
-  return c && Number.isFinite(c.funds) && Array.isArray(c.done) && Array.isArray(c.rec) ? c : { on: false, funds: CAR_START, n: 0, done: [], rec: [] }; })();
+  c = c && Number.isFinite(c.funds) && Array.isArray(c.done) && Array.isArray(c.rec) ? c : { on: false, funds: CAR_START, n: 0, done: [], rec: [], tier: 0 };
+  if (!Number.isInteger(c.tier)) c.tier = MS_EVER & 2 ? 3 : MS_EVER & 1 ? 1 : 0;   // careers from before the ladder: what they already flew
+  return c; })();
+// ---- the ladder: each tier opens by flying its milestone (in order, career flights only, never creative)
+const TIERS = [['Garage startup', ''], ['Sounding rockets', 'reach 100 km'], ['Suborbital crew', 'fly crew above 100 km and bring them home'],
+  ['Orbital', 'reach orbit'], ['Reusable', 'land a booster (RTLS, or the vehicle on its legs after 5 km up)'], ['Crew to orbit', 'fly crew to orbit and bring them home'],
+  ['High energy', 'reach GTO: apoapsis 35,286 km+ with periapsis above 180 km'], ['Lunar', 'fly past the Moon and come home'], ['Moonbase', 'land on the Moon and come home']];
+function tierMet(k, o, moon) {
+  const home = (vessel.status === 'splashed' || vessel.status === 'landed') && vessel.body === 'earth', V = vessel;
+  switch (k) {
+    case 1: return V.maxAlt > 100e3;
+    case 2: return V.crew > 0 && V.maxAlt > 100e3 && home;
+    case 3: return !!(V.ms & 2);
+    case 4: return DRONES.some(d => d.phase === 'landed') || V.status === 'landed' && V.body === 'earth' && V.leg > 0 && V.maxAlt > 5e3;
+    case 5: return V.crew > 0 && !!(V.ms & 2) && home;
+    case 6: return V.status === 'flight' && !moon && o.ap > 35286e3 && o.pe > 180e3;
+    case 7: return !!(V.ms & 4) && home;
+    case 8: return V.moonLanded && home;
+  }
+  return false;
+}
+function tierCheck(o, moon) {   // every HUD frame: the next tier's milestone only
+  if (!CAR.on || V_CRE() || CAR.tier >= TIERS.length - 1) return;
+  while (CAR.tier < TIERS.length - 1 && tierMet(CAR.tier + 1, o, moon)) { CAR.tier++; careerSave(); note(`Tier ${CAR.tier} unlocked: ${TIERS[CAR.tier][0]} — new parts in the hangar`); sndHit('chime'); }
+}
+const V_CRE = () => vessel.creative || !vessel.flight;   // only paid career launches count
 function careerSave() { CAR.done = CAR.done.slice(-200); CAR.rec = CAR.rec.slice(-200); try { localStorage.setItem(CAR_KEY, JSON.stringify(CAR)); } catch { } }
 function careerPay(x, why) { if (!CAR.on || !(x > 0)) return; CAR.funds += x; careerSave(); note(`${why}: +${fmtM(x)} (funds ${fmtM(CAR.funds)})`); }
 function careerLaunch() {   // false: not enough money, the engines stay cold
   if (!CAR.on) return true;
+  const lock = vessel.parts.find(p => p.tp.tier > CAR.tier);
+  if (lock) { note(`${lock.tp.short} is tier ${lock.tp.tier} (${TIERS[lock.tp.tier][0]}) — unlock it: ${TIERS[CAR.tier + 1][1]}`); return false; }
   const cost = craftCost(vessel.parts, true);
   if (cost > CAR.funds) { note(`Not enough funds: this vehicle costs ${fmtM(cost)}, you have ${fmtM(CAR.funds)}`); return false; }
   CAR.funds -= cost; vessel.flight = ++CAR.n; careerSave(); note(`Launch paid: −${fmtM(cost)} (funds ${fmtM(CAR.funds)})`); return true;
@@ -4485,6 +4518,7 @@ function boardDraw() {
   const kv = el('div', 'kv');
   el('b', '', 'Surface wind', kv); el('span', '', `${sfc.toFixed(0)} m/s from ${from.toFixed(0)}°  (limit 15 m/s)`, kv);
   el('b', '', 'Strongest aloft', kv); el('span', '', `${wmax.toFixed(0)} m/s at ${(hmax / 1000).toFixed(1)} km  (limit 40 m/s)${go ? '' : ' — you may still fly'}`, kv);
+  if (CAR.on) { el('b', '', 'Career tier', kv); el('span', '', `${CAR.tier} · ${TIERS[CAR.tier][0]}${CAR.tier < TIERS.length - 1 ? ` — next: ${TIERS[CAR.tier + 1][1]}` : ' — top of the ladder'}`, kv); }
   if (CAR.on) { el('b', '', 'Career funds', kv); el('span', '', `${fmtM(CAR.funds)} · this vehicle ${fmtM(craftCost(compileCraft(LAUNCH_CRAFT).parts, true))} · ${CAR.n} flights`, kv); }
   el('h2', '', 'Contracts');
   const grid = el('div', 'grid');
@@ -4504,7 +4538,7 @@ function boardDraw() {
   const gm = el('div', 'row');
   tog(`Career budget${CAR.on ? '' : ' (sandbox)'}`, CAR.on, () => { if (pre()) return note('Change it before launch'); if (!CAR.on && (creFlight() || vessel.creative)) return note('Creative physics toggles on (or used this flight) — off and revert first'); CAR.on = !CAR.on; careerSave(); boardDraw(); }, gm);
   tog(`Engineering+ failures${FAIL.on ? ' · scores ×1.2' : ''}`, FAIL.on, () => { if (pre()) return note('Change it before launch'); FAIL.on = !FAIL.on; try { localStorage.setItem('fmttm.failures.v1', FAIL.on ? '1' : '0'); } catch { } boardDraw(); }, gm);
-  if (CAR.on) btn('Restart career', () => { if (!confirm('Restart the career with ' + fmtM(CAR_START) + '?')) return; Object.assign(CAR, { funds: CAR_START, n: 0, done: [], rec: [] }); vessel.flight = 0; careerSave(); boardDraw(); }, gm);
+  if (CAR.on) btn('Restart career', () => { if (!confirm('Restart the career with ' + fmtM(CAR_START) + '?')) return; Object.assign(CAR, { funds: CAR_START, n: 0, done: [], rec: [], tier: 0 }); vessel.flight = 0; careerSave(); boardDraw(); }, gm);
   el('h2', '', 'Creative — live; fuel, indestructible and zero-G flights are not scored');
   const cr = el('div', 'row');
   for (const k in CRE_NAME) tog(CRE_NAME[k], CRE[k], () => { if (!CRE[k] && CAR.on && (k === 'fuel' || k === 'tough' || k === 'zeroG')) return note('Career flights are engineering only — career off first');
@@ -5562,9 +5596,9 @@ function edPanelDraw() {
   if (!ED.panel) return;
   const g = ED.panel.ctx, H = ED.panel.hits; H.length = 0;
   const btn = (x, y, w, h, label, act, on, extra) => { g.fillStyle = on ? '#9a9a9a' : '#3a3a3a'; g.fillRect(x, y, w, h); g.strokeStyle = '#777'; g.strokeRect(x + 0.5, y + 0.5, w - 1, h - 1);
-    g.fillStyle = on ? '#111' : '#e6e6e6'; g.fillText(label, x + 8, y + h / 2 + 7, w - 14); H.push(Object.assign({ x, y, w, h, act }, extra)); };
+    g.fillStyle = on ? '#111' : extra?.lock ? '#808080' : '#e6e6e6'; g.fillText(label, x + 8, y + h / 2 + 7, w - 14); H.push(Object.assign({ x, y, w, h, act }, extra)); };
   g.clearRect(0, 0, PW, PH_); g.fillStyle = 'rgba(20,20,20,0.88)'; g.fillRect(0, 0, PW, PH_); g.font = '20px monospace';
-  g.fillStyle = '#e6e6e6'; g.font = 'bold 24px monospace'; g.fillText('HANGAR · ' + ED.craft.name, 14, 36, PW - 28); g.font = '20px monospace';
+  g.fillStyle = '#e6e6e6'; g.font = 'bold 24px monospace'; g.fillText('HANGAR · ' + ED.craft.name + (CAR.on ? ` · tier ${CAR.tier} ${TIERS[CAR.tier][0]}` : ''), 14, 36, PW - 28); g.font = '20px monospace';
   H.push({ x: 0, y: 0, w: PW, h: 50, act: () => { if (renderer.xr.isPresenting) return; const n = prompt('Craft name:', ED.craft.name); if (n?.trim()) { ED.craft.name = n.trim().slice(0, 40); edChanged(); } } });
   TABS.forEach((tb, i) => btn(10 + i * 196, 58, 190, 44, tb, () => { ED.tab = i; edPanelDraw(); }, ED.tab === i));
   g.fillStyle = '#bbb'; g.fillText('Size', 14, 140); g.fillText('Sym', 470, 140);
@@ -5572,7 +5606,7 @@ function edPanelDraw() {
   [1, 2, 3, 4, 6].forEach((n, i) => btn(520 + i * 54, 112, 48, 40, '×' + n, () => { ED.sym = n; ED.ghostKey = '#'; edPanelDraw(); }, ED.sym === n));
   g.font = '18px monospace';   // one row per part; size-graded parts show the chosen size only
   const list = Object.values(T).filter(t => t.tab === ED.tab && (t.radial || (t.sz ?? t.d) === ED.size || !Object.values(T).some(o => o !== t && o.name === t.name)));
-  list.slice(0, 18).forEach((t, i) => btn(10, 162 + i * 27, PW - 20, 25, `${t.name}${t.radial ? '' : ' · ' + (t.sz ?? t.d) + ' m'} · ${((t.dry + (t.prop || 0) + (t.mono || 0)) / 1000).toFixed(2)} t`, () => { ED.sel = ED.sel === t.id ? '' : t.id; ED.ghostKey = '#'; edPanelDraw(); }, ED.sel === t.id));
+  list.slice(0, 18).forEach((t, i) => CAR.on && t.tier > CAR.tier ? btn(10, 162 + i * 27, PW - 20, 25, `[tier ${t.tier}] ${t.name}`, () => note(`${t.short}: tier ${t.tier} (${TIERS[t.tier][0]}). Next to unlock: ${TIERS[CAR.tier + 1][1]}`), false, { lock: 1 }) : btn(10, 162 + i * 27, PW - 20, 25, `${t.name}${t.radial ? '' : ' · ' + (t.sz ?? t.d) + ' m'} · ${((t.dry + (t.prop || 0) + (t.mono || 0)) / 1000).toFixed(2)} t`, () => { ED.sel = ED.sel === t.id ? '' : t.id; ED.ghostKey = '#'; edPanelDraw(); }, ED.sel === t.id));
   g.font = '20px monospace';
   // stats
   const S = ED.stats; let y = 672;
@@ -6189,7 +6223,7 @@ function updateHud(warp) {
   const next = [...new Set(stageActions(vessel.stageIdx).map(q => (q.tp.eng ? 'ignite ' : q.tp.act === 'decouple' ? 'drop ' : q.tp.act === 'jettison' ? 'fairing ' : 'arm ') + q.tp.name.split(' (')[0].split(',')[0]))];
   const chutes = vessel.chutes.map(c => c.state || 'stowed').join(' / ');
   const F = vessel.thrust, twr = F / weight, spd = altE < ATM_TOP && !moon ? gs : vo;
-  const A = vessel.assist; milestones(altE, o, moon);
+  const A = vessel.assist; milestones(altE, o, moon); tierCheck(o, moon);
   if (CAB.on && !EVA.on) { screenDraw(alt, spd, vUp, o, dvTot, `${vessel.stageIdx + 1}/${vessel.craft.nStages}`, guideLine(o, vUp, moon), moon); CAB.key = keyUnder(); keysDraw(next.length > 0, vessel.throttle);
     if (CAB.key >= 0) { hintEl.style.display = 'block'; hintEl.textContent = 'Click: ' + KEY_N[CAB.key]; } }
   if (!hudFull) {   // the few numbers that matter, and the one thing worth doing next
@@ -6290,7 +6324,7 @@ renderer.setAnimationLoop(t => {
   renderer.render(scene, camera);
 });
 
-if (TEST) window.__sim = { TP, tpTick, tgtQuat, STN, vesselPort, undock, hasTgt, doorTick, PTR, pointerTick, keyNext, keyHit, KEY_RC, KEY_HIT, WRIST, wristTick, wristToggle, XR, SELF, complexRoot, camera, selfAvatar, avatarPose, makeAvatar, AVA_: () => AVA, HANDS, handPose, handsTick, destPick, DEST, NODE, destroy, WRECK, SND, COZY, CMX, SKY, ENV, envUpdate, CL, CLOUD, clTau, clMapAt, cloudLight, clHashT: clHash, MAT, sun, SMK, smokeTick, GLOW, PLUME_LIGHT, renderer, VRC, VIG, vigTarget, vigTick, horizonQ, rig, CRE, warpJump, updateFoot, P, EVA, evaStart, evaEnd, evaTick, evaTurn, evaInput, ladderDist, hatchECI, CAB, cabEnter, cabToggle, cabBuckle, cabMove, CABIN, TGT, tgtAt, rdvWindow, rdvPark, IN, vessel, C, P, surfaceBelow, droneAhead, ORB, elements, CAR, craftCost, careerSave, FAIL, failLine, MIS, WX, IMP, contracts, missionAccept, windAt, predictImpact, boardToggle, contractWindow, missionCheck, raanOf, stage, board, keys, debris, get simT() { return simT; },
+if (TEST) window.__sim = { edEnter, T, TIERS, tierCheck, tierMet, careerLaunch, edPanelDraw, ED, TP, tpTick, tgtQuat, STN, vesselPort, undock, hasTgt, doorTick, PTR, pointerTick, keyNext, keyHit, KEY_RC, KEY_HIT, WRIST, wristTick, wristToggle, XR, SELF, complexRoot, camera, selfAvatar, avatarPose, makeAvatar, AVA_: () => AVA, HANDS, handPose, handsTick, destPick, DEST, NODE, destroy, WRECK, SND, COZY, CMX, SKY, ENV, envUpdate, CL, CLOUD, clTau, clMapAt, cloudLight, clHashT: clHash, MAT, sun, SMK, smokeTick, GLOW, PLUME_LIGHT, renderer, VRC, VIG, vigTarget, vigTick, horizonQ, rig, CRE, warpJump, updateFoot, P, EVA, evaStart, evaEnd, evaTick, evaTurn, evaInput, ladderDist, hatchECI, CAB, cabEnter, cabToggle, cabBuckle, cabMove, CABIN, TGT, tgtAt, rdvWindow, rdvPark, IN, vessel, C, P, surfaceBelow, droneAhead, ORB, elements, CAR, craftCost, careerSave, FAIL, failLine, MIS, WX, IMP, contracts, missionAccept, windAt, predictImpact, boardToggle, contractWindow, missionCheck, raanOf, stage, board, keys, debris, get simT() { return simT; },
   assist() { vessel.assist = null; toggleAssist(); },
   run(sec) { const n = Math.round(sec / DT); for (let i = 0; i < n; i++) { simT += DT; updateEarth(); step(DT); dronesTick(DT); wreckTick(DT); if (EVA.on) evaTick(DT); assistT += DT; if (assistT >= 0.1) { assistT = 0; assistUpdate(); } } }, DRONES, WATCH, toggleAssist,
   coast(sec) { propagate(vessel.r, vessel.v, simT, sec, RAIL.hv, railMoon); simT += sec; updateEarth(); }, propagate, ephAt, EPH, MOON, relElements, REL, moonH, moonHd, mPatches, CR, SUN, mapFocus, pathUpdate,
