@@ -524,6 +524,8 @@ MAT.desk = std(0x7a5a3c, 0.5); MAT.carpet = std(0x9c8670, 0.98);   // control ro
 MAT.wall = std(0xe4d9c4, 0.9); MAT.sofa = std(0x9a5a3c, 0.95); MAT.rug = std(0x3f4b55, 0.98); MAT.counter = std(0xd3ccbf, 0.4); MAT.white = std(0xeae8e2, 0.35);   // cream plaster, rust wool sofa, slate rug, stone worktop, enamel
 MAT.shade = new THREE.MeshBasicMaterial({ color: new THREE.Color(1.3, 1.05, 0.75), side: THREE.DoubleSide });   // lit linen lampshade (~2700 K)
 MAT.pin = std(0xd8261e, 0.4);
+const PATCH = document.createElement('canvas'); PATCH.width = 1024; PATCH.height = 512;   // the control room's wall of mission patches (career firsts)
+MAT.patch = new THREE.MeshStandardMaterial({ map: new THREE.CanvasTexture(PATCH), roughness: 0.9 }); MAT.patch.map.colorSpace = THREE.SRGBColorSpace;
 MAT.ceil = new THREE.MeshBasicMaterial({ color: new THREE.Color(0.15, 0.14, 0.12) });   // plaster ceiling, lit only by light bounced off the room (the panels shine down)
 MAT.binder = [0x1f3a5f, 0x7d2a22, 0x2b2b2e, 0xd8cfb8].map(c => std(c, 0.6));   // ring binders: flight rules, procedures, checklists
 for (const m of [MAT.desk, MAT.carpet, MAT.wall, MAT.sofa, MAT.rug, MAT.counter, MAT.white, ...MAT.binder]) m.envMapIntensity = 0.3;   // indoors: the sky only through the windows; the ceiling panels light the room (ROOM_I)
@@ -1539,6 +1541,9 @@ function buildComplex() {
     box(MAT.desk, BX - bx, my - 0.6, mz - 1.15, BX - bx + 0.04, my + 0.6, mz + 1.15, false, 0.01);
     addGeo(MAT.wmap, new THREE.PlaneGeometry(mw, mw / 2).rotateY(Math.PI / 2).translate(BX - bx + 0.045, my, mz));
     addGeo(MAT.pin, new THREE.SphereGeometry(0.018, 12, 8).translate(BX - bx + 0.06, my + (SITE_LAT / D2R) / 180 * mw / 2, mz - (SITE_LON / D2R) / 360 * mw)); }
+  { const pz = BZ + 1.1, py = 2.2;   // patch wall: a framed felt board of mission patches beside the map
+    box(MAT.desk, BX - bx, py - 0.7, pz - 1.42, BX - bx + 0.04, py + 0.7, pz + 1.42, false, 0.01);
+    addGeo(MAT.patch, new THREE.PlaneGeometry(2.6, 1.3).rotateY(Math.PI / 2).translate(BX - bx + 0.045, py, pz)); }
   // kitchenette (south-west corner): base units with a stone top, wall cabinets, coffee machine, refrigerator; a round table by it
   { const kz = BZ + bz, kx0 = BX - bx, kx1 = BX - 6.6;
     box(MAT.desk, kx0, fl + 0.1, kz - 0.6, kx1, fl + 0.88, kz, true, 0.01); box(MAT.console, kx0, fl, kz - 0.55, kx1, fl + 0.1, kz, false);
@@ -2454,7 +2459,7 @@ function droneStep(D, quiet) {   // one 1/60 s step
       if (water && !onBarge) return droneEnd(D, 'Booster missed the droneship — lost at sea');
       if (us > 6 || tilt > 0.26) return droneEnd(D, `Booster crashed at ${us.toFixed(0)} m/s`);
       D.phase = 'landed'; D.thr = 0; D.fixE = _de.addScaledVector(_de.clone().normalize(), -h).clone(); D.axisE = D.axis.clone().applyQuaternion(_dq.setFromAxisAngle(Y_AXIS, -earthAng(D.t)));
-      if (D.flight && D.flight === vessel.flight) careerStock(D.ids, 'booster');
+      if (CAR.on && D.flight && D.flight === vessel.flight) { fleetLand(D.ids, D.flight); careerStock(D.ids, 'booster'); }
       return note(water ? 'The booster landed on the droneship' : D.rtls ? `The booster landed on LZ-1, ${D.miss.toFixed(1)} m from the centre` : 'The booster landed');
     }
   }
@@ -2507,6 +2512,7 @@ function droneStep(D, quiet) {   // one 1/60 s step
   D.t += DDT;
 }
 function droneEnd(D, why) {
+  if (CAR.on && D.flight && D.flight === vessel.flight) fleetLost(D.ids, D.flight);
   D.phase = 'lost'; scene.remove(D.root); D.root.traverse(o => o.geometry?.dispose()); note(why);
 }
 function dronesFlying() { for (const D of DRONES) if (D.phase !== 'landed' && D.phase !== 'lost') return true; return false; }
@@ -4244,7 +4250,7 @@ function resEng(e, res) {   // an upgraded copy of a liquid engine's figures (at
 const resNow = () => CAR.on ? CAR.res : 0;
 function proveCheck() {   // every HUD frame on a paid career flight: the firsts not proven yet
   if (!CAR.on || V_CRE()) return;
-  for (let i = 0; i < PROVE.length; i++) if (!(CAR.prov & 1 << i) && PROVE[i][1](vessel)) { CAR.prov |= 1 << i; CAR.pts += 10; careerSave(); note(`First ${PROVE[i][0]} proven: +10 telemetry points (${CAR.pts}) — research on the mission board`); }
+  for (let i = 0; i < PROVE.length; i++) if (!(CAR.prov & 1 << i) && PROVE[i][1](vessel)) { CAR.prov |= 1 << i; CAR.pts += 10; careerSave(); note(`First ${PROVE[i][0]} proven: +10 telemetry points (${CAR.pts}) — research on the mission board`); patchDraw(); }
 }
 function resBuy(i) {
   const [name, cost] = RES[i];
@@ -4266,7 +4272,40 @@ function facBuy(i) {
   if (cost[l] > CAR.funds) return note(`${name}: ${fmtM(cost[l])} — you have ${fmtM(CAR.funds)}`);
   CAR.funds -= cost[l]; CAR.fac[k] = l; careerSave(); facApply(); note(`${name} built: ${what(l)} (−${fmtM(cost[l])})`);
 }
-const CAR_NEW = () => ({ inv: {}, loan: null, last: 0, ins: false, loss: 0, cur: null, rep: 1, ground: 0, res: 0, prov: 0, pts: 0, fac: { h: 0, lz: 0, ship: 0, mc: 0 } });
+// Fun hooks (section 6): each recovered booster gets a name and keeps its flight count (`CAR.fleet`: name, part key,
+// flights, the flight it is on); three booster landings in a row pay +10 % on contracts; the control room's patch wall
+// shows every first proven (`patchDraw`).
+function fleetLaunch(use, f) {   // at a paid launch: boosters still out from an earlier flight were lost; stocked boosters fly again
+  for (const e of CAR.fleet) if (e.fly) note(`${e.n} was lost after ${e.f} flights`);
+  CAR.fleet = CAR.fleet.filter(e => !e.fly);
+  const have = {}; for (const id of use) have[id] = (have[id] || 0) + 1;
+  for (const e of CAR.fleet) {
+    const need = {}; for (const id of e.k.split(',')) need[id] = (need[id] || 0) + 1;
+    if (Object.keys(need).every(id => (have[id] || 0) >= need[id])) { for (const id in need) have[id] -= need[id]; e.fly = f; }
+  }
+}
+function fleetLand(ids, f) {   // a booster of this flight landed itself
+  const k = ids.slice().sort().join(), e = CAR.fleet.find(q => q.fly === f && q.k === k) || (CAR.fleet.push({ n: 'B' + CAR.bno++, k, f: 0, fly: f }), CAR.fleet[CAR.fleet.length - 1]);
+  e.f++; e.fly = 0; CAR.streak++;
+  note(`${e.n} landed — ${e.f} flight${e.f > 1 ? 's' : ''}${CAR.streak >= 3 ? ` · landing streak ${CAR.streak}: contracts pay +10 %` : ''}`);
+}
+function fleetLost(ids, f) { const k = ids.slice().sort().join(), e = CAR.fleet.find(q => q.fly === f && q.k === k); if (e) { note(`${e.n} lost after ${e.f} flights`); CAR.fleet.splice(CAR.fleet.indexOf(e), 1); } CAR.streak = 0; careerSave(); }
+const PATCH_C = ['#c0392b', '#d35400', '#2c3e50', '#1f6fb2', '#8e44ad', '#16a085', '#b9770e', '#2471a3', '#7f8c8d', '#5d6d7e', '#a93226'];
+function patchDraw() {   // felt board, a 6 × 2 grid of embroidered roundels: earned in colour, the rest a chalk outline
+  const x = PATCH.getContext('2d'); x.fillStyle = '#3b4a3f'; x.fillRect(0, 0, 1024, 512);
+  x.fillStyle = '#e8dcc0'; x.font = 'bold 34px system-ui, sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText('MISSION FIRSTS', 512, 40);
+  PROVE.forEach(([name], i) => {
+    const cx = 92 + (i % 6) * 168, cy = 170 + Math.floor(i / 6) * 220, on = CAR.prov & 1 << i;
+    x.beginPath(); x.arc(cx, cy, 72, 0, 2 * Math.PI);
+    if (on) { x.fillStyle = PATCH_C[i]; x.fill(); x.lineWidth = 9; x.strokeStyle = '#d9b44a'; x.stroke(); x.beginPath(); x.arc(cx, cy, 60, 0, 2 * Math.PI); x.lineWidth = 2; x.strokeStyle = 'rgba(255,255,255,.45)'; x.setLineDash([4, 4]); x.stroke(); x.setLineDash([]); }
+    else { x.lineWidth = 3; x.strokeStyle = 'rgba(232,220,192,.25)'; x.setLineDash([8, 6]); x.stroke(); x.setLineDash([]); }
+    x.fillStyle = on ? '#fff6e0' : 'rgba(232,220,192,.3)'; x.font = 'bold 21px system-ui, sans-serif';
+    const w = name.replace(/^an? /, '').toUpperCase().split(' '), h = Math.ceil(w.length / 2);
+    [w.slice(0, h).join(' '), w.slice(h).join(' ')].filter(Boolean).forEach((t, j, a) => x.fillText(t, cx, cy + (j - (a.length - 1) / 2) * 26, 128));
+  });
+  MAT.patch.map.needsUpdate = true;
+}
+const CAR_NEW = () => ({ inv: {}, loan: null, last: 0, ins: false, loss: 0, cur: null, rep: 1, ground: 0, res: 0, prov: 0, pts: 0, fac: { h: 0, lz: 0, ship: 0, mc: 0 }, fleet: [], bno: 1001, streak: 0 });
 const CAR_KEY = 'fmttm.career.v1', CAR_START = 25e6, PAY = { orbit: 60e6, gto: 120e6, hop: 8e6, karman: 15e6, splash: 50e6, rtls: 30e6, rdv: 90e6, dock: 140e6, mflyby: 400e6, lflyby: 150e6, lorbit: 200e6, lland: 300e6, lret: 500e6 };
 const CAR = (() => { let c = null; try { c = JSON.parse(localStorage.getItem(CAR_KEY)); } catch { }
   c = c && Number.isFinite(c.funds) && Array.isArray(c.done) && Array.isArray(c.rec) ? c : { on: false, funds: CAR_START, n: 0, done: [], rec: [], tier: 0, fac: null };
@@ -4316,6 +4355,7 @@ function careerLaunch() {   // false: not enough money, the engines stay cold
   const q = launchQuote(vessel.parts);
   if (q.cash > CAR.funds) { note(`Not enough funds: this launch costs ${fmtM(q.cash)}, you have ${fmtM(CAR.funds)}${CAR.loan ? '' : ' — the bank on the mission board lends'}`); return false; }
   for (const id of q.use) CAR.inv[id]--;
+  fleetLaunch(q.use, CAR.n + 1);
   CAR.funds -= q.cash; vessel.flight = ++CAR.n; CAR.cur = { f: vessel.flight, hw: q.hw, ref: q.ref, prem: q.prem, use: q.use }; careerSave();
   note(`Launch paid: −${fmtM(q.cash)}${q.use.length ? ` (${q.use.length} parts from stock)` : ''}${q.prem ? ', insured' : ''} (funds ${fmtM(CAR.funds)})`); return true;
 }
@@ -4330,11 +4370,12 @@ function careerRecover() {
   if (st === 'pad' && CAR.cur?.f === f) {   // scrubbed on the clamps: every dollar back, the stock back on the shelves, the propellant left drained and kept
     let left = 0; for (const k in vessel.pool) left += vessel.pool[k] * (PROP_COST[k.split(':')[1]] || 0);
     for (const id of CAR.cur.use) CAR.inv[id] = (CAR.inv[id] || 0) + 1;
+    for (const e of CAR.fleet) if (e.fly === f) e.fly = 0;
     return careerPay(CAR.cur.hw + CAR.cur.ref + CAR.cur.prem + left, 'launch scrubbed, vehicle and propellant kept');
   }
   careerStock(vessel.parts.map(p => p.tp.id), st === 'splashed' ? 'Vehicle (from the sea)' : 'Vehicle');
 }
-const repMul = () => 0.7 + 0.12 * CAR.rep, payOf = c => c.pay * (FAIL.on ? 1.2 : 1) * (CAR.on ? repMul() : 1);
+const repMul = () => 0.7 + 0.12 * CAR.rep, payOf = c => c.pay * (FAIL.on ? 1.2 : 1) * (CAR.on ? repMul() * (CAR.streak >= 3 ? 1.1 : 1) : 1);
 const starStr = r => '★'.repeat(Math.round(r)) + '☆'.repeat(5 - Math.round(r));
 function repAdd(o, minus) { CAR.rep = clamp(CAR.rep + 0.25 * (5 * o - CAR.rep) - minus, 0, 5); }
 function careerLoss() {   // destroy(): reputation falls (a lost crew 2 stars more, crew flights grounded); insurance pays 80 % of the hardware lost
@@ -4687,6 +4728,7 @@ function boardDraw() {
     el('b', '', 'Reputation', kv); el('span', '', `${starStr(CAR.rep)} ${CAR.rep.toFixed(1)} · clients pay ×${repMul().toFixed(2)}${simT < CAR.ground ? ` · crew flights grounded ${fmtT(CAR.ground - simT)}` : ''}`, kv);
     el('b', '', 'Career funds', kv); el('span', '', `${fmtM(CAR.funds)} · ${CAR.n} flights`, kv);
     el('b', '', 'Next launch', kv); el('span', '', `costs ${fmtM(q.cash)}${q.use.length ? ` (${q.use.length} parts from stock)` : ''}${q.prem ? ` incl. ${fmtM(q.prem)} insurance` : ''}${pay ? ` · contract pays up to ${fmtM(pay)} · net up to ${pay >= q.cash ? '+' : '−'}${fmtM(Math.abs(pay - q.cash))}, plus what you recover` : ''}`, kv);
+    if (CAR.fleet.length || CAR.streak) { el('b', '', 'Fleet', kv); el('span', '', `${CAR.fleet.map(e => `${e.n} (${e.f} flight${e.f > 1 ? 's' : ''})`).join(' · ') || 'no boosters on the shelf'}${CAR.streak ? ` · landing streak ${CAR.streak}${CAR.streak >= 3 ? ' (+10 % pay)' : ''}` : ''}`, kv); }
     const L = CAR.loan; el('b', '', 'Bank', kv); el('span', '', L ? `owe ${fmtM(loanOwed())}, ${L.late ? 'OVERDUE — no new contracts' : 'due in ' + fmtT(L.due - simT)}` : `credit line ${fmtM(creditLine())} at ${LOAN_R * 100} % a month`, kv); }
   el('h2', '', 'Contracts');
   const grid = el('div', 'grid');
@@ -4718,7 +4760,7 @@ function boardDraw() {
   tog(`Engineering+ failures${FAIL.on ? ' · scores ×1.2' : ''}`, FAIL.on, () => { if (pre()) return note('Change it before launch'); FAIL.on = !FAIL.on; try { localStorage.setItem('fmttm.failures.v1', FAIL.on ? '1' : '0'); } catch { } boardDraw(); }, gm);
   if (CAR.on) { tog(`Insurance ${(insRate() * 100).toFixed(0)} %`, CAR.ins, () => { if (pre()) return note('Change it before launch'); CAR.ins = !CAR.ins; careerSave(); boardDraw(); }, gm);
     btn(CAR.loan ? 'Repay loan' : `Borrow ${fmtM(creditLine())}`, () => { CAR.loan ? loanRepay() : loanTake(); boardDraw(); }, gm);
-    btn('Restart career', () => { if (!confirm('Restart the career with ' + fmtM(CAR_START) + '?')) return; Object.assign(CAR, { funds: CAR_START, n: 0, done: [], rec: [], tier: 0 }, CAR_NEW()); vessel.flight = 0; careerSave(); facApply(); boardDraw(); }, gm); }
+    btn('Restart career', () => { if (!confirm('Restart the career with ' + fmtM(CAR_START) + '?')) return; Object.assign(CAR, { funds: CAR_START, n: 0, done: [], rec: [], tier: 0 }, CAR_NEW()); vessel.flight = 0; careerSave(); facApply(); patchDraw(); boardDraw(); }, gm); }
   el('h2', '', 'Creative — live; fuel, indestructible and zero-G flights are not scored');
   const cr = el('div', 'row');
   for (const k in CRE_NAME) tog(CRE_NAME[k], CRE[k], () => { if (!CRE[k] && CAR.on && (k === 'fuel' || k === 'tough' || k === 'zeroG')) return note('Career flights are engineering only — career off first');
@@ -6489,7 +6531,7 @@ function nodeLine() {
   return `\nNODE ${tn >= 0 ? 'in ' + fmtT(tn) : fmtT(-tn) + ' ago'}  Δv ${dl.toFixed(1)} m/s\nburn ${isFinite(bt) ? bt.toFixed(0) + ' s, start at T−' + fmtT(tn - bt / 2) : '— (no engine)'}`;
 }
 // =============================================================== boot + loop
-complexRoot = buildComplex(); complexRoot.add(C.roomLamp); facApply();   // in the scene from the start: no shader recompile when it lights
+complexRoot = buildComplex(); complexRoot.add(C.roomLamp); facApply(); patchDraw();   // in the scene from the start: no shader recompile when it lights
 updateEarth(); edInit(); resetVessel();
 { const q = new URLSearchParams(location.search); if (q.has('host')) begin(netHost, true); else if (q.get('join')) begin(() => netJoin(q.get('join')), true); }
 let last = performance.now();
@@ -6514,7 +6556,7 @@ renderer.setAnimationLoop(t => {
   renderer.render(scene, camera);
 });
 
-if (TEST) window.__sim = { facBuy, facApply, fac, FAC, landHome, proveCheck, resBuy, RES, PROVE, compileCraft, repAdd, careerLoss, payOf, STARS, launchQuote, careerStock, careerRecover, loanTake, loanRepay, loanTick, loanOwed, boardDraw, PLANETS, EPH, ephAt, marsPhase, REL, relTo, warpCap, edEnter, T, TIERS, tierCheck, tierMet, careerLaunch, edPanelDraw, ED, TP, tpTick, tgtQuat, STN, vesselPort, undock, hasTgt, doorTick, PTR, pointerTick, keyNext, keyHit, KEY_RC, KEY_HIT, WRIST, wristTick, wristToggle, XR, SELF, complexRoot, camera, selfAvatar, avatarPose, makeAvatar, AVA_: () => AVA, HANDS, handPose, handsTick, destPick, DEST, NODE, destroy, WRECK, SND, COZY, CMX, SKY, ENV, envUpdate, CL, CLOUD, clTau, clMapAt, cloudLight, clHashT: clHash, MAT, sun, SMK, smokeTick, GLOW, PLUME_LIGHT, renderer, VRC, VIG, vigTarget, vigTick, horizonQ, rig, CRE, warpJump, updateFoot, P, EVA, evaStart, evaEnd, evaTick, evaTurn, evaInput, ladderDist, hatchECI, CAB, cabEnter, cabToggle, cabBuckle, cabMove, CABIN, TGT, tgtAt, rdvWindow, rdvPark, IN, vessel, C, P, surfaceBelow, droneAhead, ORB, elements, CAR, craftCost, careerSave, FAIL, failLine, MIS, WX, IMP, contracts, missionAccept, windAt, predictImpact, boardToggle, contractWindow, missionCheck, raanOf, stage, board, keys, debris, get simT() { return simT; },
+if (TEST) window.__sim = { fleetLand, fleetLost, fleetLaunch, patchDraw, facBuy, facApply, fac, FAC, landHome, proveCheck, resBuy, RES, PROVE, compileCraft, repAdd, careerLoss, payOf, STARS, launchQuote, careerStock, careerRecover, loanTake, loanRepay, loanTick, loanOwed, boardDraw, PLANETS, EPH, ephAt, marsPhase, REL, relTo, warpCap, edEnter, T, TIERS, tierCheck, tierMet, careerLaunch, edPanelDraw, ED, TP, tpTick, tgtQuat, STN, vesselPort, undock, hasTgt, doorTick, PTR, pointerTick, keyNext, keyHit, KEY_RC, KEY_HIT, WRIST, wristTick, wristToggle, XR, SELF, complexRoot, camera, selfAvatar, avatarPose, makeAvatar, AVA_: () => AVA, HANDS, handPose, handsTick, destPick, DEST, NODE, destroy, WRECK, SND, COZY, CMX, SKY, ENV, envUpdate, CL, CLOUD, clTau, clMapAt, cloudLight, clHashT: clHash, MAT, sun, SMK, smokeTick, GLOW, PLUME_LIGHT, renderer, VRC, VIG, vigTarget, vigTick, horizonQ, rig, CRE, warpJump, updateFoot, P, EVA, evaStart, evaEnd, evaTick, evaTurn, evaInput, ladderDist, hatchECI, CAB, cabEnter, cabToggle, cabBuckle, cabMove, CABIN, TGT, tgtAt, rdvWindow, rdvPark, IN, vessel, C, P, surfaceBelow, droneAhead, ORB, elements, CAR, craftCost, careerSave, FAIL, failLine, MIS, WX, IMP, contracts, missionAccept, windAt, predictImpact, boardToggle, contractWindow, missionCheck, raanOf, stage, board, keys, debris, get simT() { return simT; },
   assist() { vessel.assist = null; toggleAssist(); },
   run(sec) { const n = Math.round(sec / DT); for (let i = 0; i < n; i++) { simT += DT; updateEarth(); step(DT); dronesTick(DT); wreckTick(DT); if (EVA.on) evaTick(DT); assistT += DT; if (assistT >= 0.1) { assistT = 0; assistUpdate(); } } }, DRONES, WATCH, toggleAssist,
   coast(sec) { propagate(vessel.r, vessel.v, simT, sec, RAIL.hv, railMoon); simT += sec; updateEarth(); }, propagate, ephAt, EPH, MOON, relElements, REL, moonH, moonHd, mPatches, CR, SUN, mapFocus, pathUpdate,
