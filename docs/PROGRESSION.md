@@ -1,4 +1,4 @@
-# Progression: earn your way to space (sections 1-2 are built; the rest is plan)
+# Progression: earn your way to space (sections 1-3 are built; the rest is plan)
 
 Builds on what exists: career budget (`CAR`), real part costs, daily contracts, refurbishment refunds, records.
 Rule: every step is a real milestone of a real launch company; nothing is unlocked by grinding, only by flying.

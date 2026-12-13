@@ -4213,11 +4213,15 @@ function quickload() {
 // 2× the last contract income (at least 10 M$) at 8 % a 30-day month, debited at the due date; unpaid = no new contracts.
 // Optional insurance: 7 % of the hardware (+2 % per insured loss, ≤ 20 %), pays 80 % of the hardware lost.
 const REFURB = 0.1, MONTH = 30 * 86400, LOAN_R = 0.08, INS_PAY = 0.8;
-const CAR_NEW = () => ({ inv: {}, loan: null, last: 0, ins: false, loss: 0, cur: null });
+// Reputation (section 3): stars 0-5, a moving average of flight outcomes (contract score; a lost vehicle scores 0).
+// Clients pay ×0.7-1.3 by stars; the big clients want a record first (`STARS`). A lost crew costs 2 more stars and
+// grounds crew flights for 3 days (the investigation, as real stand-downs).
+const GROUND = 3 * 86400, STARS = { gto: 2, rdv: 3, dock: 3, lflyby: 3, lorbit: 3, lland: 4, lret: 4, mflyby: 4 };
+const CAR_NEW = () => ({ inv: {}, loan: null, last: 0, ins: false, loss: 0, cur: null, rep: 1, ground: 0 });
 const CAR_KEY = 'fmttm.career.v1', CAR_START = 25e6, PAY = { orbit: 60e6, gto: 120e6, hop: 8e6, karman: 15e6, splash: 50e6, rtls: 30e6, rdv: 90e6, dock: 140e6, mflyby: 400e6, lflyby: 150e6, lorbit: 200e6, lland: 300e6, lret: 500e6 };
 const CAR = (() => { let c = null; try { c = JSON.parse(localStorage.getItem(CAR_KEY)); } catch { }
   c = c && Number.isFinite(c.funds) && Array.isArray(c.done) && Array.isArray(c.rec) ? c : { on: false, funds: CAR_START, n: 0, done: [], rec: [], tier: 0 };
-  if (!c.inv || typeof c.inv !== 'object') Object.assign(c, CAR_NEW());   // careers from before the hangar stock
+  c = Object.assign(CAR_NEW(), c);   // careers from before the stock / reputation keep what they have
   if (!Number.isInteger(c.tier)) c.tier = MS_EVER & 2 ? 3 : MS_EVER & 1 ? 1 : 0;   // careers from before the ladder: what they already flew
   return c; })();
 // ---- the ladder: each tier opens by flying its milestone (in order, career flights only, never creative)
@@ -4256,6 +4260,7 @@ function careerLaunch() {   // false: not enough money, the engines stay cold
   if (!CAR.on) return true;
   const lock = vessel.parts.find(p => p.tp.tier > CAR.tier);
   if (lock) { note(`${lock.tp.short} is tier ${lock.tp.tier} (${TIERS[lock.tp.tier][0]}) — unlock it: ${TIERS[CAR.tier + 1][1]}`); return false; }
+  if (simT < CAR.ground && vessel.parts.some(p => p.tp.crew)) { note(`Crew flights grounded for the investigation — ${fmtT(CAR.ground - simT)} more (uncrewed flights may fly)`); return false; }
   const q = launchQuote(vessel.parts);
   if (q.cash > CAR.funds) { note(`Not enough funds: this launch costs ${fmtM(q.cash)}, you have ${fmtM(CAR.funds)}${CAR.loan ? '' : ' — the bank on the mission board lends'}`); return false; }
   for (const id of q.use) CAR.inv[id]--;
@@ -4277,10 +4282,16 @@ function careerRecover() {
   }
   careerStock(vessel.parts.map(p => p.tp.id), st === 'splashed' ? 'Vehicle (from the sea)' : 'Vehicle');
 }
-function careerLoss() {   // destroy(): an insured flight pays 80 % of the hardware lost; the premium rises
-  const f = vessel.flight;
-  if (!CAR.on || !f || CAR.cur?.f !== f || !(CAR.cur.prem > 0) || CAR.rec.includes(f)) return;
-  CAR.rec.push(f); CAR.loss++; careerPay(INS_PAY * craftCost(vessel.parts, false), `insurance (premium now ${(insRate() * 100).toFixed(0)} %)`);
+const repMul = () => 0.7 + 0.12 * CAR.rep, payOf = c => c.pay * (FAIL.on ? 1.2 : 1) * (CAR.on ? repMul() : 1);
+const starStr = r => '★'.repeat(Math.round(r)) + '☆'.repeat(5 - Math.round(r));
+function repAdd(o, minus) { CAR.rep = clamp(CAR.rep + 0.25 * (5 * o - CAR.rep) - minus, 0, 5); }
+function careerLoss() {   // destroy(): reputation falls (a lost crew 2 stars more, crew flights grounded); insurance pays 80 % of the hardware lost
+  const f = vessel.flight, c = CAR.cur;
+  if (!CAR.on || !f || c?.f !== f || c.lost) return;
+  c.lost = true; repAdd(0, vessel.crew > 0 ? 2 : 0);
+  if (vessel.crew > 0) { CAR.ground = simT + GROUND; note(`Crew lost — reputation ${starStr(CAR.rep)}, crew flights grounded ${GROUND / 86400} days for the investigation`); }
+  if (c.prem > 0 && !CAR.rec.includes(f)) { CAR.rec.push(f); CAR.loss++; careerPay(INS_PAY * craftCost(vessel.parts, false), `insurance (premium now ${(insRate() * 100).toFixed(0)} %)`); }
+  careerSave();
 }
 const loanOwed = () => CAR.loan ? CAR.loan.p * (1 + LOAN_R) ** ((simT - CAR.loan.t) / MONTH) : 0;
 const creditLine = () => Math.max(2 * CAR.last, 10e6);
@@ -4620,7 +4631,8 @@ function boardDraw() {
   el('b', '', 'Surface wind', kv); el('span', '', `${sfc.toFixed(0)} m/s from ${from.toFixed(0)}°  (limit 15 m/s)`, kv);
   el('b', '', 'Strongest aloft', kv); el('span', '', `${wmax.toFixed(0)} m/s at ${(hmax / 1000).toFixed(1)} km  (limit 40 m/s)${go ? '' : ' — you may still fly'}`, kv);
   if (CAR.on) { el('b', '', 'Career tier', kv); el('span', '', `${CAR.tier} · ${TIERS[CAR.tier][0]}${CAR.tier < TIERS.length - 1 ? ` — next: ${TIERS[CAR.tier + 1][1]}` : ' — top of the ladder'}`, kv); }
-  if (CAR.on) { const q = launchQuote(compileCraft(LAUNCH_CRAFT).parts), pay = MIS.active && !CAR.done.includes(MIS.active.c.id) ? MIS.active.c.pay * (FAIL.on ? 1.2 : 1) : 0;
+  if (CAR.on) { const q = launchQuote(compileCraft(LAUNCH_CRAFT).parts), pay = MIS.active && !CAR.done.includes(MIS.active.c.id) ? payOf(MIS.active.c) : 0;
+    el('b', '', 'Reputation', kv); el('span', '', `${starStr(CAR.rep)} ${CAR.rep.toFixed(1)} · clients pay ×${repMul().toFixed(2)}${simT < CAR.ground ? ` · crew flights grounded ${fmtT(CAR.ground - simT)}` : ''}`, kv);
     el('b', '', 'Career funds', kv); el('span', '', `${fmtM(CAR.funds)} · ${CAR.n} flights`, kv);
     el('b', '', 'Next launch', kv); el('span', '', `costs ${fmtM(q.cash)}${q.use.length ? ` (${q.use.length} parts from stock)` : ''}${q.prem ? ` incl. ${fmtM(q.prem)} insurance` : ''}${pay ? ` · contract pays up to ${fmtM(pay)} · net up to ${pay >= q.cash ? '+' : '−'}${fmtM(Math.abs(pay - q.cash))}, plus what you recover` : ''}`, kv);
     const L = CAR.loan; el('b', '', 'Bank', kv); el('span', '', L ? `owe ${fmtM(loanOwed())}, ${L.late ? 'OVERDUE — no new contracts' : 'due in ' + fmtT(L.due - simT)}` : `credit line ${fmtM(creditLine())} at ${LOAN_R * 100} % a month`, kv); }
@@ -4631,7 +4643,7 @@ function boardDraw() {
     const card = el('div', act ? 'card act' : 'card', undefined, grid);
     el('div', 't', k > 0 ? c.title.slice(0, k) : c.title, card); if (k > 0) el('div', 's', c.title.slice(k + 2), card);
     if (w !== null) el('div', 'm', `Window: ${isFinite(w) ? (Math.abs(w - simT) < 120 ? 'open now' : 'in ' + fmtT(w - simT)) : 'never from this site'}${hasTgt(c) && isFinite(w) ? ` · then ~${fmtT(c.phT)} phasing at ${(rdvPark(c) / 1e3).toFixed(0)} km` : ''}${c.type === 'mflyby' ? ` · Mars leads the Earth by ${marsPhase().ph.toFixed(1)}° (Hohmann: ${marsPhase().lead.toFixed(1)}°)` : ''}`, card);
-    if (CAR.on) el('div', 'm', `Pays up to ${fmtM(c.pay * (FAIL.on ? 1.2 : 1))}${CAR.done.includes(c.id) ? ' · paid' : ''}`, card);
+    if (CAR.on) el('div', 'm', `Pays up to ${fmtM(payOf(c))}${CAR.done.includes(c.id) ? ' · paid' : ''}${CAR.rep < (STARS[c.type] || 0) - 0.5 ? ` · client wants ${STARS[c.type]} stars` : ''}`, card);
     if (r) el('div', 'm', `Your best: ${r.score} points${r.dv ? ` · Δv ${r.dv} m/s` : ''}`, card);
     const row = el('div', 'row', undefined, card);
     btn(act ? 'Accepted' : 'Accept', () => { missionAccept(c); boardDraw(); }, row, act ? '' : 'pri');
@@ -4656,7 +4668,8 @@ function boardDraw() {
   tog('Sound', SND.on, () => { sndToggle(); boardDraw(); }, cf);
   const cl = el('div', 'row'); cl.style.marginTop = '22px'; btn('Close  (P)', boardToggle, cl, 'pri');
 }
-function missionAccept(c) { if (CAR.on && CAR.loan?.late) return note('Loan overdue — repay it on the mission board first'); MIS.active = { c, done: null }; note('Mission: ' + c.title); }
+function missionAccept(c) { if (CAR.on && CAR.loan?.late) return note('Loan overdue — repay it on the mission board first');
+  if (CAR.on && CAR.rep < (STARS[c.type] || 0) - 0.5) return note(`This client wants a ${STARS[c.type]}-star record (you have ${starStr(CAR.rep)}) — fly well for the smaller clients first`); MIS.active = { c, done: null }; note('Mission: ' + c.title); }
 function predictImpact() {   // where the vessel meets the surface: Kepler to the air, then drag (blunt end first) and the same winds; chutes ignored
   const r = IMP.r, v = IMP.v; r.set(vessel.r); v.set(vessel.v); let t = simT;
   if (relTo(r, v).moon) return IMP.ok = false;   // the Earth's air only
@@ -4765,7 +4778,7 @@ function missionDone(c, acc) {
   if (best) { rec[c.type] = { score, dv, day: Math.floor(simT / 86400) + 1 }; try { localStorage.setItem(REC_KEY, JSON.stringify(rec)); } catch { } }
   MIS.active.done = { score, best };
   note(`MISSION COMPLETE — ${score} points (Δv ${dv} m/s)${best ? ' — new personal best' : `, best ${old.score}`}`);
-  if (CAR.on && !CAR.done.includes(c.id)) { CAR.done.push(c.id); CAR.last = c.pay * (0.6 + 0.4 * acc) * (FAIL.on ? 1.2 : 1); careerPay(CAR.last, 'contract paid'); }
+  if (CAR.on && !CAR.done.includes(c.id)) { CAR.done.push(c.id); CAR.last = payOf(c) * (0.6 + 0.4 * acc); if (vessel.flight && !vessel.creative) repAdd(0.6 + 0.4 * acc, 0); careerPay(CAR.last, `contract paid (reputation ${starStr(CAR.rep)})`); }
 }
 function missionLine() {
   const M = MIS.active; if (!M) return '';
@@ -6438,7 +6451,7 @@ renderer.setAnimationLoop(t => {
   renderer.render(scene, camera);
 });
 
-if (TEST) window.__sim = { launchQuote, careerStock, careerRecover, loanTake, loanRepay, loanTick, loanOwed, boardDraw, PLANETS, EPH, ephAt, marsPhase, REL, relTo, warpCap, edEnter, T, TIERS, tierCheck, tierMet, careerLaunch, edPanelDraw, ED, TP, tpTick, tgtQuat, STN, vesselPort, undock, hasTgt, doorTick, PTR, pointerTick, keyNext, keyHit, KEY_RC, KEY_HIT, WRIST, wristTick, wristToggle, XR, SELF, complexRoot, camera, selfAvatar, avatarPose, makeAvatar, AVA_: () => AVA, HANDS, handPose, handsTick, destPick, DEST, NODE, destroy, WRECK, SND, COZY, CMX, SKY, ENV, envUpdate, CL, CLOUD, clTau, clMapAt, cloudLight, clHashT: clHash, MAT, sun, SMK, smokeTick, GLOW, PLUME_LIGHT, renderer, VRC, VIG, vigTarget, vigTick, horizonQ, rig, CRE, warpJump, updateFoot, P, EVA, evaStart, evaEnd, evaTick, evaTurn, evaInput, ladderDist, hatchECI, CAB, cabEnter, cabToggle, cabBuckle, cabMove, CABIN, TGT, tgtAt, rdvWindow, rdvPark, IN, vessel, C, P, surfaceBelow, droneAhead, ORB, elements, CAR, craftCost, careerSave, FAIL, failLine, MIS, WX, IMP, contracts, missionAccept, windAt, predictImpact, boardToggle, contractWindow, missionCheck, raanOf, stage, board, keys, debris, get simT() { return simT; },
+if (TEST) window.__sim = { repAdd, careerLoss, payOf, STARS, launchQuote, careerStock, careerRecover, loanTake, loanRepay, loanTick, loanOwed, boardDraw, PLANETS, EPH, ephAt, marsPhase, REL, relTo, warpCap, edEnter, T, TIERS, tierCheck, tierMet, careerLaunch, edPanelDraw, ED, TP, tpTick, tgtQuat, STN, vesselPort, undock, hasTgt, doorTick, PTR, pointerTick, keyNext, keyHit, KEY_RC, KEY_HIT, WRIST, wristTick, wristToggle, XR, SELF, complexRoot, camera, selfAvatar, avatarPose, makeAvatar, AVA_: () => AVA, HANDS, handPose, handsTick, destPick, DEST, NODE, destroy, WRECK, SND, COZY, CMX, SKY, ENV, envUpdate, CL, CLOUD, clTau, clMapAt, cloudLight, clHashT: clHash, MAT, sun, SMK, smokeTick, GLOW, PLUME_LIGHT, renderer, VRC, VIG, vigTarget, vigTick, horizonQ, rig, CRE, warpJump, updateFoot, P, EVA, evaStart, evaEnd, evaTick, evaTurn, evaInput, ladderDist, hatchECI, CAB, cabEnter, cabToggle, cabBuckle, cabMove, CABIN, TGT, tgtAt, rdvWindow, rdvPark, IN, vessel, C, P, surfaceBelow, droneAhead, ORB, elements, CAR, craftCost, careerSave, FAIL, failLine, MIS, WX, IMP, contracts, missionAccept, windAt, predictImpact, boardToggle, contractWindow, missionCheck, raanOf, stage, board, keys, debris, get simT() { return simT; },
   assist() { vessel.assist = null; toggleAssist(); },
   run(sec) { const n = Math.round(sec / DT); for (let i = 0; i < n; i++) { simT += DT; updateEarth(); step(DT); dronesTick(DT); wreckTick(DT); if (EVA.on) evaTick(DT); assistT += DT; if (assistT >= 0.1) { assistT = 0; assistUpdate(); } } }, DRONES, WATCH, toggleAssist,
   coast(sec) { propagate(vessel.r, vessel.v, simT, sec, RAIL.hv, railMoon); simT += sec; updateEarth(); }, propagate, ephAt, EPH, MOON, relElements, REL, moonH, moonHd, mPatches, CR, SUN, mapFocus, pathUpdate,
