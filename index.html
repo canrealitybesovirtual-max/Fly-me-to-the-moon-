@@ -9,10 +9,11 @@ html,body{margin:0;height:100%;overflow:hidden;background:#000;font:13px/1.35 ui
 canvas{display:block}
 #hud,#hud2,#msg,#hint{position:fixed;background:rgba(28,20,14,.62);color:#f6ecdf;border:1px solid rgba(255,210,160,.18);border-radius:12px;box-shadow:0 4px 18px rgba(0,0,0,.35);pointer-events:none;
   font:15px/1.5 system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;font-variant-numeric:tabular-nums}
-#hud{left:12px;top:12px;padding:10px 14px;white-space:pre;min-width:230px}
-#hud2{right:12px;top:12px;padding:10px 14px;white-space:pre;text-align:right}
+#hud{left:10px;top:10px;padding:7px 11px;white-space:pre}
+#hud2{right:10px;top:10px;padding:7px 11px;white-space:pre;text-align:right}
+#hud,#hud2{font-size:13px;line-height:1.4}#hud:not(.full),#hud2:not(.full){background:rgba(28,20,14,.42);border-color:rgba(255,210,160,.1)}
 #hud.full,#hud2.full{font:13px/1.35 ui-monospace,Consolas,monospace}
-#msg{left:50%;top:18%;transform:translateX(-50%);font-size:17px;padding:8px 18px;display:none}
+#msg{left:50%;top:9%;transform:translateX(-50%);font-size:17px;padding:8px 18px;display:none}
 #hint{left:50%;bottom:14%;transform:translateX(-50%);padding:6px 14px;display:none}
 #dot{position:fixed;left:50%;top:50%;width:4px;height:4px;margin:-2px;background:#fff;border-radius:2px;pointer-events:none}
 #start,#help,#board,#dest{position:fixed;inset:0;z-index:1000;align-items:center;justify-content:center;background:radial-gradient(ellipse at center,rgba(8,6,4,.55),rgba(0,0,0,.86));
@@ -45,13 +46,15 @@ input{cursor:text;width:70px;text-align:center}
 #bar{position:fixed;left:12px;bottom:12px;display:flex;gap:6px;z-index:4;font:12px system-ui,-apple-system,'Segoe UI',Roboto,sans-serif}
 #bar button{padding:5px 10px;font-size:12px;background:rgba(28,20,14,.62);border-color:rgba(255,210,160,.18);color:#e9dccd}#bar button:hover{background:rgba(48,36,26,.85)}
 #bar kbd{font:600 10px system-ui,sans-serif;margin-left:6px;padding:0 4px;border-radius:4px;background:rgba(255,255,255,.1);color:#cdbfb0}
+#after{position:fixed;left:50%;bottom:66px;transform:translateX(-50%);z-index:5;display:none;flex-direction:column;align-items:center;gap:8px;padding:12px 16px;border-radius:14px;background:rgba(28,20,14,.82);border:1px solid rgba(255,210,160,.2);box-shadow:0 8px 28px rgba(0,0,0,.45);font:14px system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;color:#efe6da;max-width:94vw}
+#after .t{font-weight:650}#after .row{justify-content:center}#after kbd{font:600 10px system-ui,sans-serif;margin-left:7px;padding:0 4px;border-radius:4px;background:rgba(0,0,0,.18)}
 .need{font-size:12px;color:#a8988a}.need b{font-weight:600}.need .ok{color:#a9e5ae}.need .no{color:#f2a796}
 @media (pointer:coarse){#bar{display:none!important}.pn{padding:14px 16px;font-size:12px}.pn h1{font-size:20px}.cols{grid-template-columns:1fr}}
 </style>
 <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.187.0/examples/jsm/"}}</script>
 </head>
 <body>
-<div id="board"><div class="pn"></div></div><div id="dest"><div class="pn"></div></div><div id="bar"></div><div id="hud"></div><div id="hud2"></div><div id="msg"></div><div id="hint"></div><div id="dot"></div>
+<div id="board"><div class="pn"></div></div><div id="dest"><div class="pn"></div></div><div id="bar"></div><div id="hud"></div><div id="hud2"></div><div id="msg"></div><div id="hint"></div><div id="after"></div><div id="dot"></div>
 <div id="start"><div class="pn">
 <div class="hdr"><div><h1>Fly Me to the Moon</h1><div class="sub">Build it, board it, fly it — real orbital physics, real Earth and Moon.</div></div><span class="chip acc">PC · VR · Phone</span></div>
 <div class="row"><button id="bSolo" class="pri">Play</button><button id="bHost">Host multiplayer</button><input id="iCode" maxlength="4" placeholder="code"><button id="bJoin">Join</button></div>
@@ -3243,6 +3246,47 @@ function travel(t) {   // fast travel 1-7 (1, 2 = your own pad)
   const T = t <= 2 ? C.pads[myPad].tp[t - 1] : C.teleports[t - 1];
   Object.assign(P, { x: T[0], feet: T[1], z: T[2], yaw: T[3], vy: 0, pitch: 0 });
 }
+// Watch cameras: fixed spots round the site, a long lens that follows the rocket like a range tracking camera (the player stays where they are)
+const SPEC = { i: -1, n: -1, snap: false, at: new THREE.Vector3(), fov: 50, zoom: 1, name: '', d: 0 };
+function specSpots() {   // [name, x, z, highest surface to stand on] in the site frame, for your own pad
+  const oz = C.pads[myPad].oz, B = C.bunker, S = C.teleports[5], L = C.teleports[6];
+  return [['Pad fence', 140, oz + 110, 40], ['Control room window', B[0] + 9, B[1] + 3.3, 3], ['Tracking camera, 3 km', -1900, oz + 2300, 500],
+    ['Hangar roof', C.VX + 74, 0, 400], ['Beach', S[0], S[2], 50], ['LZ-1', L[0], L[2], 50]];
+}
+const camAway = () => WATCH.on || SPEC.i >= 0;   // the view is not the cabin's
+function specNext() {   // next spot, then back to your own view; in VR the view never moves on its own: you stand there instead
+  const S = specSpots(), xr = renderer.xr.isPresenting, n = SPEC.n = (SPEC.n + 1) % (S.length + (xr ? 0 : 1));
+  if (n === S.length) return specEnd();
+  const [name, x, z, top] = S[n], y = surfaceBelow(x, z, top);
+  if (xr) {
+    if (mode !== 'foot') return note('Step out first: watch spots are places to stand');
+    Object.assign(P, { x, z, feet: y, vy: 0, pitch: 0, yaw: Math.atan2(x, z - C.pads[myPad].oz) });   // facing your pad
+    return note(`${name} — Watch spot again for the next one`);
+  }
+  SPEC.i = n; SPEC.name = name; SPEC.at.set(x, y + 1.7, z); SPEC.zoom = 1; SPEC.snap = true; note(`${name} — 0 next spot · Esc back · wheel zoom`);
+}
+function specEnd() { SPEC.i = SPEC.n = -1; note('Back to your own view'); }
+function afterState() { const s = vessel.status; return s === 'destroyed' || s === 'splashed' || s === 'landed' && vessel.body === 'earth' && vessel.flight > 0; }
+function flyAgain() {   // the same design back on the pad: in the seat if you were flying, else it waits for you (wrist or console launch)
+  if (!LAUNCH_CRAFT) return note('The pad is clear — roll a rocket out from the hangar');
+  const fly = mode === 'flight'; resetVessel();
+  if (fly) board(); else note(`${vessel.craft.name} is back on the pad`);
+}
+function changeDesign() { if (LAUNCH_CRAFT) { ED.craft = JSON.parse(JSON.stringify(LAUNCH_CRAFT)); ED.pick = -1; ED.view = 0; edChanged(); } padClear(); MAP.on = false; CAB.on = false; EVA.on = false; mode = 'foot'; if (SPEC.i >= 0) specEnd(); edEnter(); }
+const AFTER = { el: document.getElementById('after'), st: '' };
+function afterDraw() {   // after a crash, a splashdown or a landing at home: one small card, three ways on
+  const vis = afterState() && (mode === 'flight' || mode === 'foot') && !renderer.xr.isPresenting && !MAP.on && [startEl, helpEl, boardEl, DEST.el].every(e => e.style.display !== 'flex');
+  const st = vis ? vessel.status + mode + (vessel.msgDestroy || '') : ''; if (st === AFTER.st) return; AFTER.st = st;
+  const E = AFTER.el; E.style.display = vis ? 'flex' : 'none'; E.textContent = ''; if (!vis) return;
+  if (mode === 'flight') document.exitPointerLock();   // a free cursor for the buttons
+  const t = document.createElement('div'); t.className = 't'; t.textContent = vessel.status === 'destroyed' ? `Vehicle lost — ${vessel.msgDestroy}` : `${STATUS_NAME[vessel.status]} — flight over`; E.append(t);
+  const row = document.createElement('div'); row.className = 'row'; E.append(row);
+  for (const [name, key, fn, pri] of [[mode === 'flight' ? 'Fly again' : 'Same rocket again', 'Enter', flyAgain, 1], ['Change the design', '', changeDesign], ...(mode === 'flight' ? [['Walk the site', 'F', leave]] : []), ['Watch spots', '0', specNext]]) {
+    const b = document.createElement('button'); b.textContent = name; if (pri) b.className = 'pri';
+    if (key) { const k = document.createElement('kbd'); k.textContent = key; b.append(k); }
+    b.onclick = () => { fn(); AFTER.st = '#'; }; row.append(b);
+  }
+}
 const keys = new Set();
 let mode = 'foot', warpIdx = 0, camYaw = 0.6, camPitch = 0.25, camDist = 120;
 
@@ -3400,10 +3444,10 @@ addEventListener('mousemove', e => {
   if (mode === 'foot') { P.yaw -= e.movementX * 0.0022; P.pitch = clamp(P.pitch - e.movementY * 0.0022, -1.5, 1.5); }
   else if (MAP.on) { MAP.yaw -= e.movementX * 0.004; MAP.pitch = clamp(MAP.pitch + e.movementY * 0.004, -1.5, 1.5); }
   else if (EVA.on) evaTurn(e.movementX * 0.0022, e.movementY * 0.0022);
-  else if (CAB.on && !WATCH.on) { CAB.yaw -= e.movementX * 0.0022; CAB.pitch = clamp(CAB.pitch - e.movementY * 0.0022, -1.5, 1.5); }
+  else if (CAB.on && !camAway()) { CAB.yaw -= e.movementX * 0.0022; CAB.pitch = clamp(CAB.pitch - e.movementY * 0.0022, -1.5, 1.5); }
   else { camYaw -= e.movementX * 0.004; camPitch = clamp(camPitch + e.movementY * 0.004, -1.5, 1.5); }
 });
-addEventListener('wheel', e => { if (mode !== 'flight') return; if (MAP.on) MAP.dist = clamp(MAP.dist * Math.exp(e.deltaY * 0.001), 1.6 * mapR(), mapMax()); else camDist = clamp(camDist * Math.exp(e.deltaY * 0.001), 15, 4e7); });
+addEventListener('wheel', e => { if (SPEC.i >= 0) { SPEC.zoom = clamp(SPEC.zoom * Math.exp(-e.deltaY * 0.001), 0.25, 8); return; } if (mode !== 'flight') return; if (MAP.on) MAP.dist = clamp(MAP.dist * Math.exp(e.deltaY * 0.001), 1.6 * mapR(), mapMax()); else camDist = clamp(camDist * Math.exp(e.deltaY * 0.001), 15, 4e7); });
 // ---- inside the cabin: seated (the flight controls) or moving about (none of them). The player lives in the cabin's own frame
 // (a stationary proxy), so walking stays steady under thrust; only the camera goes to world space. Felt gravity = minus the
 // proper acceleration: 1 g down on the pad, pressed into the floor by thrust, floating when coasting (handrails: up to 0.8 m/s).
@@ -3753,6 +3797,9 @@ function keyAction(e) {   // a key press: from the keyboard, or { code, key } fr
     const t = +e.key; if (t >= 1 && t <= 4) { ED.tab = t - 1; edPanelDraw(); }
     return;
   }
+  if (e.code === 'Digit0') return specNext();
+  if (e.code === 'Escape' && SPEC.i >= 0) return specEnd();
+  if (e.code === 'Enter' && afterState()) return flyAgain();
   if (e.code === 'F9') return quickload();
   if (e.code === 'Digit9') return warpJump();
   if (mode === 'foot') {
@@ -3804,11 +3851,12 @@ addEventListener('keyup', e => keys.delete(e.code));
 // =============================================================== touch controls (phones / tablets; same game, same packets)
 // Left thumb: stick (walk, push to the rim to run / pitch + yaw / hangar fly). Right thumb: drag to look, pinch to zoom.
 // Buttons stand in for the keys of the current mode and go through keyAction, so every rule stays in one place.
-const TOUCH = { on: false, x: 0, z: 0, run: false, el: null, stick: null, knob: null, pad: null, mode: '', travel: false, look: new Map(), pinch: 0 };
+const TOUCH = { on: false, x: 0, z: 0, run: false, el: null, stick: null, knob: null, pad: null, mode: '', travel: false, more: false, look: new Map(), pinch: 0 };
 const TOUCH_BTN = {
-  foot: [['Jet ▲', 'Space', 1], ['Jet ▼', 'KeyC', 1], ['Use', 'KeyF'], ['Board', 'KeyB'], ['Missions', 'KeyP'], ['Lift ▲', 'KeyE'], ['Lift ▼', 'KeyQ'], ['Travel', 'travel'], ['Multi', 'KeyN']],
-  flight: [['Stage', 'Space'], ['Assist', 'KeyG'], ['Thr +', 'ShiftLeft', 1], ['Thr −', 'KeyC', 1], ['Full', 'KeyZ'], ['Cut', 'KeyX'], ['Roll ◀', 'KeyQ', 1], ['Roll ▶', 'KeyE', 1],
-    ['View', 'Tab'], ['Info', 'Backquote'], ['Seat', 'KeyB'], ['EVA / Exit', 'KeyF'], ['SAS', 'KeyT'], ['Prograde', 'Digit2'], ['Retro', 'Digit3'], ['Target', 'Digit5'], ['Kill rel', 'Digit6'], ['RCS', 'KeyR'], ['RCS fwd', 'KeyI', 1], ['RCS back', 'KeyK', 1], ['Warp −', 'Comma'], ['Warp +', 'Period'], ['Map', 'KeyM'], ['Booster', 'KeyV'], ['Save', 'F5'], ['Load', 'F9'], ['Revert', 'Backspace']],
+  foot: [['Jet ▲', 'Space', 1], ['Jet ▼', 'KeyC', 1], ['Use', 'KeyF'], ['Board', 'KeyB'], ['Watch', 'Digit0'], ['Missions', 'KeyP'], ['Lift ▲', 'KeyE'], ['Lift ▼', 'KeyQ'], ['Travel', 'travel'], ['Multi', 'KeyN']],
+  flight: [['Stage', 'Space'], ['Autopilot', 'KeyG'], ['Thr +', 'ShiftLeft', 1], ['Thr −', 'KeyC', 1], ['Full', 'KeyZ'], ['Cut', 'KeyX'], ['View', 'Tab'], ['Watch', 'Digit0'], ['Map', 'KeyM'], ['More ▸', 'more']],
+  more: [['◀ Less', 'more'], ['Roll ◀', 'KeyQ', 1], ['Roll ▶', 'KeyE', 1], ['Info', 'Backquote'], ['Seat', 'KeyB'], ['EVA / Exit', 'KeyF'], ['SAS', 'KeyT'], ['Prograde', 'Digit2'], ['Retro', 'Digit3'], ['Target', 'Digit5'], ['Kill rel', 'Digit6'],
+    ['RCS', 'KeyR'], ['RCS fwd', 'KeyI', 1], ['RCS back', 'KeyK', 1], ['Warp −', 'Comma'], ['Warp +', 'Period'], ['Booster', 'KeyV'], ['Save', 'F5'], ['Load', 'F9'], ['Revert', 'Backspace']],
   map: [['Flight', 'KeyM'], ['Destination', 'Tab'], ['Earth / Moon / Sun', 'KeyB'], ['Node', 'KeyY'], ['Pro +', 'KeyU', 1], ['Pro −', 'KeyJ', 1], ['Nrm +', 'KeyI', 1], ['Nrm −', 'KeyK', 1], ['Rad +', 'KeyO', 1], ['Rad −', 'KeyL', 1],
     ['To node', 'Digit4'], ['Jump ⏭', 'Digit9'], ['Stage', 'Space'], ['Thr +', 'ShiftLeft', 1], ['Thr −', 'KeyC', 1], ['Cut', 'KeyX'], ['Warp −', 'Comma'], ['Warp +', 'Period']],
   eva: [['Back in', 'KeyF'], ['Up', 'Space', 1], ['Down', 'KeyC', 1], ['Roll ◀', 'KeyQ', 1], ['Roll ▶', 'KeyE', 1], ['View', 'Tab'], ['Map', 'KeyM']],
@@ -3853,6 +3901,7 @@ function touchButtons() {   // rebuilt when the mode changes
     b.addEventListener('pointerdown', e => {
       e.preventDefault(); b.classList.add('dn');
       if (code === 'travel') { TOUCH.travel = true; return touchButtons(); }
+      if (code === 'more') { TOUCH.more = !TOUCH.more; return touchButtons(); }
       if (set === 'travel') TOUCH.travel = false;
       keys.add(code); if (!hold) keys.delete(code);
       keyAction({ code, key: code.startsWith('Digit') ? code.slice(5) : '' });
@@ -3876,9 +3925,10 @@ renderer.domElement.addEventListener('pointerdown', e => {
 renderer.domElement.addEventListener('pointermove', e => {
   const t = TOUCH.look.get(e.pointerId); if (!t) return;
   const dx = e.clientX - t.x, dy = e.clientY - t.y; t.x = e.clientX; t.y = e.clientY;
-  if (TOUCH.look.size === 2 && mode === 'flight') {   // pinch: camera distance
+  if (TOUCH.look.size === 2 && (mode === 'flight' || SPEC.i >= 0)) {   // pinch: camera distance (watch spot: zoom)
     const [a, b] = [...TOUCH.look.values()], d = Math.hypot(a.x - b.x, a.y - b.y);
-    if (TOUCH.pinch) { if (MAP.on) MAP.dist = clamp(MAP.dist * TOUCH.pinch / d, 1.6 * mapR(), mapMax()); else camDist = clamp(camDist * TOUCH.pinch / d, 15, 4e7); } TOUCH.pinch = d; return;
+    if (TOUCH.pinch && SPEC.i >= 0) SPEC.zoom = clamp(SPEC.zoom * d / TOUCH.pinch, 0.25, 8);
+    else if (TOUCH.pinch) { if (MAP.on) MAP.dist = clamp(MAP.dist * TOUCH.pinch / d, 1.6 * mapR(), mapMax()); else camDist = clamp(camDist * TOUCH.pinch / d, 15, 4e7); } TOUCH.pinch = d; return;
   }
   if (t.kind === 'press') { ED.ndc.set(e.clientX / innerWidth * 2 - 1, 1 - e.clientY / innerHeight * 2); return; }
   if (t.kind === 'panel') { if (Math.hypot(e.clientX - t.x0, e.clientY - t.y0) > 12) ED.scroll -= dy * 2 * 0.6 * Math.tan(camera.fov * D2R / 2) / innerHeight; return; }
@@ -3886,7 +3936,7 @@ renderer.domElement.addEventListener('pointermove', e => {
   else if (mode === 'build') { ED.cam.yaw -= dx * 0.005; ED.cam.pitch = clamp(ED.cam.pitch - dy * 0.005, -1.5, 1.5); }
   else if (MAP.on) { MAP.yaw -= dx * 0.008; MAP.pitch = clamp(MAP.pitch + dy * 0.008, -1.5, 1.5); }
   else if (EVA.on) evaTurn(dx * 0.005, dy * 0.005);
-  else if (CAB.on && !WATCH.on) { CAB.yaw -= dx * 0.005; CAB.pitch = clamp(CAB.pitch - dy * 0.005, -1.5, 1.5); }
+  else if (CAB.on && !camAway()) { CAB.yaw -= dx * 0.005; CAB.pitch = clamp(CAB.pitch - dy * 0.005, -1.5, 1.5); }
   else { camYaw -= dx * 0.008; camPitch = clamp(camPitch + dy * 0.008, -1.5, 1.5); }
 });
 function touchEnd(e) {
@@ -3898,7 +3948,7 @@ function touchEnd(e) {
   }
 }
 renderer.domElement.addEventListener('pointerup', touchEnd); renderer.domElement.addEventListener('pointercancel', touchEnd);
-function touchSet() { return TOUCH.travel && mode === 'foot' ? 'travel' : mode === 'flight' && MAP.on ? 'map' : mode === 'flight' && EVA.on ? 'eva' : mode; }
+function touchSet() { return TOUCH.travel && mode === 'foot' ? 'travel' : mode === 'flight' && MAP.on ? 'map' : mode === 'flight' && EVA.on ? 'eva' : mode === 'flight' && TOUCH.more ? 'more' : mode; }
 function touchUpdate() { if (TOUCH.el && TOUCH.mode !== touchSet()) touchButtons(); }
 function toggleAssist() {
   const r = vessel.r, v = vessel.v, rm = Math.hypot(r[0], r[1], r[2]), vUp = (r[0] * v[0] + r[1] * v[1] + r[2] * v[2]) / rm;
@@ -4652,9 +4702,9 @@ function destPick(k) {
 // ---- the menu bar (bottom left, PC): the pop-ups and views one click away; keys shown beside each (free the cursor with Esc)
 const BAR = { el: document.getElementById('bar'), st: '' };
 function barDraw() {
-  const vis = !renderer.xr.isPresenting && mode !== 'build' && [startEl, helpEl, boardEl, DEST.el].every(e => e.style.display !== 'flex');
-  const items = !vis ? [] : mode === 'foot' ? [['Board', 'B', 'KeyB'], ['Missions', 'P', 'KeyP'], ['Multiplayer', 'N', 'KeyN'], ['Controls', 'H', 'KeyH']]
-    : [['Map', 'M', 'KeyM'], ['Destination', 'Tab', 'dest'], ['Missions', 'P', 'KeyP'], ['Controls', 'H', 'KeyH'], ['All numbers', '`', 'Backquote']];
+  const vis = !renderer.xr.isPresenting && mode !== 'build' && AFTER.el.style.display !== 'flex' && [startEl, helpEl, boardEl, DEST.el].every(e => e.style.display !== 'flex');
+  const items = !vis ? [] : mode === 'foot' ? [['Board', 'B', 'KeyB'], ['Watch', '0', 'Digit0'], ['Missions', 'P', 'KeyP'], ['Multiplayer', 'N', 'KeyN'], ['Controls', 'H', 'KeyH']]
+    : [['Map', 'M', 'KeyM'], ['Watch', '0', 'Digit0'], ['Destination', 'Tab', 'dest'], ['Missions', 'P', 'KeyP'], ['Controls', 'H', 'KeyH'], ['All numbers', '`', 'Backquote']];
   const st = items.map(i => i[0]).join(); if (st === BAR.st) return; BAR.st = st; BAR.el.textContent = '';
   for (const [name, key, code] of items) {
     const b = document.createElement('button'); b.textContent = name; const k = document.createElement('kbd'); k.textContent = key; b.append(k);
@@ -5451,7 +5501,7 @@ function framePose(obj, frame, out) {   // world object -> [x y z qx qy qz qw] i
 }
 function selfAvatar() {
   const now = performance.now(), dt = Math.min(0.1, (now - (SELF.last || now)) / 1000); SELF.last = now;
-  const xr = renderer.xr.isPresenting, cab = mode === 'flight' && CAB.on && !EVA.on && !MAP.on && !WATCH.on && CAB.win < 0 && vessel.parts.includes(CAB.part);
+  const xr = renderer.xr.isPresenting, cab = mode === 'flight' && CAB.on && !EVA.on && !MAP.on && !camAway() && CAB.win < 0 && vessel.parts.includes(CAB.part);
   const K = cab && CABIN[CAB.part.tp.kind], st = K && CAB.seated ? K.seats[CAB.seat] : null, on = xr && AVA.scene && (mode === 'foot' || cab && !(st && st[4]));
   if (!on) { if (SELF.av) { SELF.av.g.visible = false; SELF.av.prev = null; } return; }
   if (!SELF.av) { const av = SELF.av = makeAvatar(); av.B.head.scale.setScalar(1e-3); av.B.handL.scale.setScalar(1e-3); av.B.handR.scale.setScalar(1e-3); }   // first person
@@ -5666,9 +5716,9 @@ function rocketKeys(dest, W) {   // remote launch control: fly your rocket from 
     if (vessel.assist) { vessel.assist = null; note('Autopilot off — the throttle is yours'); }
     vessel.throttle = clamp(Math.round((vessel.throttle + d) * 10) / 10, 0, 1);
   };
-  return [[st === 'pad' || none ? 'LAUNCH' : 'Stage', () => none ? note('The pad is clear — build a rocket in the hangar first') : stage()], ['Autopilot', () => none ? note('No rocket on the pad') : toggleAssist(), !!vessel.assist], dest,
+  return [afterState() ? ['New rocket', flyAgain] : [st === 'pad' || none ? 'LAUNCH' : 'Stage', () => none ? note('The pad is clear — build a rocket in the hangar first') : stage()], ['Autopilot', () => none ? note('No rocket on the pad') : toggleAssist(), !!vessel.assist], dest,
     ['Throttle ▲', thr(0.1)], ['Throttle ▼', thr(-0.1)], vessel.throttle > 0 ? ['Cut engines', thr(-1)] : ['Full throttle', thr(1)],
-    ...W, ['SAS', () => { vessel.sasOn = !vessel.sasOn; note('SAS ' + (vessel.sasOn ? 'on' : 'off')); }, vessel.sasOn], ['◀ Back', () => { WRIST.page = ''; WRIST.drawT = 0; }], ['Close', wristToggle]];
+    ...W, ['SAS', () => { vessel.sasOn = !vessel.sasOn; note('SAS ' + (vessel.sasOn ? 'on' : 'off')); }, vessel.sasOn], ['Watch spot', specNext], ['◀ Back', () => { WRIST.page = ''; WRIST.drawT = 0; }], ['Close', wristToggle]];
 }
 function wristDraw() {
   if (!WRIST.mesh) {
@@ -6703,11 +6753,21 @@ function glowPlace(live) {
   const u = GLOW.material.uniforms, w = clamp((v - 6000) / 3000, 0, 1);
   u.uI.value = I; u.uT.value = simT % 100; u.uC.value.set(1.0, 0.38 + 0.17 * w, 0.15 + 0.6 * w);   // orange shock layer; pinker (N2+, O) at higher speed
 }
+function specAim(complexQ) {   // look at the rocket (the pad when it is clear); the lens zooms to keep it ~45 % of the frame, eased
+  const tr = (watched() || vessel).r, none = vessel.status === 'none';
+  if (none) _a.set(0, 40, C.pads[myPad].oz).applyQuaternion(complexQ).add(_b.copy(SITE_O).applyQuaternion(earthQ)); else _a.set(tr[0], tr[1], tr[2]);
+  const d = SPEC.d = _a.distanceTo(camECI), L = none ? 80 : Math.max(20, (vessel.ymax - vessel.ymin) * (vessel.thrust > 0 ? 2.5 : 1.3));
+  const f = clamp(2 * Math.atan(L / 0.9 / d) / D2R / SPEC.zoom, 0.4, 60), k = 1 - Math.exp(-0.05 * 3);
+  SPEC.fov = SPEC.snap ? f : camera.fov + (f - camera.fov) * k; SPEC.snap = false; if (camera.fov !== SPEC.fov) { camera.fov = SPEC.fov; camera.updateProjectionMatrix(); }
+  camera.up.set(0, 1, 0).applyQuaternion(complexQ); camera.lookAt(_a.sub(origin));
+}
 function place() {
   const complexQ = _q2.copy(earthQ).multiply(siteQ);
   // camera in ECI (Float64), then rebase the origin when it wanders > 2 km
-  const xr = renderer.xr.isPresenting, inCab = mode === 'flight' && CAB.on && !WATCH.on && !MAP.on && vessel.status !== 'destroyed' && (vessel.parts.includes(CAB.part) || cabEnter());   // the cabin left with a dropped stage: the next one, or outside
-  if (mode !== 'flight') {   // XR: rig on the feet (hangar: eye height at the build camera), the headset adds real head height and turn
+  const xr = renderer.xr.isPresenting, inCab = mode === 'flight' && CAB.on && !camAway() && !MAP.on && vessel.status !== 'destroyed' && (vessel.parts.includes(CAB.part) || cabEnter());   // the cabin left with a dropped stage: the next one, or outside
+  const spec = SPEC.i >= 0 && !xr && !MAP.on && !EVA.on && (mode === 'foot' || mode === 'flight');
+  if (spec) { _a.copy(SPEC.at).applyQuaternion(complexQ); camECI.copy(SITE_O).applyQuaternion(earthQ).add(_a); }
+  else if (mode !== 'flight') {   // XR: rig on the feet (hangar: eye height at the build camera), the headset adds real head height and turn
     const B = mode === 'build', c = ED.cam;
     _a.set(B ? c.x : P.x, B ? c.y - (xr ? 1.6 : 0) : P.feet + (xr ? 0 : 1.68), B ? c.z : P.z).applyQuaternion(complexQ); camECI.copy(SITE_O).applyQuaternion(earthQ).add(_a);
     _q.setFromEuler(_eul.set(xr ? 0 : B ? c.pitch : P.pitch, B ? c.yaw : P.yaw, 0, 'YXZ'));
@@ -6739,9 +6799,11 @@ function place() {
     if (mode === 'flight' && !inCab && !(EVA.on && !MAP.on)) { const tr = (watched() || vessel).r; if (MAP.on) mapCentre(_a).sub(origin); else _a.set(tr[0] - origin.x, tr[1] - origin.y, tr[2] - origin.z); rig.quaternion.setFromRotationMatrix(_m4.lookAt(rig.position, _a, camera.up)); }
   } else {
     camera.position.copy(camECI).sub(origin);
-    if (mode === 'flight' && MAP.on) camera.lookAt(mapCentre(_a).sub(origin));
+    if (!spec && camera.fov !== 70) { camera.fov = 70; camera.updateProjectionMatrix(); }
+    if (spec) specAim(complexQ);
+    else if (mode === 'flight' && MAP.on) camera.lookAt(mapCentre(_a).sub(origin));
     else if (mode === 'flight' && !inCab && !EVA.on) { const tr = (watched() || vessel).r; camera.lookAt(tr[0] - origin.x, tr[1] - origin.y, tr[2] - origin.z); }
-    if (SND.vib > 0.05 && mode === 'flight' && !MAP.on && !WATCH.on) {   // shake: engine vibration and buffet (screen only, never in VR), sum of incommensurate sines
+    if (SND.vib > 0.05 && mode === 'flight' && !MAP.on && !camAway()) {   // shake: engine vibration and buffet (screen only, never in VR), sum of incommensurate sines
       const a = 0.0035 * SND.vib * (inCab ? 1 : 0.6), ts = performance.now() / 1000;
       camera.quaternion.multiply(_q.setFromEuler(_eul.set(a * (Math.sin(ts * 37) + Math.sin(ts * 23.3 + 1)), a * (Math.sin(ts * 31.7 + 2) + Math.sin(ts * 19.1)), 0.5 * a * Math.sin(ts * 27.9 + 3), 'YXZ')));
     }
@@ -6785,11 +6847,11 @@ function place() {
   _c.copy(_b).cross(SUN); if (_c.lengthSq() < 1e-6) _c.set(1, 0, 0).cross(_b); _c.normalize();   // horizontal, 90° from the sun
   skyL(camECI, _b, SKY.z); skyL(camECI, _c, SKY.h);
   cloudLight(EARTH_U.uCamE.value, cAlt, sunUp); sun.intensity = SUN_E * CL.sun * moonVeil(camECI);   // and through the clouds, and the Moon in an eclipse
-  shadowFit(mode === 'flight' ? (CAB.on && !EVA.on && !WATCH.on ? 6 : 90) : 45); renderer.shadowMap.needsUpdate = !MAP.on && sun.intensity > 1e-3;
+  shadowFit(mode === 'flight' ? (CAB.on && !EVA.on && !camAway() ? 6 : 90) : 45); renderer.shadowMap.needsUpdate = !MAP.on && sun.intensity > 1e-3;
   moonPlace(cAlt); ephAt(simT); planetsPlace(cAlt);
   // eye adaptation: exposure follows the light reaching the eye (sun through the air and clouds, sky; in a cabin the windows let in
   // ~12 % and the cabin lamp adds its own), on a square-root law (night stays darker, but readable); dark-adapts in ~3 s, back in ~0.5 s
-  const inCabin = mode === 'flight' && CAB.on && !MAP.on && !EVA.on && !WATCH.on, Eo = sun.intensity * (SKY.t[0] + SKY.t[1] + SKY.t[2]) / 3 + Math.PI * (SKY.z[1] + SKY.h[1]) / 2;
+  const inCabin = mode === 'flight' && CAB.on && !MAP.on && !EVA.on && !camAway(), Eo = sun.intensity * (SKY.t[0] + SKY.t[1] + SKY.t[2]) / 3 + Math.PI * (SKY.z[1] + SKY.h[1]) / 2;
   const inRoom = mode === 'foot' && Math.abs(P.x - C.bunker[0]) < 10 && Math.abs(P.z - C.bunker[1]) < 6 && P.feet < 4; C.roomLamp.intensity = inRoom ? ROOM_I : 0;
   const La = inCabin ? 0.12 * Eo + 0.25 * COZY_I : inRoom ? 0.12 * Eo + 0.08 * ROOM_I : Eo, now = performance.now(), dt = Math.min(0.1, (now - EYE.t) / 1000), ex = 1.4 * clamp(Math.sqrt(3.4 / Math.max(La, 1e-4)), 1, 10);
   EYE.t = now; renderer.toneMappingExposure += (ex - renderer.toneMappingExposure) * (1 - Math.exp(-dt / (ex > renderer.toneMappingExposure ? 3 : 0.5)));
@@ -6832,7 +6894,7 @@ hud.classList.toggle('full', hudFull); hud2.classList.toggle('full', hudFull);
 const fmtD = m => Math.abs(m) >= 1e5 ? (m / 1000).toFixed(1) + ' km' : m.toFixed(0) + ' m';
 const fmtT = s => !isFinite(s) ? '—' : s > 172800 ? `${(s / 86400) | 0}d ${((s % 86400) / 3600) | 0}h` : s > 3600 ? `${(s / 3600) | 0}h ${((s % 3600) / 60) | 0}m` : `${(s / 60) | 0}m ${(s % 60 | 0).toString().padStart(2, '0')}s`;
 function updateHud(warp) {
-  barDraw();
+  barDraw(); afterDraw();
   if (mode === 'flight' && vessel.status === 'flight' && (IMP.n = (IMP.n || 0) + 1) % 10 === 0) predictImpact();
   if (MIS.active) MIS.active.line = missionCheck();
   const w = `T+${fmtT(simT)}  warp ${warp}×${warp !== WARPS[warpIdx] ? ` (asked ${WARPS[warpIdx]}×: ${warpNote})` : ''}`;
@@ -6847,9 +6909,15 @@ function updateHud(warp) {
     hintEl.style.display = 'none';
     if (renderer.xr.isPresenting) xrHud(hud2.textContent + '\n' + (msgT ? msgEl.textContent : '')); return;
   }
+  if (SPEC.i >= 0 && !renderer.xr.isPresenting && (mode === 'foot' || mode === 'flight') && !MAP.on && !EVA.on) {   // a watch spot: no panels over the view, one caption
+    hud.style.display = hud2.style.display = 'none'; hintEl.style.display = 'block';
+    const r = vessel.r, alt = Math.hypot(r[0], r[1], r[2]) - RE, sp = Math.hypot(vessel.v[0], vessel.v[1], vessel.v[2]);
+    hintEl.textContent = `${SPEC.name} · ${fmtD(SPEC.d)} away${vessel.status === 'flight' ? ` · ${fmtD(alt)} up · ${sp.toFixed(0)} m/s · T+${fmtT(simT - vessel.releaseT)}` : ` · ${STATUS_NAME[vessel.status]}`} · 0 next`;
+    return;
+  }
   if (mode === 'foot') {
     if (!hudFull) {
-      hud.textContent = `On foot · ${w}\nsun ${(sunElev() / D2R).toFixed(0)}° above the horizon${mp}`;
+      hud.textContent = `On foot · ${w}${mp}`;
       hud2.textContent = `${vessel.craft.name}: ${STATUS_NAME[vessel.status]}${CAR.on ? `\nfunds ${fmtM(CAR.funds)}` : ''}${missionLine()}`;
       const h = interactables(); hintEl.style.display = h ? 'block' : 'none'; hintEl.textContent = h;
       if (renderer.xr.isPresenting) xrHud(hud.textContent + '\n' + h + '\n' + (msgT ? msgEl.textContent : '')); return;
@@ -6877,6 +6945,7 @@ function updateHud(warp) {
   const A = vessel.assist; milestones(altE, o, moon); tierCheck(o, moon); loanTick(); proveCheck();
   if (CAB.on && !EVA.on) { screenDraw(alt, spd, vUp, o, dvTot, `${vessel.stageIdx + 1}/${vessel.craft.nStages}`, guideLine(o, vUp, moon), moon); CAB.key = keyUnder(); keysDraw(next.length > 0, vessel.throttle);
     if (CAB.key >= 0) { hintEl.style.display = 'block'; hintEl.textContent = 'Click: ' + KEY_N[CAB.key]; } }
+  if (!hudFull && afterState()) { hud.style.display = hud2.style.display = 'none'; if (renderer.xr.isPresenting) xrHud(`${STATUS_NAME[vessel.status]}\nWrist ▸ Rocket ▸ New rocket\n${msgT ? msgEl.textContent : ''}`); return; }
   if (!hudFull) {   // the few numbers that matter, and the one thing worth doing next
     hud.textContent =
 `${STATUS_NAME[vessel.status]}${vessel.status === 'destroyed' ? ' — ' + vessel.msgDestroy : ''}
@@ -6920,7 +6989,7 @@ next stage ${vessel.stageIdx + 1}/${vessel.craft.nStages}: ${next.join(', ') || 
 const STATUS_NAME = { none: 'pad clear — build one in the hangar', pad: 'On the pad', flight: 'Flying', landed: 'Landed', splashed: 'Splashed down', destroyed: 'Destroyed' };
 function guideLine(o, vUp, moon) {   // the cozy guide: one suggestion for right now
   const s = vessel.status, A = vessel.assist;
-  if (s === 'destroyed' || s === 'landed' || s === 'splashed') return 'Backspace: back to the pad';
+  if (s === 'destroyed' || s === 'landed' || s === 'splashed') return 'Enter: fly again';
   if (s === 'pad') return ['1 DEST: pick where to go', '', '3 SAS: hold attitude', '4 RCS: arm the attitude jets', `5 AUTO: autopilot to ${destGet()?.name.toLowerCase() || 'orbit'}`, '6 STAGE: light the engines'][keyNext()];   // the console keys in order
   if (A) return A.phase === 'ascent' ? `Autopilot to ${destGet()?.name.toLowerCase() || 'orbit'} — sit back, Tab to look out` : A.phase === 'plan' ? 'Autopilot planning the transfer…'
     : A.phase === 'node' ? `Autopilot: transfer burn in ${fmtT(Math.max(0, NODE.t - simT))} — warp is safe` : A.phase === 'wait' ? `Autopilot: course check in ${fmtT(Math.max(0, A.mcc - simT))} — warp is safe` : 'Assist flying — any steering takes over';
@@ -6969,10 +7038,10 @@ renderer.setAnimationLoop(t => {
   if (TLI.gen) tliPump();
   const warp = simulate(fdt);
   if (vessel.status === 'pad' || vessel.status === 'landed' || vessel.status === 'splashed') attach();
-  sndTick(t / 1000, mode === 'flight' && CAB.on && !WATCH.on && !EVA.on);
+  sndTick(t / 1000, mode === 'flight' && CAB.on && !camAway() && !EVA.on);
   const night = sunElev() < 0.05; C.beacon.visible = t % 2000 < 600 && night;   // obstruction lights: night only, 30 flashes a minute
   MAT.flood.color.setRGB(night ? 9 : 0.4, night ? 8.6 : 0.4, night ? 7.6 : 0.4);   // floodlights: ~4000 K metal-halide at night
-  place(); cozyTick(fdt, mode === 'flight' && CAB.on && !WATCH.on && !MAP.on && !EVA.on && vessel.parts.includes(CAB.part)); vigTick(fdt, VRC.vig && mode === 'flight' && renderer.xr.isPresenting); if (mode === 'build') { rig.updateMatrixWorld(true); complexRoot.updateMatrixWorld(true); edPointer(); }   // the site moves ~8 m a frame in ECI: pick with this frame's matrices
+  place(); cozyTick(fdt, mode === 'flight' && CAB.on && !camAway() && !MAP.on && !EVA.on && vessel.parts.includes(CAB.part)); vigTick(fdt, VRC.vig && mode === 'flight' && renderer.xr.isPresenting); if (mode === 'build') { rig.updateMatrixWorld(true); complexRoot.updateMatrixWorld(true); edPointer(); }   // the site moves ~8 m a frame in ECI: pick with this frame's matrices
   smokeTick(simDt); cloudTick(simDt); netTick(fdt); remoteVessel(fdt); remoteAvatar(); selfAvatar(); touchUpdate();
   if (t > hudT) { hudT = t + 100; updateHud(warp); }
   if (mode === 'foot' && t > stT) { stT = t + 1000; stationDraw(); }
@@ -6985,7 +7054,7 @@ if (TEST) window.__sim = { MC, lambert, marsPlan, marsBurn, marsMcc, MARS, mapFo
   run(sec) { const n = Math.round(sec / DT); for (let i = 0; i < n; i++) { simT += DT; updateEarth(); step(DT); dronesTick(DT); wreckTick(DT); if (EVA.on) evaTick(DT); assistT += DT; if (assistT >= 0.1) { assistT = 0; assistUpdate(); } } }, DRONES, WATCH, toggleAssist,
   coast(sec) { propagate(vessel.r, vessel.v, simT, sec, RAIL.hv, railMoon); simT += sec; updateEarth(); }, propagate, ephAt, EPH, MOON, relElements, REL, moonH, moonHd, mPatches, CR, SUN, mapFocus, pathUpdate,
   walk(code, sec) { keys.add(code); const n = Math.round(sec * 60); for (let i = 0; i < n; i++) updateFoot(1 / 60); keys.delete(code); },
-  liftKey, surfaceBelow, mode: () => mode, ED, PRESETS, PB, compileCraft, dvSim, poolsOf, edEnter, edExit, edLaunch, edPress, edRelease, edDelete, edNodes, edPointer, edHistory, edTake, edDrop, edNudge, edTweak, wristKeys, rocketKeys, edChanged, edClick, edGhost, edSymCopies, edAssembly, edFits, edPlacementAt, keyAction, interact,
+  liftKey, surfaceBelow, mode: () => mode, ED, PRESETS, PB, compileCraft, dvSim, poolsOf, edEnter, edExit, edLaunch, edPress, edRelease, edDelete, edNodes, edPointer, edHistory, edTake, edDrop, edNudge, edTweak, wristKeys, rocketKeys, SPEC, specNext, specEnd, flyAgain, afterState, changeDesign, AFTER, edChanged, edClick, edGhost, edSymCopies, edAssembly, edFits, edPlacementAt, keyAction, interact,
   setCraft(c) { LAUNCH_CRAFT = c; resetVessel(); }, cam(y, p, d) { camYaw = y; camPitch = p; camDist = d; },
   moonLocal() { return new THREE.Vector3(MOON.r[0], MOON.r[1], MOON.r[2]).sub(_a.copy(SITE_O).applyQuaternion(earthQ)).normalize().applyQuaternion(earthQi).applyQuaternion(siteQi); }, MAP, NODE, TLI, tliEval, tliPlan, mccPlan, tliPump, nodeCycle, nodeSet, nodeLeft, burnTime, mapToggle, quicksave, quickload, heating, setSimT(t) { simT = t; updateEarth(); if (vessel.status !== 'flight') attach(); }, get board_mode() { return mode; }, NET, origin, patches, netHost, netJoin, myPad: () => myPad, warp: () => NET.effW, get av() { return NET.av; }, AVA, makeAvatar, avatarPose, renderer, scene, camera, get rv() { return NET.rv; }, warpIdx: v => warpIdx = v, setCam(p, y, d) { camPitch = p; camYaw = y; camDist = d; } };
 </script>
