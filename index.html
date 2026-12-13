@@ -1382,13 +1382,14 @@ function padAt(idx, oz) {
   rail(stairH[0], stairH[3], (stairH[0] + stairH[1]) / 2, stairH[3], lv[lv.length - 1]);   // top level: no flight above, rail the stairwell's open edge
   const lift = new Elevator(elevH[0], elevH[1], elevH[2], elevH[3], lv, -1, ['x0', 'x1', 'z1']);
   // crew access arm: rebuilt by setArm() for the craft standing on this pad (walkway, rails, canopy, gate)
-  const arm = { group: new THREE.Group(), gateGroup: new THREE.Group(), on: false, boxes: [], gates: [] };
-  for (let i = 0; i < 4; i++) { const s = { x0: 0, y0: 0, z0: 0, x1: 0, y1: 0, z1: 0, on: false }; dyn.push(s); arm.boxes.push(s); }
+  const arm = { group: new THREE.Group(), gateGroup: new THREE.Group(), on: false, boxes: [], gates: [], ramp: { x0: 0, z0: 0, x1: -1, z1: -1, axis: 'z', c0: 0, c1: 1, h0: 0, h1: 0, thick: 0.3 } };
+  for (let i = 0; i < 14; i++) { const s = { x0: 0, y0: 0, z0: 0, x1: 0, y1: 0, z1: 0, on: false }; dyn.push(s); arm.boxes.push(s); }
+  ramps.push(arm.ramp);   // the arm's stair: empty (x1 < x0) until setArm
   for (const L of lv.slice(1)) {
     const s = { x0: -1, z0: GZ1 - 0.03, x1: 1, z1: GZ1 + 0.03, y0: L, y1: L + 1.1, on: true }; dyn.push(s);
     const m = new THREE.Mesh(GATE_GEO, MAT.inter); m.position.set(0, L + 0.55, GZ1); arm.gateGroup.add(m); arm.gates.push({ s, m });
   }
-  return { idx, oz, baseY: b, levels: lv, arm, hatchY: lv[1], hatch: new THREE.Vector3(0, -1e4, 0), lift, name: 'Pad ' + 'AB'[idx],
+  return { idx, oz, baseY: b, levels: lv, arm, hatchY: lv[1], hatch: new THREE.Vector3(0, -1e4, 0), hatchU: new THREE.Vector3(1, 0, 0), lift, name: 'Pad ' + 'AB'[idx],
     tp: [[-12, deck, oz + 14, -0.71], [0, lv[1], GZ0 + 8, Math.PI]] };
 }
 function buildComplex() {
@@ -1707,9 +1708,9 @@ function tplGeo(t) {
       for (let i = 0; i < 16; i++) { const y = L * i / 16; p.push([Math.sqrt(rho * rho - y * y) - rho + r, y]); }
       add('paint', LATHE([...p, [0, h], [0, 0]])); break; }
     case 'pod1': { const hull = [[r, 0], [r * 0.95, 0.1], [r * 0.5, h * 0.75], [r * 0.3, h * 0.78], [r * 0.3, h]];
-      add('shingle', LATHE([...hull, [0, h]])); add('pica', new THREE.CircleGeometry(r, 48).rotateX(Math.PI / 2)); cabinGeo(t.kind, add, hull); break; }
+      add('shingle', hullWall(t.kind, hull)); add('shingle', new THREE.CircleGeometry(r * 0.3, 32).rotateX(-Math.PI / 2).translate(0, h, 0)); add('pica', new THREE.CircleGeometry(r, 48).rotateX(Math.PI / 2)); cabinGeo(t.kind, add, hull); break; }
     case 'cap3': { const hull = [[1.85, 0.25], [1.55, 3.6], [1.0, 4.3], [0.55, h]];   // steep side wall (5°): standing headroom over the whole floor
-      add('paint', LATHE([...hull, [0, h]])); add('pica', LATHE([[0, 0], [1.85, 0], [1.85, 0.25]])); cabinGeo(t.kind, add, hull);
+      add('paint', hullWall(t.kind, hull)); add('paint', new THREE.CircleGeometry(0.55, 32).rotateX(-Math.PI / 2).translate(0, h, 0)); add('pica', LATHE([[0, 0], [1.85, 0], [1.85, 0.25]])); cabinGeo(t.kind, add, hull);
       const hr = y => 1.85 - 0.3 * (y - 0.25) / 3.35, sl = Math.atan(0.3 / 3.35);   // side wall radius and lean
       for (let k = 0; k < 4; k++) { const f = Math.PI / 4 + k * Math.PI / 2, rr = hr(1.5);   // SuperDraco pods: a faired pair, nozzles out at the bottom
         const pod = [new RoundedBoxGeometry(0.62, 0.95, 0.16, 2, 0.06).translate(0, 0, 0.02)];
@@ -1758,7 +1759,7 @@ function tplGeo(t) {
 // hatch: the side hatch's outline, as wins.
 // win (derived for these, from the scan for the CM): [glass centre, outward normal]; Tab puts the eye WIN_IN behind each pane in turn.
 const CABIN = {
-  pod1: { prof: [[0.15, 0.5], [0.9, 0.41], [1.3, 0.32], [1.65, 0.27]], walk: false, seats: [[0, 0.94, 0.12, 0]], lamp: [0, 1.45, 0], plush: [0.15, 1.45, -0.15, 0.12], hatch: [Math.PI / 2, 0.95, 0.24, 0.32, 0.08],
+  pod1: { prof: [[0.15, 0.5], [0.9, 0.41], [1.3, 0.32], [1.65, 0.27]], walk: false, seats: [[0, 0.94, 0.12, 0]], lamp: [0, 1.45, 0], plush: [0.15, 1.45, -0.15, 0.12], hatch: [Math.PI / 2, 0.95, 0.24, 0.32, 0.08], skin: 'shingle',
     wins: [[Math.PI, 1.0, 0.16, 0.15, 0.07]] },
   // capsule: a stand-up cabin (3.2 m across, 2.6 m clear over the floor before the shoulder): a 2.6 × 1.3 m panoramic windscreen over the
   // console ahead of the couches, large ports at the sides (hatch +X) and behind, room to walk round the couches
@@ -1814,49 +1815,71 @@ function winGeo(k, [f0, yc, a, b, c], hullR, add) {
   for (let j = 0; j < N; j++) G.idx.push(3 * N, 2 * N + (j + 1) % N, 2 * N + j);
   add('glass', orientOut(meshOf(G.pos, G.uv, G.idx)));
 }
-// the side hatch on a lathe hull, outline [φ, centre y, half width, half height, corner] (m along the surface). Outside: the dark seal
-// groove, two hinges on the forward edge, a flush handle in its pocket aft; inside: a padded frame on the lining and the latch lever.
-function hatchGeo(k, [f0, yc, a, b, c], hullR, add) {
-  const S = [], P = [0, 0];
-  for (let s = 0; s < 8; s++) { const n = s & 1 ? 6 : Math.max(1, Math.ceil(2 * (s % 4 ? a - c : b - c) / 0.06)); for (let i = 0; i < n; i++) S.push([s, i / n]); }
-  const N = S.length, out = y => hullR(y) + 0.003, lin = y => cabR(k, y) - 0.012;
-  const band = (w, rf, m) => { const pos = [], uv = [], idx = [], R0 = rf(yc);
-    for (const o of [0, -w]) for (const [s, t] of S) { rrPt(a + o, b + o, Math.max(0.01, c + o), s, t, P); const f = f0 + P[0] / R0, y = yc + P[1], r = rf(y); pos.push(r * Math.sin(f), y, r * Math.cos(f)); uv.push(P[0], P[1]); }
-    for (let j = 0; j < N; j++) { const p1 = (j + 1) % N; idx.push(j, j + N, p1, p1, j + N, p1 + N); }
-    add(m, orientOut(meshOf(pos, uv, idx))); };
-  const at = (m, g, x, y, rf) => add(m, g.rotateX(-Math.atan((rf(y - 0.05) - rf(y + 0.05)) / 0.1)).translate(0, y, rf(y)).rotateY(f0 + x / rf(yc)));   // local +Z out of the wall
-  band(0.025, out, 'carbon'); band(0.06, lin, 'trim');
-  for (const dy of [-0.55 * b, 0.55 * b]) {
-    at('steel', new THREE.CylinderGeometry(0.025, 0.025, Math.min(0.16, 0.5 * b), 12).translate(0, 0, 0.015), -a, yc + dy, out);
-    at('steel', new THREE.BoxGeometry(0.14, 0.09, 0.01).translate(0.07, 0, 0.006), -a, yc + dy, out);
-  }
-  at('carbon', new RoundedBoxGeometry(0.08, Math.min(0.28, b), 0.02, 2, 0.008), a - 0.14, yc, out);
-  at('steel', new THREE.CapsuleGeometry(0.012, Math.min(0.2, 0.7 * b), 4, 8).translate(0, 0, 0.018), a - 0.14, yc, out);
-  at('steel', new RoundedBoxGeometry(0.05, Math.min(0.34, b), 0.05, 2, 0.015).translate(0, 0, -0.03), a - 0.14, yc, lin);
+// the side hatch, outline [φ, centre y, half width, half height, corner] (m along the surface): a real opening through hull and lining.
+// Static: a filler from the grids' rectangular cut to the rounded opening (hull paint outside, padded trim inside), the dark seal
+// groove, the jamb through the wall, two hinge knuckles. The door ('door:' keys, a part of its own that swings open on `CABIN[k].hinge`):
+// skin and padded inner face round its window (if one lies in it), the edge, handle outside, latch lever inside.
+const HATCH_M = 0.05, hatchGap = ([f0, yc, a, b], rf) => [f0, (a + HATCH_M) / rf(yc), yc - b - HATCH_M, yc + b + HATCH_M];   // the grids' cut
+function hatchGeo(k, h, hullR, add) {
+  const [f0, yc, a, b, c] = h, S = [], P = [0, 0], RO = hullR(yc), RI = cabR(k, yc), out = y => hullR(y), lin = y => cabR(k, y) - 0.012;
+  for (let s = 0; s < 8; s++) { const n = s & 1 ? 6 : 10; for (let i = 0; i < n; i++) S.push([s, i / n]); }
+  const N = S.length;
+  const loop = (G, fc, ycc, R0, A, B, Cc, rf) => { for (const [s, t] of S) { rrPt(A, B, Math.max(0, Cc), s, t, P); const f = fc + P[0] / R0, y = ycc + P[1], r = rf(y); G.pos.push(r * Math.sin(f), y, r * Math.cos(f)); G.uv.push(P[0], P[1]); } };
+  const strip = (m, A, B) => { const G = { pos: [], uv: [], idx: [] }; A(G); B(G);   // two loops of N samples, joined
+    for (let j = 0; j < N; j++) { const p1 = (j + 1) % N; G.idx.push(j, j + N, p1, p1, j + N, p1 + N); } add(m, orientOut(meshOf(G.pos, G.uv, G.idx))); };
+  const M = HATCH_M, at = (m, g, x, y, rf) => add(m, g.rotateX(-Math.atan((rf(y - 0.05) - rf(y + 0.05)) / 0.1)).translate(0, y, rf(y)).rotateY(f0 + x / rf(yc)));   // local +Z out of the wall
+  strip(CABIN[k].skin || 'paint', G => loop(G, f0, yc, RO, a + M, b + M, 0, out), G => loop(G, f0, yc, RO, a + 0.02, b + 0.02, c + 0.02, out));   // hull filler
+  strip('carbon', G => loop(G, f0, yc, RO, a + 0.02, b + 0.02, c + 0.02, out), G => loop(G, f0, yc, RO, a, b, c, y => hullR(y) - 0.01));   // seal groove
+  strip('trim', G => loop(G, f0, yc, RO, a, b, c, y => hullR(y) - 0.01), G => loop(G, f0, yc, RI, a, b, c, lin));   // jamb
+  strip('trim', G => loop(G, f0, yc, RI, a + M, b + M, 0, y => cabR(k, y)), G => loop(G, f0, yc, RI, a, b, c, lin));   // padded frame inside
+  for (const dy of [-0.55 * b, 0.55 * b]) at('steel', new THREE.CylinderGeometry(0.025, 0.025, Math.min(0.16, 0.5 * b), 12).translate(0, 0, 0.02), -a - 0.02, yc + dy, out);
+  // the door, 8 mm inside the opening all round; a window inside it moves with it
+  const d = 0.008, D = (m, g) => add('door:' + m, g), sk = CABIN[k].skin || 'paint', w = CABIN[k].hatchWin = CABIN[k].wins.find(([f, y]) => Math.abs(f - f0) * RO < a - 0.2 && Math.abs(y - yc) < b - 0.2);
+  const ring = (G, rf, o) => { if (!w) { for (let j = 0; j < N; j++) { const r = rf(yc); G.pos.push(r * Math.sin(f0), yc, r * Math.cos(f0)); G.uv.push(0, 0); } return; }
+    const [fw, yw, wa, wb, wc] = w; loop(G, fw, yw, cabR(k, yw), wa + o, wb + o, wc + o, rf); };   // the window's rings as winGeo samples them
+  strip('door:' + sk, G => loop(G, f0, yc, RO, a - d, b - d, c - d, out), G => ring(G, y => hullR(y) + 0.004, 0.08));   // skin
+  strip('door:cabin', G => loop(G, f0, yc, RI, a - d, b - d, c - d, lin), G => ring(G, lin, w ? 0.414 * w[4] + 0.05 : 0));   // padded inner face
+  strip('door:trim', G => loop(G, f0, yc, RO, a - d, b - d, c - d, out), G => loop(G, f0, yc, RI, a - d, b - d, c - d, lin));   // edge
+  if (w) winGeo(k, w, hullR, D);
+  at('door:carbon', new RoundedBoxGeometry(0.08, Math.min(0.28, b), 0.02, 2, 0.008), a - 0.14, yc, out);
+  at('door:steel', new THREE.CapsuleGeometry(0.012, Math.min(0.2, 0.7 * b), 4, 8).translate(0, 0, 0.018), a - 0.14, yc, out);
+  at('door:steel', new RoundedBoxGeometry(0.05, Math.min(0.34, b), 0.05, 2, 0.015).translate(0, 0, -0.03), a - 0.14, yc, lin);
+  // hinge line on the -x edge, 2 cm outside the skin; open = the free edge swings outward
+  const fh = f0 - (a + 0.02) / RO, sp = (y, o) => new THREE.Vector3((hullR(y) + o) * Math.sin(fh), y, (hullR(y) + o) * Math.cos(fh));
+  const p0 = sp(yc - b + c, 0.02), ax = sp(yc + b - c, 0.02).sub(p0).normalize(), q = new THREE.Vector3(RO * Math.sin(f0), yc, RO * Math.cos(f0)).sub(p0).applyAxisAngle(ax, 0.3).add(p0);
+  CABIN[k].hinge = { p: p0, ax, sg: Math.hypot(q.x, q.z) > RO ? 1 : -1 };
 }
-// the lining: one grid over (angle, height) sharing every column, so no cracks; cells inside a window or door cut are left open
-function cabinWall(k) {
-  const C = CABIN[k], P = C.prof, fl = P[0][0], ce = P[P.length - 1][0], TAU = 2 * Math.PI, wrap = f => ((f % TAU) + TAU) % TAU;
-  const gaps = C.wins.map(([f, y, a, b]) => [f, (a + WIN_E) / cabR(k, y), y - b - WIN_E, y + b + WIN_E]); if (C.door) gaps.push(C.door);
-  const A = [], Y = P.map(q => q[0]);
+// a surface of revolution r(y) over the heights Yb as one grid over (angle, height) sharing every column, so no cracks;
+// cells inside a gap [φ, half angle, y0, y1] are left open (windows, doors, the hatch)
+function latheGrid(rf, Yb, gaps) {
+  const TAU = 2 * Math.PI, wrap = f => ((f % TAU) + TAU) % TAU, fl = Yb[0], ce = Yb[Yb.length - 1], A = [], Y = [...Yb];
   for (let i = 0; i < 96; i++) A.push(i * TAU / 96);
   for (const [f, h, y0, y1] of gaps) A.push(wrap(f - h), wrap(f + h)), Y.push(y0, y1);
   A.sort((x, y) => x - y); A.push(TAU); Y.sort((x, y) => x - y);
   const as = A.filter((x, i) => !i || x - A[i - 1] > 1e-4), ys = Y.filter((y, i) => y >= fl && y <= ce && (!i || y - Y[i - 1] > 1e-4)), nc = as.length;
   const inGap = (f, y) => gaps.some(([p, h, y0, y1]) => y > y0 && y < y1 && Math.abs(wrap(f - p + Math.PI) - Math.PI) < h);
   const pos = [], uv = [], idx = [];
-  for (const y of ys) { const r = cabR(k, y); for (const f of as) pos.push(r * Math.sin(f), y, r * Math.cos(f)), uv.push(f / TAU, y); }
+  for (const y of ys) { const r = rf(y); for (const f of as) pos.push(r * Math.sin(f), y, r * Math.cos(f)), uv.push(f / TAU, y); }
   for (let i = 0; i + 1 < ys.length; i++) for (let j = 0; j + 1 < nc; j++) {
     if (inGap((as[j] + as[j + 1]) / 2, (ys[i] + ys[i + 1]) / 2)) continue;
     const v = i * nc + j; idx.push(v, v + 1, v + nc, v + 1, v + nc + 1, v + nc);
   }
   return orientOut(meshOf(pos, uv, idx));
 }
+function cabinWall(k) {   // the lining, cut at the windows, the hab's door and the hatch
+  const C = CABIN[k], rf = y => cabR(k, y), gaps = C.wins.map(([f, y, a, b]) => [f, (a + WIN_E) / cabR(k, y), y - b - WIN_E, y + b + WIN_E]);
+  if (C.door) gaps.push(C.door); if (C.hatch) gaps.push(hatchGap(C.hatch, rf));
+  return latheGrid(rf, C.prof.map(q => q[0]), gaps);
+}
+function hullWall(k, hull) {   // a crewed part's outer skin (paint) with the hatch opening, and its top cap
+  const H = hull.map(([r, y]) => [y, r]), rf = y => profR(H, y), C = CABIN[k];
+  return latheGrid(rf, H.map(q => q[0]), C.hatch ? [hatchGap(C.hatch, rf)] : []);
+}
 function cabinGeo(k, add, hull) {
   const C = CABIN[k], P = C.prof, fl = P[0][0], ce = P[P.length - 1][0], H = hull.map(([r, y]) => [y, r]), hullR = y => profR(H, y);
   add('cabin', cabinWall(k));
-  for (const w of C.wins) winGeo(k, w, hullR, add);
   if (C.hatch) hatchGeo(k, C.hatch, hullR, add);
+  for (const w of C.wins) if (w !== C.hatchWin) winGeo(k, w, hullR, add);
   add('inter', new THREE.CircleGeometry(cabR(k, fl), 64).rotateX(-Math.PI / 2).translate(0, fl, 0));   // floor
   add('cabin', new THREE.CircleGeometry(cabR(k, ce), 48).rotateX(-Math.PI / 2).translate(0, ce, 0));   // ceiling (seen from below)
   const pad = (w, h, d) => new RoundedBoxGeometry(w, h, d, 2, Math.min(w, h, d) * 0.35);   // padded upholstery
@@ -1926,7 +1949,7 @@ function partGeo(p) {   // template geometry placed at the part's craft-frame po
 function mergeByMat(list) {   // { mat: [geo] } items -> one Group, one mesh per material
   const by = {}; for (const o of list) for (const k in o) (by[k] ??= []).push(...o[k]);
   const g = new THREE.Group();
-  for (const k in by) { const m = mergeGeometries(by[k].map(x => x.index ? x.toNonIndexed() : x)); by[k].forEach(x => x.dispose()); g.add(new THREE.Mesh(m, MAT[k])); }
+  for (const k in by) { const m = mergeGeometries(by[k].map(x => x.index ? x.toNonIndexed() : x)); by[k].forEach(x => x.dispose()); g.add(new THREE.Mesh(m, MAT[k.startsWith('door:') ? k.slice(5) : k])); }
   return shade(g);
 }
 
@@ -2067,8 +2090,15 @@ function resetVessel() {
   for (const d of debris) { scene.remove(d.root); d.root.traverse(o => o.geometry?.dispose()); } debris.length = 0;
   dronesClear(); vessel.dropOk = false; vessel.hot = null; IMP.ok = false; if (MIS.active) MIS.active.done = null;
 }
-function chunkMesh(parts, g) {
-  return mergeByMat(parts.filter(p => p.g === g).map(p => p.i >= 0 ? partGeo(p) : shellGeo(p)));
+function chunkMesh(parts, g) {   // one mesh per material; each hatch door its own group (hinged, closed: DOOR.th 0), listed in userData.doors
+  const list = parts.filter(p => p.g === g).map(p => p.i >= 0 ? partGeo(p) : shellGeo(p)), doors = [];
+  const own = parts.filter(q => q.g === g);
+  list.forEach((o, i) => { const dk = Object.keys(o).filter(k => k.startsWith('door:')); if (!dk.length) return;
+    const d = {}; for (const k of dk) { d[k.slice(5)] = o[k]; delete o[k]; }
+    const p = own[i], H = CABIN[p.tp.kind].hinge; instMatrix(p, _m4);
+    const obj = mergeByMat([d]); obj.matrixAutoUpdate = false;
+    doors.push({ obj, p, at: H.p.clone().applyMatrix4(_m4), ax: H.ax.clone().transformDirection(_m4), sg: H.sg, th: 0 }); });
+  const grp = mergeByMat(list); for (const d of doors) grp.add(d.obj); grp.userData.doors = doors; return grp;
 }
 function shellGeo(p, side = 0) {   // fairing shell: cylinder + ogive over the payload; side ±1 = one clamshell half (+X / -X)
   const R = p.d / 2, cylH = Math.max(0.5, p.h - 1.2 * p.d), pts = [[R, 0], [R, cylH], [R * 0.8, cylH + 0.5 * p.d], [R * 0.4, cylH + 1.0 * p.d], [0.03, p.h], [0, p.h], [0, 0]];
@@ -2450,21 +2480,59 @@ function landAssist() {   // every tick: the player's vessel under landing guida
   A.dir.copy(LG.dir); vessel.throttle = LG.thr;
 }
 
-// ---- crew access arm: swings to the gantry level just below the hatch of the craft on that pad
+// ---- crew access arm: leaves the tower at the gantry level below the hatch sill, climbs a stair to the sill and ends in a
+// "white room" ring round the capsule (guard-railed, 1.8 m wide), so the crew steps straight across into the side hatch.
 function setArm(pad, parts) {
   const A = pad.arm; for (const m of A.group.children) m.geometry.dispose(); A.group.clear(); A.on = false; A.gates.forEach(g => { g.s.on = true; g.m.visible = true; });
-  for (const s of A.boxes) s.on = false;
+  for (const s of A.boxes) s.on = false; A.ramp.x1 = -1;
   const cp = parts.filter(p => p.tp.hatch && p.i >= 0).sort((a, b) => b.y - a.y)[0]; if (!cp) return;
-  const hy = pad.baseY + cp.y + cp.tp.hatch, k = pad.levels.reduce((b, L, i) => L <= hy && L >= pad.levels[1] ? i : b, -1); if (k < 0) return;
-  const L = pad.levels[k]; let zs = cp.z - cp.d / 2;   // north face of whatever stands in the arm's path at walkway height
-  for (const p of parts) if (!p.tp.radial && pad.baseY + p.y <= L + 1 && pad.baseY + p.y + p.h >= L + 1 && Math.abs(p.x) < p.d / 2 + 1) zs = Math.min(zs, p.z - p.d / 2);
-  const z0 = pad.oz - 14, z1 = pad.oz + zs - 0.15; if (z1 < z0 + 1) return;
-  const add = (x0, y0, za, x1, y1, zb, mat) => { const g = new THREE.BoxGeometry(x1 - x0, y1 - y0, zb - za).translate((x0 + x1) / 2, (y0 + y1) / 2, (za + zb) / 2); A.group.add(shade(new THREE.Mesh(g, mat))); };
-  const sets = [[-1, L - 0.3, z0, 1, L, z1], [-1.03, L, z0, -0.97, L + 1.1, z1], [0.97, L, z0, 1.03, L + 1.1, z1], [-1, L, z1 - 0.03, 1, L + 1.1, z1 + 0.03]];
-  sets.forEach((b, i) => { add(...b, MAT.struct); Object.assign(A.boxes[i], { x0: b[0], y0: b[1], z0: b[2], x1: b[3], y1: b[4], z1: b[5], on: true }); });
-  add(-1, L + 2.2, z0, 1, L + 2.4, z1, MAT.inter);
+  const CH = CABIN[cp.tp.kind]?.hatch, hy = pad.baseY + cp.y + (CH ? CH[1] - CH[3] : cp.tp.hatch);   // sill height
+  const k = pad.levels.reduce((b, L, i) => L <= hy && L >= pad.levels[1] ? i : b, -1); if (k < 0) return;
+  const L = pad.levels[k], ax = cp.x, az = pad.oz + cp.z;
+  const half = (y0, y1) => parts.reduce((m, p) => pad.baseY + p.y < y1 && pad.baseY + p.y + p.h > y0 ? Math.max(m, Math.max(Math.abs(p.x - ax), Math.abs(pad.oz + p.z - az)) + p.d / 2 + 0.05) : m, 0);
+  const R0 = half(hy - 0.3, hy + 2.5), R1 = Math.max(R0 + 1.8, half(L - 0.3, hy) + 0.15), zE = az - R1;   // ring inner / outer half-size
+  const z0 = pad.oz - 14, zA = z0 + 2.5, rise = hy - L, n = Math.ceil(rise / 0.18), run = Math.min(n * 0.28, zE - 1 - zA);
+  if (rise > 0.01 && run < rise) return;   // no room for a stair under 45 degrees
+  const zB = zA + (rise > 0.01 ? run : 0), G = { s: [], i: [] };
+  const box = (x0, y0, za, x1, y1, zb, m = 's') => G[m].push(new THREE.BoxGeometry(x1 - x0, y1 - y0, zb - za).translate((x0 + x1) / 2, (y0 + y1) / 2, (za + zb) / 2));
+  const bar = (x0, y0, za, x1, y1, zb, t) => { const l = Math.hypot(x1 - x0, y1 - y0, zb - za);
+    G.s.push(new THREE.BoxGeometry(t, t, l).applyMatrix4(_m4.lookAt(_a.set(x0, y0, za), _b.set(x1, y1, zb), THREE.Object3D.DEFAULT_UP).setPosition((x0 + x1) / 2, (y0 + y1) / 2, (za + zb) / 2))); };
+  const railV = (x0, y0, za, x1, y1, zb) => {   // posts every <= 1.5 m, mid and top rail, toe board (OSHA 1910.29)
+    const m = Math.max(1, Math.ceil(Math.hypot(x1 - x0, zb - za) / 1.5));
+    for (let i = 0; i <= m; i++) { const t = i / m, x = x0 + (x1 - x0) * t, y = y0 + (y1 - y0) * t, z = za + (zb - za) * t; bar(x, y, z, x, y + 1.07, z, 0.045); }
+    bar(x0, y0 + 1.07, za, x1, y1 + 1.07, zb, 0.045); bar(x0, y0 + 0.55, za, x1, y1 + 0.55, zb, 0.03); bar(x0, y0 + 0.05, za, x1, y1 + 0.05, zb, 0.1); };
+  const solid = [   // walking boxes: arm floors and side rails, ring floor, ring rails (gap where the arm joins), keep-out round the stack
+    [-1, L - 0.3, z0, 1, L, zA], [-1, hy - 0.3, zB, 1, hy, zE], [-1.03, L, z0, -0.97, hy + 1.1, zE], [0.97, L, z0, 1.03, hy + 1.1, zE],
+    [ax - R1, hy - 0.3, az - R1, ax + R1, hy, az - R0], [ax - R1, hy - 0.3, az + R0, ax + R1, hy, az + R1],
+    [ax - R1, hy - 0.3, az - R0, ax - R0, hy, az + R0], [ax + R0, hy - 0.3, az - R0, ax + R1, hy, az + R0],
+    [ax - R1, hy, zE - 0.03, -1, hy + 1.1, zE + 0.03], [1, hy, zE - 0.03, ax + R1, hy + 1.1, zE + 0.03], [ax - R1, hy, az + R1 - 0.03, ax + R1, hy + 1.1, az + R1 + 0.03],
+    [ax - R1 - 0.03, hy, az - R1, ax - R1 + 0.03, hy + 1.1, az + R1], [ax + R1 - 0.03, hy, az - R1, ax + R1 + 0.03, hy + 1.1, az + R1],
+    [ax - R0, hy - 0.3, az - R0, ax + R0, hy + 2.5, az + R0]];
+  solid.forEach((b, i) => { if (i < 8 && (i < 2 || i > 3)) box(...b); Object.assign(A.boxes[i], { x0: b[0], y0: b[1], z0: b[2], x1: b[3], y1: b[4], z1: b[5], on: true }); });
+  if (zB > zA) {   // stair: 0.18 m risers; walking follows the ramp under the step nosings
+    Object.assign(A.ramp, { x0: -0.97, x1: 0.97, z0: zA, z1: zB, c0: zA, c1: zB, h0: L, h1: hy });
+    for (let i = 0; i < n; i++) box(-0.95, L + (i + 1) * rise / n - 0.05, zA + i * run / n, 0.95, L + (i + 1) * rise / n, zA + (i + 1) * run / n);
+    bar(-0.98, L - 0.15, zA, -0.98, hy - 0.15, zB, 0.25); bar(0.98, L - 0.15, zA, 0.98, hy - 0.15, zB, 0.25);   // stringers
+  }
+  for (const x of [-1, 1]) { railV(x, L, z0, x, L, zA); railV(x, L, zA, x, hy, zB); railV(x, hy, zB, x, hy, zE); }
+  railV(ax - R1, hy, zE, -1, hy, zE); railV(1, hy, zE, ax + R1, hy, zE); railV(ax - R1, hy, az + R1, ax + R1, hy, az + R1);
+  railV(ax - R1, hy, az - R1, ax - R1, hy, az + R1); railV(ax + R1, hy, az - R1, ax + R1, hy, az + R1);
+  box(-1.1, hy + 2.4, z0, 1.1, hy + 2.55, zE, 'i');   // canopy over the walkway
+  for (const [m, mat] of [['s', MAT.struct], ['i', MAT.inter]]) { A.group.add(shade(new THREE.Mesh(mergeGeometries(G[m]), mat))); G[m].forEach(g => g.dispose()); }
   const gate = A.gates[k - 1]; if (gate) { gate.s.on = false; gate.m.visible = false; }
-  pad.hatch.set(0, L + 1, z1); pad.hatchY = L; pad.tp[1] = [0, L, z0 + 2, Math.PI]; A.on = true;
+  const hv = HATCH[cp.tp.kind] || [1, 0, 0], c = Math.cos(cp.ry || 0), sn = Math.sin(cp.ry || 0), hl = Math.hypot(hv[0], hv[2]) || 1;
+  const ux = (hv[0] * c + hv[2] * sn) / hl, uz = (hv[2] * c - hv[0] * sn) / hl, e = R0 + 0.7;   // outward from the hatch, onto the ring
+  pad.hatch.set(ax + ux * e, hy + 1, az + uz * e); pad.hatchY = hy; pad.hatchU.set(ux, 0, uz); pad.tp[1] = [0, L, z0 + 1, Math.PI]; A.on = true;
+}
+// side-hatch doors swing open on their hinges when the crew is near them: on foot at the pad's white room, or out on EVA
+const DOOR_V = new THREE.Vector3();
+function doorTick(dt) {
+  const pd = C.pads[myPad], open = EVA.on || (mode === 'foot' && vessel.status === 'pad' && pd.arm.on && Math.hypot(P.x - pd.hatch.x, P.feet + 1 - pd.hatch.y, P.z - pd.hatch.z) < 4);
+  for (const g in vessel.groups) for (const d of vessel.groups[g].userData.doors) {
+    const th = clamp(d.th + (open ? 1 : -1) * 1.2 * dt, 0, 1.75); if (th === d.th) continue; d.th = th;
+    const m = d.obj.matrix.makeRotationAxis(d.ax, d.sg * th); DOOR_V.copy(d.at).applyMatrix4(m);
+    m.setPosition(d.at.x - DOOR_V.x, d.at.y - DOOR_V.y, d.at.z - DOOR_V.z); d.obj.matrixWorldNeedsUpdate = true;
+  }
 }
 
 // =============================================================== orbital mechanics
@@ -3524,7 +3592,7 @@ function leave() {
   if (_b.x * _b.x + _b.z * _b.z > 2500 * 2500) return note('Too far from the site to walk');
   mode = 'foot'; MAP.on = false; cabWinEnd(); CAB.on = false;
   const pd = C.pads[myPad];
-  if (vessel.status === 'pad' && pd.arm.on) { P.x = pd.hatch.x; P.z = pd.hatch.z - 1.5; P.feet = pd.hatchY; P.yaw = 0; }
+  if (vessel.status === 'pad' && pd.arm.on) { P.x = pd.hatch.x + pd.hatchU.x * 0.5; P.z = pd.hatch.z + pd.hatchU.z * 0.5; P.feet = pd.hatchY; P.yaw = Math.atan2(pd.hatchU.x, pd.hatchU.z); }   // facing back at the hatch
   else if (vessel.status === 'pad') travel(1);
   else { P.x = _b.x + 4; P.z = _b.z; P.feet = surfaceBelow(P.x, P.z, 500); }
   P.vy = 0;
@@ -6089,7 +6157,7 @@ let last = performance.now();
 renderer.setAnimationLoop(t => {
   const fdt = Math.min(0.1, (t - last) / 1000); last = t;
   if (mode === 'flight') readFlightInput(fdt); else IN.pitch = IN.yaw = IN.roll = 0;
-  xrInput(fdt); handsTick(fdt); wristTick(t); pointerTick();
+  xrInput(fdt); handsTick(fdt); wristTick(t); pointerTick(); doorTick(fdt);
   if (mode === 'foot') updateFoot(fdt);
   else if (mode === 'build') { edFly(fdt); edPanelPlace(); }
   else if (vessel.assist && (IN.pitch || IN.yaw)) { vessel.assist = null; note('Manual input — assist off'); }
