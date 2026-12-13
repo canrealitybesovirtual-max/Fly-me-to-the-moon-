@@ -111,7 +111,7 @@ VR (Quest controllers)
   everywhere: tap the back of your left wrist with your right index finger (or Y) for the wrist dashboard: poke its keys;
           stick clicks: left warp up, right warp down; your index finger presses the cabin console keys
           pointers: a beam from each controller, amber with a dot on a key it can press (console, wrist dashboard): trigger presses
-  on foot: left stick walk (left grip run), right stick turn (up / down rides a lift), right trigger use,
+  on foot: left stick walk (left grip run), right grip hold + release teleport, right stick turn (up / down rides a lift), right trigger use,
           A board, B fast travel (next), X take the next mission
   flight: left stick pitch / yaw, right stick roll + throttle, right grip + stick orbit camera, left grip + stick zoom,
           both grips map; A stage, B SAS, X autopilot (ascent / transfer / landing)
@@ -5094,7 +5094,7 @@ const xedge = (k, v) => { const w = XR.prev[k]; XR.prev[k] = v; return v && !w; 
 function xrInput(dt) {
   WALK.x = WALK.z = WALK.up = 0; WALK.run = false;
   for (const k of XKEY) keys.delete(k); XKEY.clear();   // stick-held keys: released every frame, held again below while the stick says so
-  if (!renderer.xr.isPresenting) return;
+  if (!renderer.xr.isPresenting) { if (TP.on) { TP.ok = false; tpTick(0, false); } return; }
   let L = null, Rg = null;
   for (const src of XR.src) if (src?.gamepad) { if (src.handedness === 'left') L = src.gamepad; else Rg = src.gamepad; }
   const ax = xax, bt = xbt;
@@ -5120,12 +5120,14 @@ function xrInput(dt) {
   if (mode === 'foot') {   // right stick: left / right snap turn, up / down rides the lift you stand in or at
     if (xedge('snap', Math.abs(rx) > 0.7)) P.yaw -= Math.sign(rx) * Math.PI / 6;
     if (xedge('lift', Math.abs(ry) > 0.7)) liftKey(ry < 0);
+    const ri = XR.src[0]?.handedness === 'right' ? 0 : 1; tpTick(ri, bt(Rg, 1));   // right grip: teleport arc
     if (xedge('rt', bt(Rg, 0)) && !PTR.busy) interact();
     if (A) board();
     if (B) travelNext();
     if (X) boardToggle();
     return;
   }
+  if (TP.on) { TP.ok = false; tpTick(0, false); }
   XR.prev.rt = bt(Rg, 0); XR.prev.snap = Math.abs(rx) > 0.7; XR.prev.lift = Math.abs(ry) > 0.7;   // a trigger held while boarding must not count as a press later
   const orbit = bt(Rg, 1), zoom = bt(L, 1);
   if (xedge('map', orbit && zoom)) mapToggle();
@@ -5224,6 +5226,33 @@ function wristTick(t) {
 // ---- pointers: what each controller's aim ray meets (wrist keys with the right hand, console keys in the cabin, the hangar's panel
 // and craft); the beam ends there in amber with a dot, else fades out 2 m ahead. Trigger on a key presses it (haptic tick).
 const PTR = { busy: false, trig: [false, false] };   // busy: the right pointer is on a key (its trigger is not the world's)
+// ---- VR teleport (on foot): hold the right grip to throw an arc from the right hand (8 m/s, real gravity, site frame), release to
+// step onto the floor it lands on. Amber ring: a floor to stand on; grey: nowhere to stand (a wall there, or no landing in 2.4 s).
+const TP = { on: false, ok: false, p: new THREE.Vector3(), a: new THREE.Vector3(), v: new THREE.Vector3(), q: new THREE.Quaternion(), line: null, ring: null };
+const TP_N = 48, TP_V = 8, TP_DT = 0.05, TP_C = [new THREE.Color(0x8a8d90), new THREE.Color(0xffb000)];
+function tpTick(i, held) {
+  if (!TP.line) {
+    TP.line = new THREE.Line(new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(new Float32Array(TP_N * 3), 3)), new THREE.LineBasicMaterial({ color: 0xffb000, transparent: true, opacity: 0.8 }));
+    TP.ring = new THREE.Mesh(new THREE.RingGeometry(0.22, 0.3, 32).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0xffb000, transparent: true, opacity: 0.8 }));
+    TP.line.frustumCulled = false; TP.line.visible = TP.ring.visible = false; complexRoot.add(TP.line, TP.ring);
+  }
+  if (!held) {
+    if (TP.on && TP.ok) { P.x = TP.p.x; P.z = TP.p.z; P.feet = TP.p.y; P.vy = 0; XR.src[i]?.gamepad?.hapticActuators?.[0]?.pulse(0.4, 20); }
+    TP.on = TP.ok = TP.line.visible = TP.ring.visible = false; return;
+  }
+  const c = renderer.xr.getController(i), a = TP.a, v = TP.v, pos = TP.line.geometry.attributes.position;
+  complexRoot.worldToLocal(c.getWorldPosition(a)); complexRoot.getWorldQuaternion(TP.q).invert();
+  v.set(0, 0, -1).applyQuaternion(c.getWorldQuaternion(_hq)).applyQuaternion(TP.q).multiplyScalar(TP_V);
+  let n = 0, hit = false; TP.ok = false; TP.on = true;
+  while (n < TP_N - 1) {   // the last slot is kept for the landing point
+    pos.setXYZ(n++, a.x, a.y, a.z);
+    const y0 = a.y; a.addScaledVector(v, TP_DT); v.y -= 9.81 * TP_DT;
+    const g = surfaceBelow(a.x, a.z, y0 + 0.05);
+    if (a.y <= g) { hit = true; TP.p.set(a.x, g, a.z); TP.ok = !blocked(a.x, a.z, g) && Math.abs(g - P.feet) < 12; pos.setXYZ(n++, a.x, g, a.z); break; }
+  }
+  TP.line.geometry.setDrawRange(0, n); pos.needsUpdate = true; TP.line.visible = true;
+  TP.ring.visible = hit; TP.ring.position.copy(TP.p).y += 0.02; TP.ring.material.color.copy(TP_C[+TP.ok]); TP.line.material.color.copy(TP_C[+TP.ok]);
+}
 function pointerTick() {
   const on = renderer.xr.isPresenting; PTR.busy = false;
   for (let i = 0; i < 2; i++) {
@@ -6261,7 +6290,7 @@ renderer.setAnimationLoop(t => {
   renderer.render(scene, camera);
 });
 
-if (TEST) window.__sim = { tgtQuat, STN, vesselPort, undock, hasTgt, doorTick, PTR, pointerTick, keyNext, keyHit, KEY_RC, KEY_HIT, WRIST, wristTick, wristToggle, XR, SELF, complexRoot, camera, selfAvatar, avatarPose, makeAvatar, AVA_: () => AVA, HANDS, handPose, handsTick, destPick, DEST, NODE, destroy, WRECK, SND, COZY, CMX, SKY, ENV, envUpdate, CL, CLOUD, clTau, clMapAt, cloudLight, clHashT: clHash, MAT, sun, SMK, smokeTick, GLOW, PLUME_LIGHT, renderer, VRC, VIG, vigTarget, vigTick, horizonQ, rig, CRE, warpJump, updateFoot, P, EVA, evaStart, evaEnd, evaTick, evaTurn, evaInput, ladderDist, hatchECI, CAB, cabEnter, cabToggle, cabBuckle, cabMove, CABIN, TGT, tgtAt, rdvWindow, rdvPark, IN, vessel, C, P, surfaceBelow, droneAhead, ORB, elements, CAR, craftCost, careerSave, FAIL, failLine, MIS, WX, IMP, contracts, missionAccept, windAt, predictImpact, boardToggle, contractWindow, missionCheck, raanOf, stage, board, keys, debris, get simT() { return simT; },
+if (TEST) window.__sim = { TP, tpTick, tgtQuat, STN, vesselPort, undock, hasTgt, doorTick, PTR, pointerTick, keyNext, keyHit, KEY_RC, KEY_HIT, WRIST, wristTick, wristToggle, XR, SELF, complexRoot, camera, selfAvatar, avatarPose, makeAvatar, AVA_: () => AVA, HANDS, handPose, handsTick, destPick, DEST, NODE, destroy, WRECK, SND, COZY, CMX, SKY, ENV, envUpdate, CL, CLOUD, clTau, clMapAt, cloudLight, clHashT: clHash, MAT, sun, SMK, smokeTick, GLOW, PLUME_LIGHT, renderer, VRC, VIG, vigTarget, vigTick, horizonQ, rig, CRE, warpJump, updateFoot, P, EVA, evaStart, evaEnd, evaTick, evaTurn, evaInput, ladderDist, hatchECI, CAB, cabEnter, cabToggle, cabBuckle, cabMove, CABIN, TGT, tgtAt, rdvWindow, rdvPark, IN, vessel, C, P, surfaceBelow, droneAhead, ORB, elements, CAR, craftCost, careerSave, FAIL, failLine, MIS, WX, IMP, contracts, missionAccept, windAt, predictImpact, boardToggle, contractWindow, missionCheck, raanOf, stage, board, keys, debris, get simT() { return simT; },
   assist() { vessel.assist = null; toggleAssist(); },
   run(sec) { const n = Math.round(sec / DT); for (let i = 0; i < n; i++) { simT += DT; updateEarth(); step(DT); dronesTick(DT); wreckTick(DT); if (EVA.on) evaTick(DT); assistT += DT; if (assistT >= 0.1) { assistT = 0; assistUpdate(); } } }, DRONES, WATCH, toggleAssist,
   coast(sec) { propagate(vessel.r, vessel.v, simT, sec, RAIL.hv, railMoon); simT += sec; updateEarth(); }, propagate, ephAt, EPH, MOON, relElements, REL, moonH, moonHd, mPatches, CR, SUN, mapFocus, pathUpdate,
