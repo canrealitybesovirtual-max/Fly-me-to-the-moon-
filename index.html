@@ -2033,7 +2033,7 @@ function partSpan(p) {   // vertical extent in the craft frame, for the stack ba
   if (t.radial) return t.leg ? [p.y - t.leg * Math.cos(0.32) + 0.2, p.y + 0.5] : [p.y - (t.root || 1) / 2, p.y + (t.root || 1) / 2];
   return [p.y, p.y + t.h];
 }
-function compileCraft(craft) {
+function compileCraft(craft, res = 0) {   // res: career research bits (`RES`), applied to this craft's engines and tanks
   const P = craft.parts, n = P.length, chunk = new Int32Array(n), chunks = [{ parent: -1, sep: false, sd: 0 }];
   const kids = P.map(() => []); P.forEach((p, i) => { if (p.p >= 0) kids[p.p].push(i); });
   const order = []; const walk = i => { order.push(i); for (const k of kids[i]) walk(k); };
@@ -2048,9 +2048,10 @@ function compileCraft(craft) {
     const t = T[p.t], y = p.y - ymin;
     const lo = t.leg ? [0.1 + 0.5 * t.leg * Math.sin(0.32), 0.2 - 0.5 * t.leg * Math.cos(0.32)] : [0.4, 0];   // a leg's mass at its middle, hanging out and down from the hinge
     const cy = t.radial ? y + lo[1] : y + t.h / 2, ox = t.radial ? Math.cos(p.ry || 0) * lo[0] : 0, oz = t.radial ? -Math.sin(p.ry || 0) * lo[0] : 0;
-    return { i, t: p.t, tp: t, x: p.x, y, z: p.z, ry: p.ry || 0, h: t.h, d: t.radial ? 0.6 : t.d, dry: t.dry, g: chunk[i],
-      cx: p.x + ox, cy, cz: p.z + oz, prop: t.prop || 0, mono0: t.mono || 0, eng: t.eng, rcs: t.rcs, lit: false, state: '',
-      out: 0, ign: t.eng?.ign || 0, fire: false, stuck: -1, stuckT: 0, outA: 0 };   // failures: engines out of n, ignitions left, valve stuck at a level until stuckT
+    const eng = res && t.eng && !t.eng.solid ? resEng(t.eng, res) : t.eng, liq = t.ptype === 'kerolox' || t.ptype === 'hydrolox';
+    return { i, t: p.t, tp: t, x: p.x, y, z: p.z, ry: p.ry || 0, h: t.h, d: t.radial ? 0.6 : t.d, dry: t.dry * (res & 4 && liq ? 0.9 : 1), g: chunk[i],
+      cx: p.x + ox, cy, cz: p.z + oz, prop: (t.prop || 0) * (res & 32 && t.ptype === 'kerolox' ? 1.03 : 1), mono0: t.mono || 0, eng, rcs: t.rcs, lit: false, state: '', lights: 0,
+      out: 0, ign: eng?.ign || 0, fire: false, stuck: -1, stuckT: 0, outA: 0 };   // failures: engines out of n, ignitions left, valve stuck at a level until stuckT
   });
   for (const fp of parts.filter(q => q.tp.fairing)) {   // procedural fairing shell over everything above the base in its chunk
     const base = fp.y + fp.h, inside = parts.filter(q => q.g === fp.g && q !== fp && partSpan({ ...P[q.i], y: q.y }) [0] >= base - 0.01 && Math.hypot(q.x, q.z) < 0.1);
@@ -2140,9 +2141,9 @@ function resetVessel() {
   for (const k in vessel.groups || {}) { vessel.inner.remove(vessel.groups[k]); vessel.groups[k].traverse(o => o.geometry?.dispose()); }
   for (const f of vessel.flames) f.visible = false;
   for (const c of vessel.canopies) vessel.inner.remove(c); vessel.canopies.length = 0;
-  const cc = compileCraft(LAUNCH_CRAFT);
+  const cc = compileCraft(LAUNCH_CRAFT, resNow());
   Object.assign(vessel, { craft: cc, parts: cc.parts, chunks: cc.chunks, stageIdx: 0, status: 'pad', body: 'earth', throttle: 1, sas: 'hold', sasOn: true, rcsOn: false,
-    releaseT: -1, msgDestroy: '', creative: false, gBreak: 0, maxQ: 0, flight: 0, dvUsed: 0, maxAlt: 0, vTouch: 0, gNow: 0, q_dyn: 0, alpha: 0, thrust: 0, assist: null, chuteCdA: 0, gen: 0, minMoonAlt: Infinity, minMars: Infinity, moonLanded: false, ms: 0, bank: 0, bankNow: 0, ent: false });
+    releaseT: -1, msgDestroy: '', creative: false, gBreak: 0, maxQ: 0, flight: 0, dvUsed: 0, maxAlt: 0, vTouch: 0, gNow: 0, q_dyn: 0, alpha: 0, thrust: 0, assist: null, chuteCdA: 0, gen: 0, minMoonAlt: Infinity, minMars: Infinity, moonLanded: false, ms: 0, bank: 0, bankNow: 0, ent: false, relit: false });
   vessel.pool = {}; vessel.pool0 = {}; vessel.mono = {}; vessel.monoT = {};
   vessel.dvAcc = new THREE.Vector3();
   for (const p of vessel.parts) {
@@ -2319,8 +2320,8 @@ function boosterSpec(parts) {   // can this stage fly itself home? legs, grid fi
   let legs = 0, guide = false, crew = 0, n = 0, F = 0; const engs = [];
   for (const p of parts) { const t = p.tp; if (t.leg) legs++; if (t.kind === 'grid' || t.control) guide = true; crew += t.crew || 0; if (t.eng && !t.eng.solid) engs.push(p); }
   if (legs < 3 || !guide || crew || !engs.length) return null;
-  const e0 = engs[0].tp.eng, tanks = parts.filter(p => p.prop && p.tp.ptype === e0.fuel);
-  for (const e of engs) { const k = e.tp.eng.n || 1; n += k - e.out; F += e.tp.eng.thrVac * (k - e.out) / k; }
+  const e0 = engs[0].eng, tanks = parts.filter(p => p.prop && p.tp.ptype === e0.fuel);
+  for (const e of engs) { const k = e.eng.n || 1; n += k - e.out; F += e.eng.thrVac * (k - e.out) / k; }
   if (!n) return null;
   let m = 0, prop = 0; for (const p of parts) m += p.m; for (const p of tanks) prop += p.m - p.dry;
   return { engs, n, F1: F / n, ispVac: e0.ispVac, ispSL: e0.ispSL, minThr: e0.minThr, tanks, prop, dry: m - prop };
@@ -2918,6 +2919,7 @@ function engines(p) {   // thrust (N) and mass flow at ambient pressure p; off-a
       e.ign--; for (let j = e.out; j < n; j++) if (Math.random() < FAIL.HARD) engineOut(e, n, 'hard start');
       if (e.out >= n || vessel.status === 'destroyed') continue;
     }
+    if (!e.fire && e.lights++) vessel.relit = true;   // research: a relight proven
     e.fire = true;
     const thr = e.eng.solid ? 1 : e.stuck >= 0 ? e.stuck : Math.max(vessel.throttle, e.eng.minThr), isp = e.eng.ispVac + (e.eng.ispSL - e.eng.ispVac) * Math.min(p / P0, 1);
     const live = (n - e.out) / n, mdot = thr * live * e.eng.thrVac / (e.eng.ispVac * G0), f = mdot * isp * G0;
@@ -4217,7 +4219,36 @@ const REFURB = 0.1, MONTH = 30 * 86400, LOAN_R = 0.08, INS_PAY = 0.8;
 // Clients pay ×0.7-1.3 by stars; the big clients want a record first (`STARS`). A lost crew costs 2 more stars and
 // grounds crew flights for 3 days (the investigation, as real stand-downs).
 const GROUND = 3 * 86400, STARS = { gto: 2, rdv: 3, dock: 3, lflyby: 3, lorbit: 3, lland: 4, lret: 4, mflyby: 4 };
-const CAR_NEW = () => ({ inv: {}, loan: null, last: 0, ins: false, loss: 0, cur: null, rep: 1, ground: 0 });
+// Research (section 4): each first a career flight proves (`PROVE`) returns 10 telemetry points, each contract 3; they
+// buy real engineering upgrades (`RES`, one bit each), applied by compileCraft to your own vehicles in career only.
+const PROVE = [['max-Q', V => V.maxQ > 20e3 && V.q_dyn < 0.5 * V.maxQ], ['staging', V => V.stageIdx > 1], ['space', V => V.maxAlt > 100e3], ['orbit', V => !!(V.ms & 2)],
+  ['a relight', V => V.relit], ['a landing burn', V => DRONES.some(d => d.phase === 'landed') || V.status === 'landed' && V.leg > 0 && V.maxAlt > 5e3],
+  ['re-entry from orbit', V => !!(V.ms & 2) && (V.status === 'splashed' || V.status === 'landed') && V.body === 'earth'], ['docking', V => !!V.docked],
+  ['a lunar flight', V => !!(V.ms & 4)], ['a Moon landing', V => V.moonLanded], ['a Mars flyby', V => REL.pl === 1]];
+const RES = [['Engine uprate I', 15, 'kerolox engines +5 % thrust (the Merlin 1C → 1D path)'], ['Engine uprate II', 30, 'another +5 % (needs uprate I)'],
+  ['Al-Li tanks', 20, 'liquid tanks −10 % dry mass (2195 aluminium-lithium, as the Super Lightweight Tank)'],
+  ['Deep throttling', 15, 'hydrolox engines down to 20 % thrust (RL-10 CECE demonstrator)'], ['More relights', 10, '+2 ignitions per liquid engine (more TEA-TEB igniter)'],
+  ['Densified propellant', 20, 'kerolox tanks hold 3 % more (subcooled LOX and RP-1, as Falcon 9 Full Thrust)']];
+function resEng(e, res) {   // an upgraded copy of a liquid engine's figures (at compile, not per frame)
+  const o = Object.assign({}, e), up = (res & 1 ? 1.05 : 1) * (res & 2 ? 1.05 : 1);
+  if (o.fuel === 'kerolox') o.thrVac *= up;
+  if (res & 8 && o.fuel === 'hydrolox') o.minThr = 0.2;
+  if (res & 16) o.ign += 2;
+  return o;
+}
+const resNow = () => CAR.on ? CAR.res : 0;
+function proveCheck() {   // every HUD frame on a paid career flight: the firsts not proven yet
+  if (!CAR.on || V_CRE()) return;
+  for (let i = 0; i < PROVE.length; i++) if (!(CAR.prov & 1 << i) && PROVE[i][1](vessel)) { CAR.prov |= 1 << i; CAR.pts += 10; careerSave(); note(`First ${PROVE[i][0]} proven: +10 telemetry points (${CAR.pts}) — research on the mission board`); }
+}
+function resBuy(i) {
+  const [name, cost] = RES[i];
+  if (CAR.res & 1 << i) return;
+  if (i === 1 && !(CAR.res & 1)) return note('Uprate I first');
+  if (CAR.pts < cost) return note(`${name} needs ${cost} telemetry points (you have ${CAR.pts}) — prove firsts in flight, finish contracts`);
+  CAR.pts -= cost; CAR.res |= 1 << i; careerSave(); note(`${name} researched — on every vehicle from the next rollout`);
+}
+const CAR_NEW = () => ({ inv: {}, loan: null, last: 0, ins: false, loss: 0, cur: null, rep: 1, ground: 0, res: 0, prov: 0, pts: 0 });
 const CAR_KEY = 'fmttm.career.v1', CAR_START = 25e6, PAY = { orbit: 60e6, gto: 120e6, hop: 8e6, karman: 15e6, splash: 50e6, rtls: 30e6, rdv: 90e6, dock: 140e6, mflyby: 400e6, lflyby: 150e6, lorbit: 200e6, lland: 300e6, lret: 500e6 };
 const CAR = (() => { let c = null; try { c = JSON.parse(localStorage.getItem(CAR_KEY)); } catch { }
   c = c && Number.isFinite(c.funds) && Array.isArray(c.done) && Array.isArray(c.rec) ? c : { on: false, funds: CAR_START, n: 0, done: [], rec: [], tier: 0 };
@@ -4650,6 +4681,11 @@ function boardDraw() {
     if (w !== null && isFinite(w) && w - simT > 90) btn('Wait for window', () => { if (pre()) return note('Only before launch'); if (NET.live && !NET.host) return note('The host sets the clock'); if (NET.live && NET.vs?.vs === 'flight') return note('The other player is flying — wait until they are down');
       missionAccept(c); simT = w - 60; updateEarth(); if (vessel.status === 'pad') attach(); note('Window in 60 s — board and press G'); boardDraw(); }, row);
   }
+  if (CAR.on) { el('h2', '', `Research — ${CAR.pts} telemetry points · ${PROVE.filter((q, i) => CAR.prov & 1 << i).length} of ${PROVE.length} firsts proven`);
+    const rr = el('div', 'grid');
+    RES.forEach(([name, cost, what], i) => { const on = !!(CAR.res & 1 << i), card = el('div', on ? 'card act' : 'card', undefined, rr);
+      el('div', 't', name, card); el('div', 's', what, card);
+      if (on) el('div', 'm', 'Researched', card); else btn(`Research · ${cost} points`, () => { resBuy(i); boardDraw(); }, el('div', 'row', undefined, card), CAR.pts >= cost ? 'pri' : ''); }); }
   el('h2', '', 'Game mode');
   const gm = el('div', 'row');
   tog(`Career budget${CAR.on ? '' : ' (sandbox)'}`, CAR.on, () => { if (pre()) return note('Change it before launch'); if (!CAR.on && (creFlight() || vessel.creative)) return note('Creative physics toggles on (or used this flight) — off and revert first'); CAR.on = !CAR.on; careerSave(); boardDraw(); }, gm);
@@ -4778,7 +4814,7 @@ function missionDone(c, acc) {
   if (best) { rec[c.type] = { score, dv, day: Math.floor(simT / 86400) + 1 }; try { localStorage.setItem(REC_KEY, JSON.stringify(rec)); } catch { } }
   MIS.active.done = { score, best };
   note(`MISSION COMPLETE — ${score} points (Δv ${dv} m/s)${best ? ' — new personal best' : `, best ${old.score}`}`);
-  if (CAR.on && !CAR.done.includes(c.id)) { CAR.done.push(c.id); CAR.last = payOf(c) * (0.6 + 0.4 * acc); if (vessel.flight && !vessel.creative) repAdd(0.6 + 0.4 * acc, 0); careerPay(CAR.last, `contract paid (reputation ${starStr(CAR.rep)})`); }
+  if (CAR.on && !CAR.done.includes(c.id)) { CAR.done.push(c.id); CAR.last = payOf(c) * (0.6 + 0.4 * acc); if (vessel.flight && !vessel.creative) { repAdd(0.6 + 0.4 * acc, 0); CAR.pts += 3; } careerPay(CAR.last, `contract paid (reputation ${starStr(CAR.rep)})`); }
 }
 function missionLine() {
   const M = MIS.active; if (!M) return '';
@@ -5559,11 +5595,11 @@ function edRebuild() {   // meshes per part (for picking), stats, CoM / CoT / Co
   ED.meshes = ED.craft.parts.map((p, i) => { const g = mergeByMat([partGeo(p)]); g.userData.i = i; g.traverse(o => o.userData.i = i); ED.group.add(g); return g; });
   let ymin = 0; for (const p of ED.craft.parts) ymin = Math.min(ymin, partSpan(p)[0]);
   ED.ymin = ymin; ED.group.position.set(C.VX, MLP_TOP - ymin, 0);
-  const cc = compileCraft(ED.craft), pool = poolsOf(cc.parts);
+  const cc = compileCraft(ED.craft, resNow()), pool = poolsOf(cc.parts);
   let m = 0, cx = 0, cy = 0, cz = 0, ft = 0, tx = 0, ty = 0, tz = 0, na = 0, ny = 0, fa = 0, fy = 0, R = 0, top = -Infinity;
   for (const p of cc.parts) {
     const pm = p.dry + p.prop + p.mono0; m += pm; cx += pm * p.cx; cy += pm * p.cy; cz += pm * p.cz;
-    if (p.tp.eng && p.st === 0) { const f = p.tp.eng.thrVac; ft += f; tx += f * p.x; ty += f * p.y; tz += f * p.z; }
+    if (p.eng && p.st === 0) { const f = p.eng.thrVac; ft += f; tx += f * p.x; ty += f * p.y; tz += f * p.z; }
     if (!p.tp.radial && Math.hypot(p.x, p.z) < 0.1) { R = Math.max(R, p.d / 2); top = Math.max(top, p.y + p.h); }
     if (p.tp.fin) { const a = p.tp.fin.area * p.tp.fin.k; fa += a; fy += a * p.cy; }
   }
@@ -6350,7 +6386,7 @@ function updateHud(warp) {
   const next = [...new Set(stageActions(vessel.stageIdx).map(q => (q.tp.eng ? 'ignite ' : q.tp.act === 'decouple' ? 'drop ' : q.tp.act === 'jettison' ? 'fairing ' : 'arm ') + q.tp.name.split(' (')[0].split(',')[0]))];
   const chutes = vessel.chutes.map(c => c.state || 'stowed').join(' / ');
   const F = vessel.thrust, twr = F / weight, spd = altE < ATM_TOP && !moon ? gs : vo;
-  const A = vessel.assist; milestones(altE, o, moon); tierCheck(o, moon); loanTick();
+  const A = vessel.assist; milestones(altE, o, moon); tierCheck(o, moon); loanTick(); proveCheck();
   if (CAB.on && !EVA.on) { screenDraw(alt, spd, vUp, o, dvTot, `${vessel.stageIdx + 1}/${vessel.craft.nStages}`, guideLine(o, vUp, moon), moon); CAB.key = keyUnder(); keysDraw(next.length > 0, vessel.throttle);
     if (CAB.key >= 0) { hintEl.style.display = 'block'; hintEl.textContent = 'Click: ' + KEY_N[CAB.key]; } }
   if (!hudFull) {   // the few numbers that matter, and the one thing worth doing next
@@ -6451,7 +6487,7 @@ renderer.setAnimationLoop(t => {
   renderer.render(scene, camera);
 });
 
-if (TEST) window.__sim = { repAdd, careerLoss, payOf, STARS, launchQuote, careerStock, careerRecover, loanTake, loanRepay, loanTick, loanOwed, boardDraw, PLANETS, EPH, ephAt, marsPhase, REL, relTo, warpCap, edEnter, T, TIERS, tierCheck, tierMet, careerLaunch, edPanelDraw, ED, TP, tpTick, tgtQuat, STN, vesselPort, undock, hasTgt, doorTick, PTR, pointerTick, keyNext, keyHit, KEY_RC, KEY_HIT, WRIST, wristTick, wristToggle, XR, SELF, complexRoot, camera, selfAvatar, avatarPose, makeAvatar, AVA_: () => AVA, HANDS, handPose, handsTick, destPick, DEST, NODE, destroy, WRECK, SND, COZY, CMX, SKY, ENV, envUpdate, CL, CLOUD, clTau, clMapAt, cloudLight, clHashT: clHash, MAT, sun, SMK, smokeTick, GLOW, PLUME_LIGHT, renderer, VRC, VIG, vigTarget, vigTick, horizonQ, rig, CRE, warpJump, updateFoot, P, EVA, evaStart, evaEnd, evaTick, evaTurn, evaInput, ladderDist, hatchECI, CAB, cabEnter, cabToggle, cabBuckle, cabMove, CABIN, TGT, tgtAt, rdvWindow, rdvPark, IN, vessel, C, P, surfaceBelow, droneAhead, ORB, elements, CAR, craftCost, careerSave, FAIL, failLine, MIS, WX, IMP, contracts, missionAccept, windAt, predictImpact, boardToggle, contractWindow, missionCheck, raanOf, stage, board, keys, debris, get simT() { return simT; },
+if (TEST) window.__sim = { proveCheck, resBuy, RES, PROVE, compileCraft, repAdd, careerLoss, payOf, STARS, launchQuote, careerStock, careerRecover, loanTake, loanRepay, loanTick, loanOwed, boardDraw, PLANETS, EPH, ephAt, marsPhase, REL, relTo, warpCap, edEnter, T, TIERS, tierCheck, tierMet, careerLaunch, edPanelDraw, ED, TP, tpTick, tgtQuat, STN, vesselPort, undock, hasTgt, doorTick, PTR, pointerTick, keyNext, keyHit, KEY_RC, KEY_HIT, WRIST, wristTick, wristToggle, XR, SELF, complexRoot, camera, selfAvatar, avatarPose, makeAvatar, AVA_: () => AVA, HANDS, handPose, handsTick, destPick, DEST, NODE, destroy, WRECK, SND, COZY, CMX, SKY, ENV, envUpdate, CL, CLOUD, clTau, clMapAt, cloudLight, clHashT: clHash, MAT, sun, SMK, smokeTick, GLOW, PLUME_LIGHT, renderer, VRC, VIG, vigTarget, vigTick, horizonQ, rig, CRE, warpJump, updateFoot, P, EVA, evaStart, evaEnd, evaTick, evaTurn, evaInput, ladderDist, hatchECI, CAB, cabEnter, cabToggle, cabBuckle, cabMove, CABIN, TGT, tgtAt, rdvWindow, rdvPark, IN, vessel, C, P, surfaceBelow, droneAhead, ORB, elements, CAR, craftCost, careerSave, FAIL, failLine, MIS, WX, IMP, contracts, missionAccept, windAt, predictImpact, boardToggle, contractWindow, missionCheck, raanOf, stage, board, keys, debris, get simT() { return simT; },
   assist() { vessel.assist = null; toggleAssist(); },
   run(sec) { const n = Math.round(sec / DT); for (let i = 0; i < n; i++) { simT += DT; updateEarth(); step(DT); dronesTick(DT); wreckTick(DT); if (EVA.on) evaTick(DT); assistT += DT; if (assistT >= 0.1) { assistT = 0; assistUpdate(); } } }, DRONES, WATCH, toggleAssist,
   coast(sec) { propagate(vessel.r, vessel.v, simT, sec, RAIL.hv, railMoon); simT += sec; updateEarth(); }, propagate, ephAt, EPH, MOON, relElements, REL, moonH, moonHd, mPatches, CR, SUN, mapFocus, pathUpdate,
