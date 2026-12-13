@@ -1722,8 +1722,9 @@ function tplGeo(t) {
       add('carbon', new THREE.CylinderGeometry(1.005, 1.005, 0.04, 48, 1, true).translate(0, 4.3, 0));   // nose cap hinge line
       break; }
     case 'cm': for (const c of CMX) add(c.k, c.g.clone()); break;   // the scans: hull, windows, cabin
-    case 'hab': cyl('mli', r, r, h, 0); rbox('mli', 1.4, 2.4, 1.4, r + 0.5, 1.6, 0, 0.25); cabinGeo(t.kind, add, [[r, 0], [r, h]]); break;
-    case 'cupola': add('mli', LATHE([[0, 0], [r, 0], [r * 0.6, h * 0.8], [r * 0.4, h], [0, h]], 6)); break;   // six side windows: hexagonal
+    case 'hab': cyl('mli', r, r, h, 0, 0, 0, 48, true); add('mli', new THREE.CircleGeometry(r, 48).rotateX(Math.PI / 2));   // top end ringed round the hatchway
+      add('mli', new THREE.RingGeometry(0.42, r, 48).rotateX(-Math.PI / 2).translate(0, h, 0)); add('lid:mli', new THREE.CircleGeometry(0.42, 32).rotateX(-Math.PI / 2).translate(0, h, 0)); rbox('mli', 1.4, 2.4, 1.4, r + 0.5, 1.6, 0, 0.25); cabinGeo(t.kind, add, [[r, 0], [r, h]]); break;
+    case 'cupola': cupolaGeo(r, h, add); break;
     case 'dock': cyl('alu', r * 0.7, r, h * 0.6, 0); cyl('alu', r * 0.7, r * 0.7, h * 0.4, h * 0.6, 0, 0, 48, true); break;
     case 'shield': add('pica', LATHE([[0, 0.05], [r * 0.6, 0.02], [r, 0], [r, h * 0.5], [r * 0.95, h], [0, h]])); break;
     case 'sep': rbox('alu', 0.35, 0.6, 0.35, 0.175, 0, 0); break;
@@ -1753,6 +1754,26 @@ function tplGeo(t) {
   }
   return out;
 }
+// ---- cupola (ISS class): a hexagonal base ring, six trapezoidal side windows sloping in to a round top window, open below
+// into the module it stands on (its hatchway). Forged frames (trim) between the panes, MLI outside the base, padded lining in it,
+// a handrail ring and the robotics workstation. CUP: its free volume (inscribed radius by height, from the base).
+const CUP = { y0: 0.45, y1: 1.3, rt: 0.52 };
+function cupR(r, h, y) { const c = Math.cos(Math.PI / 6) * r; return y < CUP.y0 ? c : y < CUP.y1 ? c * (1 - (1 - CUP.rt) * (y - CUP.y0) / (CUP.y1 - CUP.y0)) : c * CUP.rt; }
+function cupolaGeo(r, h, add) {
+  const quad = (m, P) => add(m, orientOut(meshOf(P.flat(), [0, 0, 1, 0, 1, 1, 0, 1], [0, 1, 2, 0, 2, 3])));
+  const V = (R, y, f) => [R * Math.sin(f), y, R * Math.cos(f)], L = (a, b, t) => a.map((v, i) => v + (b[i] - v) * t);
+  add('mli', LATHE([[r, 0], [r, CUP.y0]], 6)); add('cabin', LATHE([[r - 0.06, 0], [r - 0.06, CUP.y0]], 6));   // base ring: blanket out, lining in
+  add('mli', LATHE([[r * CUP.rt, CUP.y1], [r * CUP.rt, h - 0.08], [0.42, h]], 6)); add('cabin', LATHE([[r * CUP.rt - 0.04, CUP.y1], [r * CUP.rt - 0.04, h - 0.1], [0.4, h - 0.02]], 6));   // top ring round the round pane
+  for (let k = 0; k < 6; k++) {   // side panes: a 12 % frame all round each
+    const f0 = k * Math.PI / 3, f1 = f0 + Math.PI / 3, A = V(r, CUP.y0, f0), B = V(r, CUP.y0, f1), C = V(r * CUP.rt, CUP.y1, f1), D = V(r * CUP.rt, CUP.y1, f0);
+    const M = [0, 1, 2].map(i => (A[i] + B[i] + C[i] + D[i]) / 4), [a, b, c, d] = [A, B, C, D].map(p => L(p, M, 0.12));
+    quad('trim', [A, B, b, a]); quad('trim', [B, C, c, b]); quad('trim', [C, D, d, c]); quad('trim', [D, A, a, d]); quad('glass', [a, b, c, d]);
+  }
+  add('glass', new THREE.CircleGeometry(0.4, 48).rotateX(-Math.PI / 2).translate(0, h, 0)); add('trim', new THREE.RingGeometry(0.4, 0.44, 48).rotateX(Math.PI / 2).translate(0, h - 0.005, 0));
+  add('trim', new THREE.TorusGeometry(r - 0.16, 0.017, 8, 48).rotateX(Math.PI / 2).translate(0, 0.3, 0));   // handrail
+  add('console', new RoundedBoxGeometry(0.62, 0.32, 0.12, 2, 0.03).rotateX(-0.5).translate(0, 0.28, -(r - 0.3)));   // robotics workstation
+  add('screen', new THREE.PlaneGeometry(0.5, 0.19).rotateX(-0.5).translate(0, 0.31, -(r - 0.37)));
+}
 // ---- cabins (pod, capsule, hab): padded lining inside the hull, framed windows, floor, seats, the console with the cockpit display.
 // CABIN: free volume (lining radius by height, part frame, y from the part's base), floor / ceiling, seats [x, eye y, z, facing yaw],
 // wins [centre angle φ (x = r sin φ, z = r cos φ), centre y, half width, half height, corner radius] (m, along the lining), door [φ, half angle, y0, y1],
@@ -1766,7 +1787,7 @@ const CABIN = {
   cap3: { prof: [[0.4, 1.6], [2.0, 1.53], [3.0, 1.44], [3.55, 1.36], [4.1, 0.95], [4.75, 0.42]], walk: true, seats: [[-0.62, 1.44, 0.15, 0], [0, 1.44, 0.15, 0], [0.62, 1.44, 0.15, 0]],
     in: [1.0, 2.0, 0.6], lamp: [0, 3.9, 0], plush: [0.45, 3.4, 0.7, 0.3], hatch: [Math.PI / 2, 1.7, 0.7, 1.15, 0.3],   // walk-in side hatch round the +X port, sill at the arm
     wins: [[Math.PI, 2.0, 1.3, 0.65, 0.3], [1.5 * Math.PI, 2.05, 0.45, 0.45, 0.25], [Math.PI / 2, 2.05, 0.4, 0.4, 0.4], [0, 2.05, 0.4, 0.4, 0.4]] },
-  hab: { prof: [[0.3, 1.13], [4.2, 1.13]], walk: true, seats: [[-0.45, 2.09, -0.4, Math.PI / 2], [-0.45, 2.09, 0.4, Math.PI / 2]], lock: [1.13, 2.3, 0.55, 0.4, 2.7],   // airlock: x from, x to, half width, floor, top
+  hab: { prof: [[0.3, 1.13], [4.2, 1.13]], walk: true, seats: [[-0.45, 2.09, -0.4, Math.PI / 2], [-0.45, 2.09, 0.4, Math.PI / 2]], lock: [1.13, 2.3, 0.55, 0.4, 2.7], top: [0.42, 4.5],   // airlock: x from, x to, half width, floor, top; top hatchway radius, up to the node
     in: [1.75, 2.0, 0], lamp: [0, 3.6, 0], plush: [-0.6, 3.2, 0.4, 0.3], door: [Math.PI / 2, 0.425, 0.3, 2.45],
     wins: [[1.5 * Math.PI, 2.25, 0.6, 0.4, 0.16], [Math.PI, 2.0, 0.24, 0.24, 0.24], [0, 2.0, 0.24, 0.24, 0.24]] },
   // Apollo CM (the scanned cabin): free volume above the aft bulkhead, up the tunnel; couches side by side, crew on their backs,
@@ -1881,7 +1902,11 @@ function cabinGeo(k, add, hull) {
   if (C.hatch) hatchGeo(k, C.hatch, hullR, add);
   for (const w of C.wins) if (w !== C.hatchWin) winGeo(k, w, hullR, add);
   add('inter', new THREE.CircleGeometry(cabR(k, fl), 64).rotateX(-Math.PI / 2).translate(0, fl, 0));   // floor
-  add('cabin', new THREE.CircleGeometry(cabR(k, ce), 48).rotateX(-Math.PI / 2).translate(0, ce, 0));   // ceiling (seen from below)
+  if (C.top) {   // ceiling with the top hatchway (IDSS, 0.8 m clear): a short tunnel to the upper node, its hatch shut unless a cupola stands there
+    add('cabin', new THREE.RingGeometry(C.top[0], cabR(k, ce), 48).rotateX(Math.PI / 2).translate(0, ce, 0));
+    add('cabin', new THREE.CylinderGeometry(C.top[0], C.top[0], C.top[1] - ce, 32, 1, true).translate(0, (ce + C.top[1]) / 2, 0)); add('trim', new THREE.TorusGeometry(C.top[0], 0.03, 8, 32).rotateX(Math.PI / 2).translate(0, ce, 0));
+    add('lid:inter', new THREE.CircleGeometry(C.top[0], 32).rotateX(Math.PI / 2).translate(0, C.top[1] - 0.04, 0));
+  } else add('cabin', new THREE.CircleGeometry(cabR(k, ce), 48).rotateX(-Math.PI / 2).translate(0, ce, 0));   // ceiling (seen from below)
   const pad = (w, h, d) => new RoundedBoxGeometry(w, h, d, 2, Math.min(w, h, d) * 0.35);   // padded upholstery
   // console: a rounded charcoal board, one 8:3 display (undistorted), four backlit keys + throttle gauge under it, a padded edge roll
   // (frame: faces +Z; tilt < 0 turns the face up to the crew)
@@ -1949,7 +1974,7 @@ function partGeo(p) {   // template geometry placed at the part's craft-frame po
 function mergeByMat(list) {   // { mat: [geo] } items -> one Group, one mesh per material
   const by = {}; for (const o of list) for (const k in o) (by[k] ??= []).push(...o[k]);
   const g = new THREE.Group();
-  for (const k in by) { const m = mergeGeometries(by[k].map(x => x.index ? x.toNonIndexed() : x)); by[k].forEach(x => x.dispose()); g.add(new THREE.Mesh(m, MAT[k.startsWith('door:') ? k.slice(5) : k])); }
+  for (const k in by) { const m = mergeGeometries(by[k].map(x => x.index ? x.toNonIndexed() : x)); by[k].forEach(x => x.dispose()); g.add(new THREE.Mesh(m, MAT[k.slice(k.indexOf(':') + 1)])); }
   return shade(g);
 }
 
@@ -2090,9 +2115,12 @@ function resetVessel() {
   for (const d of debris) { scene.remove(d.root); d.root.traverse(o => o.geometry?.dispose()); } debris.length = 0;
   dronesClear(); vessel.dropOk = false; vessel.hot = null; vessel.docked = null; IMP.ok = false; if (MIS.active) MIS.active.done = null;
 }
+const cupOn = (p, parts) => parts.find(q => q.tp.kind === 'cupola' && Math.abs(q.y - p.y - p.h) < 0.01 && Math.abs(q.x - p.x) < 0.01 && Math.abs(q.z - p.z) < 0.01) || null;   // a cupola on p's top node
 function chunkMesh(parts, g) {   // one mesh per material; each hatch door its own group (hinged, closed: DOOR.th 0), listed in userData.doors
   const list = parts.filter(p => p.g === g).map(p => p.i >= 0 ? partGeo(p) : shellGeo(p)), doors = [];
   const own = parts.filter(q => q.g === g);
+  list.forEach((o, i) => { for (const k in o) if (k.startsWith('lid:')) {   // the top hatch: open under a cupola, shut otherwise
+    if (cupOn(own[i], parts)) o[k].forEach(q => q.dispose()); else (o[k.slice(4)] ||= []).push(...o[k]); delete o[k]; } });
   list.forEach((o, i) => { const dk = Object.keys(o).filter(k => k.startsWith('door:')); if (!dk.length) return;
     const d = {}; for (const k of dk) { d[k.slice(5)] = o[k]; delete o[k]; }
     const p = own[i], H = CABIN[p.tp.kind].hinge; instMatrix(p, _m4);
@@ -3297,7 +3325,7 @@ addEventListener('wheel', e => { if (mode !== 'flight') return; if (MAP.on) MAP.
 // ---- inside the cabin: seated (the flight controls) or moving about (none of them). The player lives in the cabin's own frame
 // (a stationary proxy), so walking stays steady under thrust; only the camera goes to world space. Felt gravity = minus the
 // proper acceleration: 1 g down on the pad, pressed into the floor by thrust, floating when coasting (handrails: up to 0.8 m/s).
-const CAB = { key: -1, on: false, part: null, seated: true, seat: 0, p: new THREE.Vector3(), v: new THREE.Vector3(), yaw: 0, pitch: 0, win: -1, ly: 0, lp: 0 }, WIN_IN = 0.35;
+const CAB = { key: -1, on: false, part: null, cup: null, seated: true, seat: 0, p: new THREE.Vector3(), v: new THREE.Vector3(), yaw: 0, pitch: 0, win: -1, ly: 0, lp: 0 }, WIN_IN = 0.35;
 const _cg = new THREE.Vector3(), _cq = new THREE.Quaternion(), _cm = new THREE.Matrix4();
 // ---- cozy cabin: a warm cabin light, and the zero-g indicator crews fly: a small plush toy that floats free the moment the engines
 // stop (SpaceX Demo-1 flew a plush Earth). Here a 12 cm plush Earth (Blue Marble map) on a tether: a pendulum in the felt gravity
@@ -3342,7 +3370,7 @@ function cabFind() {   // the roomiest crewed cabin aboard
   return best;
 }
 function cabSeat(i) { const s = CABIN[CAB.part.tp.kind].seats[i]; CAB.win = -1; CAB.seat = i; CAB.seated = true; CAB.p.set(s[0], s[1], s[2]); CAB.v.set(0, 0, 0); CAB.yaw = s[3]; CAB.pitch = s[4] ?? 0.1; }
-function cabEnter() { CAB.part = cabFind(); CAB.on = !!CAB.part; CAB.win = -1; if (CAB.on) cabSeat(CABIN[CAB.part.tp.kind].seats.length >> 1); return CAB.on; }
+function cabEnter() { CAB.part = cabFind(); CAB.cup = CAB.part && cupOn(CAB.part, vessel.parts); CAB.on = !!CAB.part; CAB.win = -1; if (CAB.on) cabSeat(CABIN[CAB.part.tp.kind].seats.length >> 1); return CAB.on; }
 function cabWinEnd() { if (CAB.win >= 0) { CAB.win = -1; CAB.yaw = CAB.ly; CAB.pitch = CAB.lp; } }
 function cabToggle() {   // Tab: cabin → each window in turn → outside
   if (CAB.on) {
@@ -3367,6 +3395,11 @@ function cabBuckle() {
 function cabInside(k, x, y, z) {   // eye point inside the free volume (cabin cylinder, or the hab's airlock room)
   const K = CABIN[k], P = K.prof, L = K.lock;
   if (L && x > L[0] - 0.4 && x < L[1] && Math.abs(z) < L[2] && y > L[3] + 0.3 && y < L[4]) return true;
+  const U = CAB.cup; if (U && K.top && vessel.parts.includes(U)) {   // up through the hatchway into the cupola (its frame shares the axis; base at the node)
+    const rr = Math.hypot(x, z), u = y - K.top[1];
+    if (y > P[P.length - 1][0] - 0.3 && u < 0.05 && rr < K.top[0] - 0.15) return true;
+    if (u >= 0 && u < CUP.y1 - 0.25 && rr < cupR(U.d / 2, U.h, u) - 0.22) return true;   // head and shoulders up in the dome
+  }
   return y > P[0][0] + 0.25 && y < P[P.length - 1][0] - 0.12 && Math.hypot(x, z) < cabR(k, y) - 0.22;
 }
 function cabMove(dt) {
