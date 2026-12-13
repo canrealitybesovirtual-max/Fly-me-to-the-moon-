@@ -2865,7 +2865,7 @@ function attitude(dt, tqPY, tqR, sasOk) {   // body frame: X yaw axis, Y roll (n
       _q.copy(vessel.q).invert(); t.applyQuaternion(_q);
       const ang = Math.acos(clamp(t.y, -1, 1)); _wd.set(t.z, 0, -t.x);
       if (_wd.lengthSq() < 1e-12) _wd.set(1, 0, 0);
-      _wd.normalize().multiplyScalar(Math.min(ang * 0.5, 0.1));
+      _wd.normalize().multiplyScalar(Math.min(ang * 0.5, 0.1, Math.sqrt(tqPY / Math.max(Ix, Iz) * ang)));   // a turn rate it can still stop from in the angle left (half the torque to spare)
     }
     if (IN.yaw) _wd.x = IN.yaw * 0.12; if (IN.pitch) _wd.z = IN.pitch * 0.12; if (IN.roll) _wd.y = IN.roll * 0.3;
     _tq.set(clamp(Ix * (_wd.x - w.x) * 3, -tqPY, tqPY), clamp(Iy * (_wd.y - w.y) * 3, -tqR, tqR), clamp(Iz * (_wd.z - w.z) * 3, -tqPY, tqPY));
@@ -3048,9 +3048,9 @@ function step(dt) {
     vessel.mono[e.g] = Math.max(0, vessel.mono[e.g] - Math.min(use, 2) * e.rcs.F * e.rcs.n / 8 / (e.rcs.isp * G0) * dt);
   }
   PH.T.set(0, 0, 0);
-  const tn = Math.abs(IN.tf) + Math.abs(IN.tr) + Math.abs(IN.tu);
+  const rb = vessel.assist?.rcsB, tr = IN.tr + (rb ? rb.x : 0), tf = IN.tf + (rb ? rb.y : 0), tu = IN.tu - (rb ? rb.z : 0), tn = Math.abs(tf) + Math.abs(tr) + Math.abs(tu);   // the autopilot's trim (assist.rcsB, body frame)
   if (ctrl && vessel.rcsOn && tn) for (const e of vessel.parts) if (e.rcs && vessel.mono[e.g] > 0) {   // translation: a quarter of the nozzles push each way
-    const f = e.rcs.F * e.rcs.n / 4; PH.T.x += IN.tr * f; PH.T.y += IN.tf * f; PH.T.z -= IN.tu * f;
+    const f = e.rcs.F * e.rcs.n / 4; PH.T.x += tr * f; PH.T.y += tf * f; PH.T.z -= tu * f;
     if (!CRE.fuel) vessel.mono[e.g] = Math.max(0, vessel.mono[e.g] - tn * f / (e.rcs.isp * G0) * dt);
   }
   PH.T.applyQuaternion(vessel.q);
@@ -3391,7 +3391,7 @@ addEventListener('mousemove', e => {
   else if (CAB.on && !WATCH.on) { CAB.yaw -= e.movementX * 0.0022; CAB.pitch = clamp(CAB.pitch - e.movementY * 0.0022, -1.5, 1.5); }
   else { camYaw -= e.movementX * 0.004; camPitch = clamp(camPitch + e.movementY * 0.004, -1.5, 1.5); }
 });
-addEventListener('wheel', e => { if (mode !== 'flight') return; if (MAP.on) MAP.dist = clamp(MAP.dist * Math.exp(e.deltaY * 0.001), 1.6 * mapR(), MAP_MAX); else camDist = clamp(camDist * Math.exp(e.deltaY * 0.001), 15, 4e7); });
+addEventListener('wheel', e => { if (mode !== 'flight') return; if (MAP.on) MAP.dist = clamp(MAP.dist * Math.exp(e.deltaY * 0.001), 1.6 * mapR(), mapMax()); else camDist = clamp(camDist * Math.exp(e.deltaY * 0.001), 15, 4e7); });
 // ---- inside the cabin: seated (the flight controls) or moving about (none of them). The player lives in the cabin's own frame
 // (a stationary proxy), so walking stays steady under thrust; only the camera goes to world space. Felt gravity = minus the
 // proper acceleration: 1 g down on the pad, pressed into the floor by thrust, floating when coasting (handrails: up to 0.8 m/s).
@@ -3742,12 +3742,12 @@ function keyAction(e) {   // a key press: from the keyboard, or { code, key } fr
     if (e.code === 'KeyF') evaEnd();
     if (e.code === 'Tab') EVA.third = !EVA.third;
     if (e.code === 'KeyM') mapToggle();
-    if (e.code === 'KeyB' && MAP.on) mapFocus(MAP.focus === 'moon' ? 'earth' : 'moon');
+    if (e.code === 'KeyB' && MAP.on) mapFocus(MAP_NEXT[MAP.focus]);
     if (e.code === 'KeyP') boardToggle();
     if (e.code === 'Backspace') { resetVessel(); if (CAB.on) cabEnter(); note('Reverted to the pad'); }
     return;
   }
-  if (e.code === 'KeyB' && MAP.on) return mapFocus(MAP.focus === 'moon' ? 'earth' : 'moon');
+  if (e.code === 'KeyB' && MAP.on) return mapFocus(MAP_NEXT[MAP.focus]);
   if (e.code === 'Tab') { if (MAP.on) destToggle(); else cabToggle(); }
   if (e.code === 'KeyB' && CAB.on) cabBuckle();
   if (e.code === 'KeyF' && CAB.on && !CAB.seated && vessel.status === 'flight' && Math.hypot(vessel.r[0], vessel.r[1], vessel.r[2]) - RE > ATM_TOP) return evaStart();   // below the air F leaves as before
@@ -3782,7 +3782,7 @@ const TOUCH_BTN = {
   foot: [['Jet ▲', 'Space', 1], ['Jet ▼', 'KeyC', 1], ['Use', 'KeyF'], ['Board', 'KeyB'], ['Missions', 'KeyP'], ['Lift ▲', 'KeyE'], ['Lift ▼', 'KeyQ'], ['Travel', 'travel'], ['Multi', 'KeyN']],
   flight: [['Stage', 'Space'], ['Assist', 'KeyG'], ['Thr +', 'ShiftLeft', 1], ['Thr −', 'KeyC', 1], ['Full', 'KeyZ'], ['Cut', 'KeyX'], ['Roll ◀', 'KeyQ', 1], ['Roll ▶', 'KeyE', 1],
     ['View', 'Tab'], ['Info', 'Backquote'], ['Seat', 'KeyB'], ['EVA / Exit', 'KeyF'], ['SAS', 'KeyT'], ['Prograde', 'Digit2'], ['Retro', 'Digit3'], ['Target', 'Digit5'], ['Kill rel', 'Digit6'], ['RCS', 'KeyR'], ['RCS fwd', 'KeyI', 1], ['RCS back', 'KeyK', 1], ['Warp −', 'Comma'], ['Warp +', 'Period'], ['Map', 'KeyM'], ['Booster', 'KeyV'], ['Save', 'F5'], ['Load', 'F9'], ['Revert', 'Backspace']],
-  map: [['Flight', 'KeyM'], ['Destination', 'Tab'], ['Earth / Moon', 'KeyB'], ['Node', 'KeyY'], ['Pro +', 'KeyU', 1], ['Pro −', 'KeyJ', 1], ['Nrm +', 'KeyI', 1], ['Nrm −', 'KeyK', 1], ['Rad +', 'KeyO', 1], ['Rad −', 'KeyL', 1],
+  map: [['Flight', 'KeyM'], ['Destination', 'Tab'], ['Earth / Moon / Sun', 'KeyB'], ['Node', 'KeyY'], ['Pro +', 'KeyU', 1], ['Pro −', 'KeyJ', 1], ['Nrm +', 'KeyI', 1], ['Nrm −', 'KeyK', 1], ['Rad +', 'KeyO', 1], ['Rad −', 'KeyL', 1],
     ['To node', 'Digit4'], ['Jump ⏭', 'Digit9'], ['Stage', 'Space'], ['Thr +', 'ShiftLeft', 1], ['Thr −', 'KeyC', 1], ['Cut', 'KeyX'], ['Warp −', 'Comma'], ['Warp +', 'Period']],
   eva: [['Back in', 'KeyF'], ['Up', 'Space', 1], ['Down', 'KeyC', 1], ['Roll ◀', 'KeyQ', 1], ['Roll ▶', 'KeyE', 1], ['View', 'Tab'], ['Map', 'KeyM']],
   build: [['Exit', 'KeyF'], ['Remove', 'KeyX'], ['Symmetry', 'KeyZ'], ['Up', 'Space', 1], ['Down', 'KeyC', 1]],
@@ -3851,7 +3851,7 @@ renderer.domElement.addEventListener('pointermove', e => {
   const dx = e.clientX - t.x, dy = e.clientY - t.y; t.x = e.clientX; t.y = e.clientY;
   if (TOUCH.look.size === 2 && mode === 'flight') {   // pinch: camera distance
     const [a, b] = [...TOUCH.look.values()], d = Math.hypot(a.x - b.x, a.y - b.y);
-    if (TOUCH.pinch) { if (MAP.on) MAP.dist = clamp(MAP.dist * TOUCH.pinch / d, 1.6 * mapR(), MAP_MAX); else camDist = clamp(camDist * TOUCH.pinch / d, 15, 4e7); } TOUCH.pinch = d; return;
+    if (TOUCH.pinch) { if (MAP.on) MAP.dist = clamp(MAP.dist * TOUCH.pinch / d, 1.6 * mapR(), mapMax()); else camDist = clamp(camDist * TOUCH.pinch / d, 15, 4e7); } TOUCH.pinch = d; return;
   }
   if (t.kind === 'press') { ED.ndc.set(e.clientX / innerWidth * 2 - 1, 1 - e.clientY / innerHeight * 2); return; }
   if (t.kind === 'panel') { if (Math.hypot(e.clientX - t.x0, e.clientY - t.y0) > 12) ED.scroll -= dy * 2 * 0.6 * Math.tan(camera.fov * D2R / 2) / innerHeight; return; }
@@ -3891,6 +3891,10 @@ function toggleAssist() {
       const w = windowNext(moonPlane(simT), simT - 240);
       if (isFinite(w) && w - simT > 120) { simT = w - 60; updateEarth(); attach(); note('Waited for the lunar launch window: liftoff in 60 s'); }
     }
+    if (DEST.k === 'mars' && vessel.status === 'pad' && !(NET.live && !NET.host)) {   // Mars: wait for the window and the launch time that puts the parking orbit through the asymptote
+      const P = MARS.plan = marsPlan(simT + 3600);
+      if (P.tL - simT > 120) { simT = P.tL - 60; updateEarth(); attach(); note(`Waited for the Mars window (day ${Math.floor(simT / 86400) + 1}): liftoff in 60 s, ${((P.tArr - P.tDep) / 86400).toFixed(0)} days to Mars`); }
+    }
     const A = vessel.assist = { phase: 'ascent', dir: new THREE.Vector3(), stageAt: -1, n: new THREE.Vector3(), alt: 200e3 }; vessel.throttle = 1; assistPlane(A);
     note(`Ascent assist: ${(A.alt / 1000).toFixed(0)} km circular, ${(Math.acos(clamp(A.n.y, -1, 1)) / D2R).toFixed(1)}°${A.win ? ' (mission plane)' : ''}`);
   }
@@ -3920,7 +3924,7 @@ function readFlightInput(dt) {
 // the body it is near at that time (inside the Moon's sphere of influence: around where the Moon is now), with the closest
 // approach to the Moon marked (and the Moon's own place then, when the path misses its sphere).
 const MAP = { on: false, yaw: 0, pitch: 0.4, dist: 4 * RE, root: new THREE.Group(), cur: null, plan: null, marks: {}, t: 0, focus: 'earth' };
-const NODE = { on: false, at: '', t: 0, dv: new THREE.Vector3(), dvE: new THREE.Vector3(), acc0: new THREE.Vector3(), held: 0, h: { h: 30 } };
+const NODE = { on: false, at: '', t: 0, tol: 0.3, dv: new THREE.Vector3(), dvE: new THREE.Vector3(), acc0: new THREE.Vector3(), held: 0, h: { h: 30 } };
 const ORB_N = 361, PATH_N = 1500, _rn = new Float64Array(3), _vn = new Float64Array(3), _pc = new Float64Array(3);
 {
   const line = (c, n = ORB_N) => { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(n * 3), 3));
@@ -3931,16 +3935,38 @@ const ORB_N = 361, PATH_N = 1500, _rn = new Float64Array(3), _vn = new Float64Ar
     const m = new THREE.Mesh(k === 'ship' ? new THREE.OctahedronGeometry(1) : new THREE.SphereGeometry(1, 12, 8), new THREE.MeshBasicMaterial({ color: c }));
     MAP.marks[k] = m; MAP.root.add(m);
   }
+  MAP.sun = new THREE.Group(); MAP.root.add(MAP.sun); MAP.sun.visible = false;   // the solar system view (B to the Sun): orbits, planets, your path about the Sun
+  const sl = c => { const l = line(c); MAP.sun.add(l); return l; };
+  MAP.orb = [0x4a7fd0, 0xd8b070, 0xc0603a].map(sl); MAP.helL = sl(0xe8e8e8); MAP.xferL = sl(0xffb45a);   // Earth, Venus, Mars orbits; your path; the planned transfer
+  MAP.pm = [0x6fa8ff, 0xe8c890, 0xd0704a, 0xfff2c0].map(c => { const m = new THREE.Mesh(new THREE.SphereGeometry(1, 16, 12), new THREE.MeshBasicMaterial({ color: c })); MAP.sun.add(m); return m; });   // Earth, Venus, Mars, the Sun
   MAP.root.visible = false; scene.add(MAP.root);
 }
-function orbitLine(line, r, v, ap, pe, MU = MU_E, c = null) {   // conic through r, v (relative to a body now at c, ECI; float32 is fine at map scale); markers at Ap / Pe
+const _sg = new THREE.Vector3(), _sgr = new Float64Array(3), _sgv = new Float64Array(3);
+function sunGeo(t, r, v) {   // the Sun from the Earth (m, m/s): the same Meeus series the physics uses; v by central difference
+  let d = sunAt(t + 30, _sg); for (let i = 0; i < 3; i++) v[i] = _sg.getComponent(i) * d;
+  d = sunAt(t - 30, _sg); for (let i = 0; i < 3; i++) v[i] = (v[i] - _sg.getComponent(i) * d) / 60;
+  d = sunAt(t, _sg); for (let i = 0; i < 3; i++) r[i] = _sg.getComponent(i) * d;
+}
+function planetHelioRV(j, t, r, v) {   // a planet about the Sun (j: PLANETS index; -1: the Earth)
+  if (j < 0) { sunGeo(t, r, v); for (let i = 0; i < 3; i++) { r[i] = -r[i]; v[i] = -v[i]; } return; }
+  planetHelio(PLANETS[j], t + 30, v, 0); const a = v[0], b = v[1], c = v[2]; planetHelio(PLANETS[j], t - 30, v, 0);
+  v[0] = (a - v[0]) / 60; v[1] = (b - v[1]) / 60; v[2] = (c - v[2]) / 60; planetHelio(PLANETS[j], t, r, 0);
+}
+function mapSunOrbits() {   // the three orbits, sampled over one period each from the ephemerides (relative to the Sun)
+  [-1, 0, 1].forEach((j, k) => {
+    const a = j < 0 ? AU : PLANETS[j].el[0] * AU, T = 2 * Math.PI * Math.sqrt(a ** 3 / MU_SUN), pos = MAP.orb[k].geometry.attributes.position.array;
+    for (let i = 0; i < ORB_N; i++) { planetHelioRV(j, simT + T * i / (ORB_N - 1), _sgr, _sgv); pos[3 * i] = _sgr[0]; pos[3 * i + 1] = _sgr[1]; pos[3 * i + 2] = _sgr[2]; }
+    MAP.orb[k].geometry.attributes.position.needsUpdate = true; MAP.orb[k].geometry.setDrawRange(0, ORB_N);
+  });
+}
+function orbitLine(line, r, v, ap, pe, MU = MU_E, c = null, rMax = 2e9) {   // conic through r, v (relative to a body now at c, ECI; float32 is fine at map scale); markers at Ap / Pe
   const rx = r[0], ry = r[1], rz = r[2], vx = v[0], vy = v[1], vz = v[2], rm = Math.hypot(rx, ry, rz), cx = c ? c[0] : 0, cy = c ? c[1] : 0, cz = c ? c[2] : 0;
   const H = _a.set(ry * vz - rz * vy, rz * vx - rx * vz, rx * vy - ry * vx), h2 = H.lengthSq();
   const E = _b.set((vy * H.z - vz * H.y) / MU - rx / rm, (vz * H.x - vx * H.z) / MU - ry / rm, (vx * H.y - vy * H.x) / MU - rz / rm), e = E.length();
   const Pd = e > 1e-6 ? _c.copy(E).divideScalar(e) : _c.set(rx / rm, ry / rm, rz / rm), Qd = _d.copy(H).normalize().cross(Pd), p = h2 / MU;
   const lim = e < 1 ? Math.PI : Math.acos(-1 / e) - 0.02, pos = line.geometry.attributes.position.array;
   for (let i = 0; i < ORB_N; i++) {
-    const nu = -lim + 2 * lim * i / (ORB_N - 1), rr = Math.min(p / (1 + e * Math.cos(nu)), 2e9);
+    const nu = -lim + 2 * lim * i / (ORB_N - 1), rr = Math.min(p / (1 + e * Math.cos(nu)), rMax);
     pos[i * 3] = cx + rr * (Math.cos(nu) * Pd.x + Math.sin(nu) * Qd.x); pos[i * 3 + 1] = cy + rr * (Math.cos(nu) * Pd.y + Math.sin(nu) * Qd.y); pos[i * 3 + 2] = cz + rr * (Math.cos(nu) * Pd.z + Math.sin(nu) * Qd.z);
   }
   line.geometry.attributes.position.needsUpdate = true; line.geometry.setDrawRange(0, ORB_N);
@@ -3994,7 +4020,7 @@ function nodeBasis(rr, vv, dv, out) {   // prograde / normal / radial-out at (rr
 }
 function nodeLeft(out) { return out.copy(NODE.dvE).sub(_b.copy(vessel.dvAcc).sub(NODE.acc0)); }   // Δv still to burn (ECI)
 function nodeSet() {   // (re)fix the node's Δv in space from its components on the orbit at the node
-  nodeState(); nodeBasis(REL.r, REL.v, NODE.dv, NODE.dvE); NODE.acc0.copy(vessel.dvAcc);
+  NODE.tol = 0.3; nodeState(); nodeBasis(REL.r, REL.v, NODE.dv, NODE.dvE); NODE.acc0.copy(vessel.dvAcc);
 }
 function nodeCycle() {
   if (vessel.status !== 'flight') return note('Manoeuvre nodes need a flight (off the pad)');
@@ -4110,7 +4136,14 @@ function tliPump() {   // the planner runs in slices of 6 ms a frame
   while (performance.now() - t0 < 6) if ((r = TLI.gen.next()).done) break;
   if (!r.done) return;
   TLI.gen = null; const z = TLI.res;
-  if (!z || z.t - simT < burnTime(Math.hypot(z.dv, z.dr || 0)) / 2 + 30) { NODE.at = ''; return note(z ? 'Burn found but its time has passed — Y again' : TLI.mcc ? 'No correction found: too far off — burn by hand toward the Moon' : 'No free return from this orbit now: its plane must hold the Moon (wait a few days or change plane)'); }
+  if (z?.mars) {   // a Mars course check: Δv in ECI (MC.x) -> the node's prograde / normal / radial
+    const dl = Math.hypot(MC.x[0], MC.x[1], MC.x[2]); NODE.at = '';
+    if (dl < (rcsAcc() > 0 ? 0.02 : 0.3)) return note(`On course for Mars: ${(z.miss / 1e3).toFixed(0)} km from the aim point — no correction needed`);
+    NODE.t = z.t; nodeState(); const pro = _c.set(REL.v[0], REL.v[1], REL.v[2]).normalize(), nrm = _b.set(REL.r[1] * REL.v[2] - REL.r[2] * REL.v[1], REL.r[2] * REL.v[0] - REL.r[0] * REL.v[2], REL.r[0] * REL.v[1] - REL.r[1] * REL.v[0]).normalize(), d = _mu.set(MC.x[0], MC.x[1], MC.x[2]);
+    NODE.dv.set(d.dot(pro), d.dot(nrm), d.dot(_e.copy(pro).cross(nrm))); NODE.on = true; nodeSet(); NODE.at = 'xfer'; if (!z.inj && dl < 2 && rcsAcc() > 0) NODE.tol = 0.01;   // a small trim: on the RCS, to 1 cm/s
+    return note(z.inj ? `Trans-Mars injection: ${dl.toFixed(0)} m/s in ${fmtT(z.t - simT)} (v∞ ${(vessel.assist.vi / 1000).toFixed(2)} km/s) — warp is safe` : `Course check: ${dl.toFixed(2)} m/s ${NODE.tol < 0.3 ? 'on the RCS ' : ''}in ${fmtT(z.t - simT)}`);
+  }
+  if (!z || z.t - simT < burnTime(Math.hypot(z.dv, z.dr || 0)) / 2 + 30) { NODE.at = ''; return note(z ? 'Burn found but its time has passed — Y again' : TLI.mcc ? `No correction found: too far off — burn by hand toward ${vessel.assist?.xfer === 'mars' ? 'Mars' : 'the Moon'}` : vessel.assist?.xfer === 'mars' ? 'No path to Mars found from this orbit' : 'No free return from this orbit now: its plane must hold the Moon (wait a few days or change plane)'); }
   if (z.dr !== undefined && Math.hypot(z.dv, z.dr) < 0.3) { NODE.at = ''; return note(`On course — ${z.out ? `Moon in ${fmtT(z.tca - simT)} at ${(z.hp / 1e3).toFixed(0)} km, ` : ''}perigee ${(z.hr / 1e3).toFixed(0)} km in ${fmtT(z.tr - simT)}: no correction needed`); }
   NODE.on = true; NODE.t = z.t; NODE.dv.set(z.dv, 0, z.dr || 0); nodeSet();
   if (z.dr !== undefined) return note(`Midcourse correction: ${Math.hypot(z.dv, z.dr).toFixed(1)} m/s in ${fmtT(z.t - simT)} — ${z.out ? `Moon in ${fmtT(z.tca - z.t)} at ${(z.hp / 1e3).toFixed(0)} km, ` : ''}perigee ${(z.hr / 1e3).toFixed(0)} km in ${fmtT(z.tr - z.t)}`);
@@ -4134,22 +4167,27 @@ function burnTime(dv) {   // rocket equation at full vacuum thrust of the lit en
   if (!F) return Infinity;
   const ve = F / md; return vessel.m * ve / F * (1 - Math.exp(-dv / ve));
 }
+function rcsAcc() { let F = 0; for (const e of vessel.parts) if (e.rcs && vessel.mono[e.g] > 0) F += e.rcs.F * e.rcs.n / 4; return F / vessel.m; }   // RCS forward translation, m/s²
+function nodeBurn(dv) { return NODE.tol < 0.3 ? dv / Math.max(rcsAcc(), 1e-6) : burnTime(dv); }   // a trim on the RCS (NODE.tol 1 cm/s; each body axis pushes at rcsAcc), else the engines
 function nodeTick() {   // every thrust tick: retire a finished node
-  if (!NODE.on || NODE.dvE.lengthSq() < 0.09) return;
+  if (!NODE.on || NODE.dvE.lengthSq() < NODE.tol * NODE.tol) return;
   const left = nodeLeft(_a), dl = left.length();
-  if (dl < 0.3 || left.dot(NODE.dvE) < 0 || simT > NODE.t + burnTime(NODE.dvE.length()) + 120) { NODE.on = false; NODE.at = ''; if (vessel.sas === 'node') vessel.sas = 'hold'; note('Node done — ' + dl.toFixed(1) + ' m/s left'); }
+  if (dl < NODE.tol || left.dot(NODE.dvE) < 0 || simT > NODE.t + nodeBurn(NODE.dvE.length()) + 120) { NODE.on = false; NODE.at = ''; if (vessel.sas === 'node') vessel.sas = 'hold'; note('Node done — ' + dl.toFixed(1) + ' m/s left'); }
 }
-const mapR = () => MAP.focus === 'moon' ? MOON.R : RE, MAP_MAX = 250 * RE;   // zoom range: 1.6 radii of the body in view to beyond the Moon
-function mapCentre(out) { return MAP.focus === 'moon' ? out.set(MOON.r[0], MOON.r[1], MOON.r[2]) : out.set(0, 0, 0); }
+const mapR = () => MAP.focus === 'moon' ? MOON.R : MAP.focus === 'sun' ? 0.05 * AU : RE, mapMax = () => MAP.focus === 'sun' ? 6 * AU : 250 * RE;   // zoom: 1.6 radii of the body in view (the Sun: 0.08 AU) to beyond the Moon (Mars' orbit)
+const MAP_NEXT = { earth: 'moon', moon: 'sun', sun: 'earth' };
+function mapCentre(out) { return MAP.focus === 'moon' ? out.set(MOON.r[0], MOON.r[1], MOON.r[2]) : MAP.focus === 'sun' ? out.fromArray(SUN_P) : out.set(0, 0, 0); }
 function mapFocus(body) {   // centre the map on the Earth or the Moon, framed round the ship
   MAP.focus = body; const r = vessel.r; mapCentre(_a); _b.set(r[0] - _a.x, r[1] - _a.y, r[2] - _a.z);
-  const rm = _b.length(); MAP.yaw = Math.atan2(_b.x, _b.z); MAP.pitch = clamp(Math.asin(_b.y / rm) + 0.35, -1.4, 1.4); MAP.dist = clamp(2.6 * rm, 4 * mapR(), MAP_MAX);
+  const rm = _b.length(); MAP.yaw = Math.atan2(_b.x, _b.z); MAP.pitch = clamp(Math.asin(_b.y / rm) + 0.35, -1.4, 1.4); MAP.dist = clamp(2.6 * rm, 4 * mapR(), mapMax());
+  MAP.sun.visible = body === 'sun'; camera.far = body === 'sun' ? 2e12 : 2e9; camera.updateProjectionMatrix();
+  if (body === 'sun') { mapSunOrbits(); MAP.pitch = 1.1; MAP.dist = 3.4 * AU; MAP.t = 0; }
 }
 function mapToggle() {
   if (mode !== 'flight') return;
   MAP.on = !MAP.on;
-  if (MAP.on) mapFocus(relTo(vessel.r, vessel.v).moon ? 'moon' : 'earth');
-  note(MAP.on ? 'Map — Tab: destination · drag to turn, wheel / pinch to zoom, B Earth / Moon, M back' : 'Flight view');
+  if (MAP.on) mapFocus(relTo(vessel.r, vessel.v).moon ? 'moon' : Math.hypot(vessel.r[0], vessel.r[1], vessel.r[2]) > 2e9 ? 'sun' : 'earth'); else mapFocus('earth');
+  note(MAP.on ? 'Map — Tab: destination · drag to turn, wheel / pinch to zoom, B Earth / Moon / Sun, M back' : 'Flight view');
 }
 function mapUpdate() {   // every frame in map view: lines at 10 Hz, markers sized to stay visible
   MAP.root.visible = MAP.on && mode === 'flight'; if (!MAP.root.visible) return;
@@ -4161,6 +4199,14 @@ function mapUpdate() {   // every frame in map view: lines at 10 Hz, markers siz
     M.ca.visible = C.num && C.ca < 3 * MOON.soi; M.mca.visible = M.ca.visible && C.ca > MOON.soi;   // closest approach (and the Moon then, on a miss)
     if (M.ca.visible) { if (C.ca < MOON.soi) M.ca.position.set(MOON.r[0] + C.caR[0] - C.caM[0], MOON.r[1] + C.caR[1] - C.caM[1], MOON.r[2] + C.caR[2] - C.caM[2]); else M.ca.position.fromArray(C.caR); M.mca.position.fromArray(C.caM); }
     M.node.visible = NODE.on; for (const l of MAP.plan.lines) l.visible = NODE.on && l.visible;
+    if (MAP.focus === 'sun') {   // your path about the Sun, the planets now, and the planned Mars transfer
+      ephAt(simT); sunGeo(simT, _sgr, _sgv);
+      for (let i = 0; i < 3; i++) { _dsr[i] = r[i] - _sgr[i]; _dsv[i] = v[i] - _sgv[i]; }
+      orbitLine(MAP.helL, _dsr, _dsv, null, null, MU_SUN, null, 4e12);
+      MAP.pm[0].position.set(-_sgr[0], -_sgr[1], -_sgr[2]); MAP.pm[3].position.set(0, 0, 0);
+      for (let j = 0; j < 2; j++) MAP.pm[j + 1].position.set(EPH.p[3 * j] - EPH.s[0], EPH.p[3 * j + 1] - EPH.s[1], EPH.p[3 * j + 2] - EPH.s[2]);
+      MAP.xferL.visible = !!MARS.plan; if (MARS.plan) orbitLine(MAP.xferL, MARS.plan.r1, MARS.plan.v1, null, null, MU_SUN, null, 4e12);
+    }
     destPreview();
     const rv = hasTgt(MIS.active?.c);
     MAP.marks.imp.visible = IMP.ok; MAP.marks.tgt.visible = !!MIS.active?.c.pt || rv; MAP.tgtL.visible = rv;
@@ -4176,6 +4222,7 @@ function mapUpdate() {   // every frame in map view: lines at 10 Hz, markers siz
   if (MIS.active?.c.pt) MAP.marks.tgt.position.copy(MIS.active.c.pt).applyQuaternion(earthQ);
   else if (hasTgt(MIS.active?.c)) { tgtAt(MIS.active.c, simT, TGT.r, TGT.v); MAP.marks.tgt.position.set(TGT.r[0], TGT.r[1], TGT.r[2]); }
   for (const k in MAP.marks) { const m = MAP.marks[k]; if (k !== 'mca') m.scale.setScalar(Math.max(2e3, 0.006 * _a.copy(m.position).sub(camECI).length())); }
+  if (MAP.sun.visible) { MAP.sun.position.fromArray(SUN_P); for (const m of MAP.pm) m.scale.setScalar(0.008 * _a.copy(m.position).add(MAP.sun.position).sub(camECI).length()); }
 }
 
 // =============================================================== quicksave / quickload (F5 / F9): the whole flight
@@ -4187,7 +4234,7 @@ function quicksave() {
   const S = { ver: 2, simT, craft: LAUNCH_CRAFT, myPad, gs: [...on], stageIdx: vessel.stageIdx, status: vessel.status, body: vessel.body, r: [...vessel.r], v: [...vessel.v], q: vessel.q.toArray(),
     w: vessel.w.toArray(), ecef: vessel.ecef.toArray(), qE: vessel.qE.toArray(), throttle: vessel.throttle, sas: vessel.sas, sasOn: vessel.sasOn, rcsOn: vessel.rcsOn,
     pool: vessel.pool, mono: vessel.mono, ec: vessel.ec, maxQ: vessel.maxQ, releaseT: vessel.releaseT,
-    assist: vessel.assist && { phase: vessel.assist.phase, stageAt: vessel.assist.stageAt, n: vessel.assist.n?.toArray(), alt: vessel.assist.alt, xfer: vessel.assist.xfer || '', mcc: vessel.assist.mcc || 0 }, dvUsed: vessel.dvUsed, maxAlt: vessel.maxAlt, minMoonAlt: Math.min(vessel.minMoonAlt, 1e12), moonLanded: vessel.moonLanded, flight: vessel.flight, creative: vessel.creative, ps: all.map(p => [p.lit ? 1 : 0, p.state || '', p.fill || 0, p.T, p.abl, p.out, p.ign]) };
+    assist: vessel.assist && { phase: vessel.assist.phase, stageAt: vessel.assist.stageAt, n: vessel.assist.n?.toArray(), alt: vessel.assist.alt, xfer: vessel.assist.xfer || '', mcc: vessel.assist.mcc || 0 }, mars: MARS.plan && { tDep: MARS.plan.tDep, tArr: MARS.plan.tArr, tL: MARS.plan.tL, aim: [...MARS.plan.aim], r1: [...MARS.plan.r1], v1: [...MARS.plan.v1], vinf: [...MARS.plan.vinf], n: MARS.plan.n.toArray() }, dvUsed: vessel.dvUsed, maxAlt: vessel.maxAlt, minMoonAlt: Math.min(vessel.minMoonAlt, 1e12), moonLanded: vessel.moonLanded, flight: vessel.flight, creative: vessel.creative, ps: all.map(p => [p.lit ? 1 : 0, p.state || '', p.fill || 0, p.T, p.abl, p.out, p.ign]) };
   try { localStorage.setItem(QS_KEY, JSON.stringify(S)); note('Quicksaved — F9 to load'); } catch { note('Quicksave failed: storage full'); }
 }
 function quickload() {
@@ -4211,7 +4258,8 @@ function quickload() {
   Object.assign(vessel, { stageIdx: S.stageIdx, status: S.status, body: S.body, throttle: clamp(+S.throttle || 0, 0, 1), sas: S.sas, sasOn: S.sasOn === true, rcsOn: S.rcsOn === true, pool: S.pool, mono: S.mono, ec: clamp(+S.ec || 0, 0, vessel.ecMax), maxQ: +S.maxQ || 0, releaseT: Number.isFinite(S.releaseT) ? S.releaseT : -1 });
   vessel.r.set(S.r); vessel.v.set(S.v); vessel.q.fromArray(S.q); vessel.w.fromArray(S.w); vessel.ecef.fromArray(S.ecef); vessel.qE.fromArray(S.qE);
   vessel.assist = S.assist && typeof S.assist.phase === 'string' ? { phase: S.assist.phase, stageAt: +S.assist.stageAt || -1, dir: new THREE.Vector3(),
-    n: okV(S.assist.n, 3) ? new THREE.Vector3().fromArray(S.assist.n) : new THREE.Vector3(0, 1, 0), alt: +S.assist.alt || 200e3, xfer: S.assist.xfer === 'gto' || S.assist.xfer === 'moon' ? S.assist.xfer : '', mcc: +S.assist.mcc || 0 } : null;
+    n: okV(S.assist.n, 3) ? new THREE.Vector3().fromArray(S.assist.n) : new THREE.Vector3(0, 1, 0), alt: +S.assist.alt || 200e3, xfer: ['gto', 'moon', 'mars'].includes(S.assist.xfer) ? S.assist.xfer : '', mcc: +S.assist.mcc || 0 } : null;
+  const M = S.mars; MARS.plan = M && ['tDep', 'tArr', 'tL'].every(k => Number.isFinite(M[k])) && ['aim', 'r1', 'v1', 'vinf', 'n'].every(k => okV(M[k], 3)) ? { tDep: M.tDep, tArr: M.tArr, tL: M.tL, aim: Float64Array.from(M.aim), r1: Float64Array.from(M.r1), v1: Float64Array.from(M.v1), vinf: Float64Array.from(M.vinf), n: new THREE.Vector3().fromArray(M.n) } : null;
   vessel.dvUsed = +S.dvUsed || 0; vessel.maxAlt = +S.maxAlt || 0; vessel.minMoonAlt = S.minMoonAlt < 1e12 ? +S.minMoonAlt : Infinity; vessel.moonLanded = S.moonLanded === true; vessel.flight = Number.isInteger(S.flight) ? S.flight : 0; vessel.creative = S.creative === true;
   craftProps(); if (vessel.status !== 'flight') attach();
   const A = vessel.assist;   // a transfer in progress: its node and planner are not saved, so plan again from here
@@ -4418,6 +4466,132 @@ function marsPhase() {   // heliocentric angle Mars leads the Earth by (about th
   return { ph, lead, wait: ((ph - lead) % 360 + 360) % 360 / (0.985609 - 0.524033) * 86400 };   // synodic: the lead shrinks 0.4616°/day
 }
 function moonPlane(t) { ephAt(t); const m = EPH.m, w = EPH.mv; return new THREE.Vector3(m[1] * w[2] - m[2] * w[1], m[2] * w[0] - m[0] * w[2], m[0] * w[1] - m[1] * w[0]).normalize(); }   // the Moon's orbit plane (launch into it for a translunar burn)
+// ---- Mars. marsPlan scans departures round the open and the next window and transfer times (a porkchop of Lambert
+// solutions about the Sun, least departure v∞ + 0.3 arrival v∞; a late window 0.6 km/s dearer waits for the next), aims
+// MARS_B off Mars' centre across the approach (B·T in the B-plane, T in the ecliptic) and finds the launch time whose
+// parking orbit plane holds the departure asymptote. In orbit the injection sits ν∞ = acos(−1/e) before the asymptote
+// (marsBurn); marsInj then refines the departure v∞ on the true n-body path (Newton, B-plane miss < 50 km) and the burn
+// steers closed loop onto that hyperbola (hypV). Course checks 3 days out, halfway, 45 and 10 days before Mars (marsCorr,
+// the same B-plane solve from where you are); trims under 2 m/s on the RCS to 1 cm/s.
+const MARS = { plan: null }, MARS_B = 3e7, SYN_MARS = 360 / (0.985609 - 0.524033) * 86400, ECL = [0, Math.cos(23.4392911 * D2R), Math.sin(23.4392911 * D2R)];
+const stC = z => z > 1e-6 ? (1 - Math.cos(Math.sqrt(z))) / z : z < -1e-6 ? (Math.cosh(Math.sqrt(-z)) - 1) / -z : 0.5 - z / 24;
+const stS = z => { if (z > 1e-6) { const q = Math.sqrt(z); return (q - Math.sin(q)) / q ** 3; } if (z < -1e-6) { const q = Math.sqrt(-z); return (Math.sinh(q) - q) / q ** 3; } return 1 / 6 - z / 120; };
+function lambert(r1, r2, tof, mu, v1, v2) {   // prograde about the ecliptic pole, one revolution at most (universal variables, Curtis alg. 5.2, bisection on z)
+  const R1 = Math.hypot(r1[0], r1[1], r1[2]), R2 = Math.hypot(r2[0], r2[1], r2[2]), cz = (r1[1] * r2[2] - r1[2] * r2[1]) * ECL[0] + (r1[2] * r2[0] - r1[0] * r2[2]) * ECL[1] + (r1[0] * r2[1] - r1[1] * r2[0]) * ECL[2];
+  let th = Math.acos(clamp((r1[0] * r2[0] + r1[1] * r2[1] + r1[2] * r2[2]) / (R1 * R2), -1, 1)); if (cz < 0) th = 2 * Math.PI - th;
+  const A = Math.sin(th) * Math.sqrt(R1 * R2 / (1 - Math.cos(th))), y = z => R1 + R2 + A * (z * stS(z) - 1) / Math.sqrt(stC(z));
+  const F = z => { const Y = y(z); return Y < 0 ? -Infinity : (Y / stC(z)) ** 1.5 * stS(z) + A * Math.sqrt(Y) - Math.sqrt(mu) * tof; };   // rises with z
+  let lo = -100, hi = 4 * Math.PI * Math.PI - 1e-4;
+  for (let k = 0; k < 200; k++) { const m = (lo + hi) / 2; if (F(m) < 0) lo = m; else hi = m; }
+  const Y = y((lo + hi) / 2), f = 1 - Y / R1, g = A * Math.sqrt(Y / mu), gd = 1 - Y / R2;
+  for (let i = 0; i < 3; i++) { v1[i] = (r2[i] - f * r1[i]) / g; v2[i] = (gd * r2[i] - r1[i]) / g; }
+}
+const _mr = new Float64Array(3), _mv = new Float64Array(3), _mr2 = new Float64Array(3), _mv2 = new Float64Array(3), _ml1 = new Float64Array(3), _ml2 = new Float64Array(3);
+function marsWin(tw, t0) {   // the cheapest departure and flight time round one window: departure v∞ + 0.3 × arrival v∞ (the capture it leaves)
+  let best = null;
+  for (let td = Math.max(t0, tw - 60 * 86400); td <= tw + 60 * 86400; td += 4 * 86400) {
+    planetHelioRV(-1, td, _mr, _mv);
+    for (let tof = 120 * 86400; tof <= 400 * 86400; tof += 6 * 86400) {
+      planetHelioRV(1, td + tof, _mr2, _mv2); lambert(_mr, _mr2, tof, MU_SUN, _ml1, _ml2);
+      const c = Math.hypot(_ml1[0] - _mv[0], _ml1[1] - _mv[1], _ml1[2] - _mv[2]) + 0.3 * Math.hypot(_ml2[0] - _mv2[0], _ml2[1] - _mv2[1], _ml2[2] - _mv2[2]);
+      if (!best || c < best.c) best = { c, tDep: td, tArr: td + tof };
+    }
+  }
+  return best;
+}
+function marsPlan(tMin) {   // {tDep, tArr, aim, r1, v1 (the transfer about the Sun), vinf (Earth-relative), tL, n (launch time, parking plane)}
+  const t0 = tMin + 1.5 * 86400;   // the launch (up to 1.5 d before departure) must still be ahead
+  let tw = simT + marsPhase().wait; if (tw - SYN_MARS + 60 * 86400 >= t0) tw -= SYN_MARS;   // the window still open, if any
+  let best = marsWin(tw, t0); const nx = marsWin(tw + SYN_MARS, t0);
+  if (!best || nx.c < best.c - 600) best = nx;   // a late window costing 0.6 km/s more than the next one: wait for the next
+  const P = { tDep: best.tDep, tArr: best.tArr, aim: new Float64Array(3), r1: new Float64Array(3), v1: new Float64Array(3), vinf: new Float64Array(3), tL: best.tDep, n: new THREE.Vector3(0, 1, 0) };
+  planetHelioRV(-1, P.tDep, P.r1, _mv); planetHelioRV(1, P.tArr, _mr2, _mv2); lambert(P.r1, _mr2, P.tArr - P.tDep, MU_SUN, _ml1, _ml2);
+  const ax = (_ml2[1] - _mv2[1]) * ECL[2] - (_ml2[2] - _mv2[2]) * ECL[1], ay = (_ml2[2] - _mv2[2]) * ECL[0] - (_ml2[0] - _mv2[0]) * ECL[2], az = (_ml2[0] - _mv2[0]) * ECL[1] - (_ml2[1] - _mv2[1]) * ECL[0], al = Math.hypot(ax, ay, az);   // across the approach, in the ecliptic (v_rel × pole)
+  P.aim[0] = _mr2[0] + MARS_B * ax / al; P.aim[1] = _mr2[1] + MARS_B * ay / al; P.aim[2] = _mr2[2] + MARS_B * az / al;
+  lambert(P.r1, P.aim, P.tArr - P.tDep, MU_SUN, P.v1, _ml2); for (let i = 0; i < 3; i++) P.vinf[i] = P.v1[i] - _mv[i];
+  const vi = Math.hypot(P.vinf[0], P.vinf[1], P.vinf[2]), S = _e.set(P.vinf[0] / vi, P.vinf[1] / vi, P.vinf[2] / vi);
+  let bn = -2;   // launch: a day before departure, the time the plane through the site and the asymptote is least inclined (prograde)
+  for (let t = Math.max(tMin, P.tDep - 1.5 * 86400); t <= P.tDep - 0.25 * 86400; t += 300) { const n = siteECI(t, _b).cross(S).normalize(); if (n.y > bn) { bn = n.y; P.tL = t; P.n.copy(n); } }
+  return P;
+}
+const _mh = new THREE.Vector3(), _mu = new THREE.Vector3(), _mp = new THREE.Vector3(), _mS = new THREE.Vector3();
+function hypV(r, S, vi, out) {   // velocity at r on the Earth hyperbola whose outgoing asymptote is S (unit) at v∞ vi (Battin 1987, §7.4: v = ½(√D + v∞) Ŝ + ½(√D − v∞) r̂)
+  const rm = Math.hypot(r[0], r[1], r[2]), c = (r[0] * S.x + r[1] * S.y + r[2] * S.z) / rm, sd = Math.sqrt(vi * vi + 4 * MU / (rm * (1 + c)));
+  return out.copy(S).multiplyScalar((sd + vi) / 2).add(_e.set(r[0], r[1], r[2]).multiplyScalar((sd - vi) / (2 * rm)));
+}
+function marsBurn(o) {   // the injection from the parking orbit: time (perigee ν∞ before the asymptote) and prograde Δv, re-solved at that time
+  const P = MARS.plan, r = vessel.r, v = vessel.v, rp = Math.hypot(r[0], r[1], r[2]), n = 2 * Math.PI / o.period, vc = Math.sqrt(MU / rp);
+  _mh.set(r[1] * v[2] - r[2] * v[1], r[2] * v[0] - r[0] * v[2], r[0] * v[1] - r[1] * v[0]).normalize(); _mu.set(r[0], r[1], r[2]).divideScalar(rp);
+  let tb = simT + 600, vi = 0, dv = 3600;
+  for (let it = 0; it < 3; it++) {
+    planetHelioRV(-1, tb, _mr, _mv); lambert(_mr, P.aim, P.tArr - tb, MU_SUN, _ml1, _ml2);
+    _mS.set(_ml1[0] - _mv[0], _ml1[1] - _mv[1], _ml1[2] - _mv[2]); vi = _mS.length(); _mS.divideScalar(vi).addScaledVector(_mh, -_mS.dot(_mh)).normalize();
+    const nu = Math.acos(-1 / (1 + rp * vi * vi / MU)); _mp.copy(_mS).multiplyScalar(Math.cos(nu)).addScaledVector(_b.copy(_mh).cross(_mS), -Math.sin(nu));
+    let ph = Math.atan2(_c.copy(_mu).cross(_mp).dot(_mh), _mu.dot(_mp)); if (ph < 0) ph += 2 * Math.PI;
+    let ta = ph / n; if (ta < burnTime(dv) / 2 + 120) ta += o.period;
+    tb = simT + ta; dv = Math.sqrt(vi * vi + 2 * MU / rp) - vc;
+  }
+  return { t: tb, dv, vi, S: _mS.clone() };
+}
+function marsMcc() { NODE.on = false; NODE.at = 'xfer'; TLI.mcc = true; TLI.gen = marsCorr(simT); }   // a course check: planned in slices (tliPump)
+const MC = { r0: new Float64Array(3), v0: new Float64Array(3), vp: new Float64Array(3), V: new Float64Array(3), w: new THREE.Vector3(), s: new THREE.Vector3(),
+  r: new Float64Array(3), v: new Float64Array(3), x: new Float64Array(3), e: new Float64Array(2), J: new Float64Array(6), rel: new Float64Array(6), d: 0, tA: 0, hit: false, h: { h: 0 } };
+const mcStep = (t, y) => {   // on each step of a planned path: stop at Mars' sphere of influence, or at the closest pass if it misses it; keep the Mars-relative state
+  ephAt(t); for (let i = 0; i < 3; i++) { MC.rel[i] = y[i] - EPH.p[3 + i]; MC.rel[i + 3] = y[i + 3] - EPH.pv[3 + i]; }
+  const d = Math.hypot(MC.rel[0], MC.rel[1], MC.rel[2]);
+  if (d < PLANETS[1].soi || d > MC.d && t > MC.tA - 60 * 86400) return MC.hit = true;
+  MC.d = d; return false;
+};
+function* mcEval(tb, tA, dx, dy, dz) {   // the true n-body path from the burn (velocity MC.v0 + Δv, ECI) to Mars, in 10-day slices; MC.e = its B-plane miss (B·T − MARS_B, B·R)
+  MC.r.set(MC.r0); MC.v[0] = MC.v0[0] + dx; MC.v[1] = MC.v0[1] + dy; MC.v[2] = MC.v0[2] + dz; MC.h.h = 0; MC.d = Infinity; MC.tA = tA; MC.hit = false;
+  for (let t = tb; t < tA + 60 * 86400 && !MC.hit; t += 864000) { propagate(MC.r, MC.v, t, 864000, MC.h, mcStep); yield; }
+  const R = MC.rel, rm = Math.hypot(R[0], R[1], R[2]), v2 = R[3] ** 2 + R[4] ** 2 + R[5] ** 2, mu = PLANETS[1].mu, s = _mS, B = _mp;
+  if (rm < PLANETS[1].soi && v2 > 2 * mu / rm) {   // inside: the Mars hyperbola's incoming asymptote ŝ = P̂/e + Q̂ √(e²−1)/e and B = ŝ × h / v∞
+    const h = _mh.set(R[1] * R[5] - R[2] * R[4], R[2] * R[3] - R[0] * R[5], R[0] * R[4] - R[1] * R[3]), rv = R[0] * R[3] + R[1] * R[4] + R[2] * R[5], k = v2 - mu / rm;
+    const P = _mu.set((k * R[0] - rv * R[3]) / mu, (k * R[1] - rv * R[4]) / mu, (k * R[2] - rv * R[5]) / mu), e = P.length(), vi = Math.sqrt(v2 - 2 * mu / rm); P.divideScalar(e);
+    s.copy(h).normalize().cross(P).multiplyScalar(Math.sqrt(e * e - 1) / e).addScaledVector(P, 1 / e); B.copy(s).cross(h).divideScalar(vi);
+  } else { s.set(R[3], R[4], R[5]).normalize(); B.set(R[0], R[1], R[2]).addScaledVector(s, -(R[0] * s.x + R[1] * s.y + R[2] * s.z)); }   // a miss: the straight-line pass
+  const T = _b.set(s.y * ECL[2] - s.z * ECL[1], s.z * ECL[0] - s.x * ECL[2], s.x * ECL[1] - s.y * ECL[0]).normalize(), Rr = _c.copy(s).cross(T);
+  MC.e[0] = B.dot(T) - MARS_B; MC.e[1] = B.dot(Rr);
+}
+function newton23(J, e0, e1, x) {   // the least Δv change that zeroes both miss components: x −= Jᵀ (J Jᵀ)⁻¹ e, capped at 200 m/s; false if singular
+  const a = J[0] * J[0] + J[1] * J[1] + J[2] * J[2], b = J[0] * J[3] + J[1] * J[4] + J[2] * J[5], c = J[3] * J[3] + J[4] * J[4] + J[5] * J[5], det = a * c - b * b;
+  if (!isFinite(det) || !det) return false;
+  const y0 = (c * e0 - b * e1) / det, y1 = (a * e1 - b * e0) / det, d0 = -(J[0] * y0 + J[3] * y1), d1 = -(J[1] * y0 + J[4] * y1), d2 = -(J[2] * y0 + J[5] * y1), dl = Math.hypot(d0, d1, d2), sc = dl > 200 ? 200 / dl : 1;
+  x[0] += d0 * sc; x[1] += d1 * sc; x[2] += d2 * sc; return true;
+}
+function* marsSolve(tb, x, vel) {   // Newton over x (3 components): vel(x) -> the velocity at the burn; done when the B-plane miss is under 50 km
+  const tA = MARS.plan.tArr, e = MC.e, J = MC.J, h = 0.1, w = MC.w;
+  for (let k = 0; k < 10; k++) {
+    vel(x[0], x[1], x[2]); yield* mcEval(tb, tA, w.x, w.y, w.z); const e0 = e[0], e1 = e[1], miss = Math.hypot(e0, e1);
+    if (miss < 5e4) return miss;
+    for (let j = 0; j < 3; j++) { vel(x[0] + (j === 0) * h, x[1] + (j === 1) * h, x[2] + (j === 2) * h); yield* mcEval(tb, tA, w.x, w.y, w.z); J[j] = (e[0] - e0) / h; J[3 + j] = (e[1] - e1) / h; }
+    if (!newton23(J, e0, e1, x)) break;
+  }
+  return -1;
+}
+function* marsInj(A, tb) {   // the injection on the true path: the departure v∞ vector (the hyperbola through the burn point, hypV) that the n-body path carries through the B-plane aim
+  const V = MC.V, w = MC.w, s = MC.s, r0 = MC.r0;
+  r0.set(vessel.r); MC.vp.set(vessel.v); MC.h.h = 0; propagate(r0, MC.vp, simT, tb - simT, MC.h); MC.v0.fill(0);
+  V[0] = A.S.x * A.vi; V[1] = A.S.y * A.vi; V[2] = A.S.z * A.vi;
+  const miss = yield* marsSolve(tb, V, (a, b, c) => { const l = Math.hypot(a, b, c); return hypV(r0, s.set(a / l, b / l, c / l), l, w); });
+  if (miss < 0) return TLI.res = null;
+  const l = Math.hypot(V[0], V[1], V[2]); A.S.set(V[0] / l, V[1] / l, V[2] / l); A.vi = l; hypV(r0, A.S, l, w);
+  for (let i = 0; i < 3; i++) MC.x[i] = w.getComponent(i) - MC.vp[i];
+  return TLI.res = { t: tb, mars: true, inj: true, miss };
+}
+function* marsCorr(t0) {   // course check 10 min ahead: the burn's ECI Δv that carries the real path (Sun, Earth, Moon, planets) through the B-plane aim
+  const tb = t0 + 600, x = MC.x; MC.r0.set(vessel.r); MC.v0.set(vessel.v); MC.h.h = 0; propagate(MC.r0, MC.v0, t0, 600, MC.h); x.fill(0);
+  const miss = yield* marsSolve(tb, x, (a, b, c) => MC.w.set(a, b, c));
+  return TLI.res = miss < 0 ? null : { t: tb, mars: true, miss };
+}
+const MARS_CHK = P => [P.tDep + (P.tArr - P.tDep) / 2, P.tArr - 45 * 86400, P.tArr - 10 * 86400];   // course checks after the first (3 days out): halfway, 45 and 10 days before Mars
+function marsNext(A) {   // after a course check (burned, or none needed): the next one still ahead, then hand back
+  vessel.throttle = 0;
+  if (!A.mcc) { A.mcc = simT + 3 * 86400; A.phase = 'wait'; return note('Trans-Mars injection done — the autopilot checks the course in 3 days (warp is safe)'); }
+  for (const t of MARS_CHK(MARS.plan)) if (t > simT + 86400) { A.mcc = t; A.phase = 'wait'; return note(`On course — next check in ${fmtT(t - simT)} (warp is safe)`); }
+  vessel.assist = null; vessel.sas = 'pro'; vessel.sasOn = true; note(`On course for Mars: flyby in ${fmtT(MARS.plan.tArr - simT)} — B: the solar system map, warp to arrive`);
+}
 function planeNormal(inc, raan) { return new THREE.Vector3(Math.sin(inc) * Math.sin(raan), Math.cos(inc), Math.sin(inc) * Math.cos(raan)); }   // RAAN Ω measured as atan2(h.x, h.z), as in raanOf
 function raanOf(r, v) { const hx = r[1] * v[2] - r[2] * v[1], hz = r[0] * v[1] - r[1] * v[0]; return (Math.atan2(hx, hz) + 2 * Math.PI) % (2 * Math.PI); }
 function siteECI(t, out) { return out.copy(SITE_O).applyQuaternion(_q.setFromAxisAngle(Y_AXIS, earthAng(t))); }
@@ -4436,7 +4610,8 @@ const DEST_L = [
   { k: 'iss', name: 'Space-station orbit', sub: '400 km circular, 51.6°', alt: 400e3, inc: 51.6 * D2R },
   { k: 'polar', name: 'Polar orbit', sub: '600 km circular, 90°', alt: 600e3, inc: 90 * D2R },
   { k: 'gto', name: 'Geostationary transfer', sub: '200 km parking orbit, then a burn at the equator to 35,786 km', alt: 200e3, inc: 0, xfer: 'gto' },
-  { k: 'moon', name: 'The Moon', sub: 'parking orbit in the Moon\'s plane, then a free-return injection', alt: 200e3, xfer: 'moon' }];
+  { k: 'moon', name: 'The Moon', sub: 'parking orbit in the Moon\'s plane, then a free-return injection', alt: 200e3, xfer: 'moon' },
+  { k: 'mars', name: 'Mars', sub: 'waits for the Mars window, parks in orbit, a Lambert transfer injection, course checks on the way; flies past at ~25,000 km', alt: 200e3, inc: 0, xfer: 'mars' }];
 const DEST = { k: '', set: false, el: document.getElementById('dest'), A: { n: new THREE.Vector3(), alt: 200e3 } };
 function destNext() { destPick(DEST_L[(DEST_L.findIndex(d => d.k === DEST.k) + 1) % DEST_L.length].k); }   // VR: the next destination (the pop-up is not in the headset)
 function destGet() { return DEST.k ? DEST_L.find(d => d.k === DEST.k) : null; }
@@ -4462,7 +4637,7 @@ function destToggle() {   // the destination pop-up (console DEST key, the bar, 
   if (mode !== 'flight') return note('Board first: the destination is set from the cockpit');
   document.exitPointerLock(); destDraw(); E.style.display = 'flex';
 }
-const DEST_DV = { '': 9.4, leo: 9.4, iss: 9.8, polar: 10.0, gto: 11.9, moon: 12.7 };   // km/s of vacuum Δv from the pad (gravity, drag and steering losses included)
+const DEST_DV = { '': 9.4, leo: 9.4, iss: 9.8, polar: 10.0, gto: 11.9, moon: 12.7, mars: 13.2 };   // km/s of vacuum Δv from the pad (gravity, drag and steering losses included)
 function destDraw() {
   const box = DEST.el.firstChild; box.textContent = '';
   const el = (tag, cls, text, parent) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; (parent || box).append(e); return e; };
@@ -4495,6 +4670,13 @@ function destPreview() {   // the planned orbit in amber while you have not reac
 function xferPlan(A, o) {   // in the parking orbit: place the transfer node
   A.phase = 'plan'; vessel.rcsOn = true;
   if (A.xfer === 'moon') { NODE.on = false; NODE.at = 'moon'; TLI.mcc = false; TLI.gen = tliPlan(simT, o.period); return; }
+  if (A.xfer === 'mars') {
+    if (!MARS.plan || MARS.plan.tDep - simT > 3 * 86400 || MARS.plan.tDep - simT < -3 * 86400) { vessel.assist = null; vessel.sas = 'pro'; vessel.sasOn = true; return note('No Mars window now — pick Mars on the pad and press G (it waits for the window)'); }
+    const b = marsBurn(o), have = dvSim(vessel.parts, vessel.chunks, vessel.pool, vessel.stageIdx, vessel.craft.nStages, 0, 0).reduce((a, x) => a + x.dv, 0);
+    if (have < b.dv) { vessel.assist = null; vessel.sas = 'pro'; vessel.sasOn = true; return note(`Mars injection needs ${b.dv.toFixed(0)} m/s, this vehicle has ${have.toFixed(0)} m/s left — parked in orbit`); }
+    A.S = b.S; A.vi = b.vi; NODE.on = false; NODE.at = 'xfer'; TLI.mcc = false; TLI.gen = marsInj(A, b.t);
+    return note('Planning the trans-Mars injection…');
+  }
   // GTO: the next equator crossing at least a minute and half the burn ahead (the transfer's apoapsis then lies over the equator)
   const r = _dsr, v = _dsv, step = o.period / 180, tMin = 60 + burnTime(2500) / 2; let t = 0, sPrev = vessel.r[1] < 0;
   r.set(vessel.r); v.set(vessel.v);
@@ -4515,25 +4697,35 @@ function xferPlan(A, o) {   // in the parking orbit: place the transfer node
   vessel.assist = null; note('No equator crossing found — assist off');
 }
 function xferFly(A) {   // wait for the plan, hold the burn attitude, burn at the node (throttled down for the last ~2 s), then hand back
-  vessel.rcsOn = true;
+  vessel.rcsOn = true; A.rcsB?.set(0, 0, 0);
   if (A.phase === 'wait') {   // coasting out: the midcourse correction is planned at A.mcc (as Apollo's MCC-1 / MCC-2 checks)
     vessel.throttle = 0; A.dir.set(vessel.v[0], vessel.v[1], vessel.v[2]).normalize();
     if (simT < A.mcc) return;
-    A.phase = 'plan'; NODE.at = 'moon'; TLI.mcc = true; TLI.gen = mccPlan(simT); return;
+    A.phase = 'plan'; if (A.xfer === 'mars') return marsMcc();
+    NODE.at = 'moon'; TLI.mcc = true; TLI.gen = mccPlan(simT); return;
   }
   if (A.phase === 'plan') {
     vessel.throttle = 0; A.dir.set(vessel.v[0], vessel.v[1], vessel.v[2]).normalize();
     if (TLI.gen) return;
+    if (!NODE.on && A.xfer === 'mars' && A.mcc) return marsNext(A);
     if (!NODE.on) { vessel.assist = null; vessel.sas = 'pro'; vessel.sasOn = true; return note(A.mcc ? 'On course to the Moon — M to watch, warp to arrive' : 'No transfer found from this orbit — assist off (Y to plan by hand)'); }
     A.phase = 'node';
   }
+  if (!NODE.on && A.xfer === 'mars') return marsNext(A);
   if (!NODE.on && A.xfer === 'moon' && !A.mcc) { vessel.throttle = 0; A.mcc = simT + 7200; A.phase = 'wait'; return note('Translunar injection done — the autopilot checks the course in 2 h (warp is safe)'); }
   if (!NODE.on) {
     vessel.throttle = 0; vessel.assist = null; vessel.sas = 'pro'; vessel.sasOn = true;
     return note(A.xfer === 'moon' ? 'On the way to the Moon — M to watch, Y for a midcourse correction' : 'Geostationary transfer flown — M to watch the climb to 35,786 km');
   }
-  const left = nodeLeft(_d), dl = left.length(); A.dir.copy(left).divideScalar(Math.max(dl, 1e-9));
-  const tb = burnTime(dl);
+  if (A.xfer === 'mars' && !A.mcc && A.S && simT >= NODE.t - burnTime(nodeLeft(_d).length()) / 2 - 20) {   // injection, closed loop: steer the velocity still to gain onto the hyperbola through here with the planned asymptote
+    hypV(vessel.r, A.S, A.vi, _d); _d.x -= vessel.v[0]; _d.y -= vessel.v[1]; _d.z -= vessel.v[2]; NODE.dvE.copy(_d).add(_b.copy(vessel.dvAcc).sub(NODE.acc0));
+  }
+  const left = nodeLeft(_d), dl = left.length(), tb = nodeBurn(dl);
+  if (NODE.tol < 0.3) {   // RCS trim: translate along the Δv left in the body frame, no turn (attitude held); full until the last 2 s, then eased to the cutoff
+    vessel.throttle = 0; if (simT < NODE.t - tb / 2) return;
+    (A.rcsB ||= new THREE.Vector3()).copy(left).applyQuaternion(_q.copy(vessel.q).invert()).divideScalar(Math.max(dl, 2 * rcsAcc(), 1e-9)); return;
+  }
+  A.dir.copy(left).divideScalar(Math.max(dl, 1e-9));
   vessel.throttle = simT >= NODE.t - tb / 2 && PH.axis.angleTo(A.dir) < 0.08 ? clamp(tb / 2, 0.05, 1) : 0;
 }
 function assistPlane(A) {   // the ascent assist's target: the chosen destination, else the accepted orbit contract, else a circular 200 km orbit due east
@@ -4541,6 +4733,7 @@ function assistPlane(A) {   // the ascent assist's target: the chosen destinatio
   A.win = false; A.xfer = d?.xfer || '';
   if (d) {
     A.alt = d.alt; if (d.xfer === 'moon') { A.n.copy(moonPlane(simT)); A.win = true; return; }
+    if (d.xfer === 'mars' && MARS.plan) { A.n.copy(MARS.plan.n); A.win = true; return; }   // the plane through the departure asymptote
     const lat = Math.asin(up.y), az = Math.asin(clamp(Math.cos(d.inc) / Math.cos(lat), -1, 1)), east = _b.set(up.z, 0, -up.x).normalize(), north = _c.copy(up).cross(east);
     A.n.copy(up).cross(_d.copy(north).multiplyScalar(Math.cos(az)).addScaledVector(east, Math.sin(az))).normalize(); return;
   }
@@ -5405,7 +5598,7 @@ function xrInput(dt) {
   }
   IN.pitch = IN.pitch || ly; IN.yaw = IN.yaw || lx;
   if (orbit && MAP.on) { MAP.yaw -= rx * 1.5 * dt; MAP.pitch = clamp(MAP.pitch + ry * 1.5 * dt, -1.5, 1.5); }
-  else if (zoom && MAP.on) MAP.dist = clamp(MAP.dist * Math.exp(ry * 2 * dt), 1.6 * mapR(), MAP_MAX);
+  else if (zoom && MAP.on) MAP.dist = clamp(MAP.dist * Math.exp(ry * 2 * dt), 1.6 * mapR(), mapMax());
   else if (orbit) { camYaw -= rx * 1.5 * dt; camPitch = clamp(camPitch + ry * 1.5 * dt, -1.5, 1.5); }
   else if (zoom) camDist = clamp(camDist * Math.exp(ry * 2 * dt), 15, 4e7);
   else { IN.roll = IN.roll || -rx; vessel.throttle = clamp(vessel.throttle - ry * 0.5 * dt, 0, 1); }
@@ -5432,7 +5625,7 @@ function wristKeys() {   // [label, action, lit] for the situation now (built on
   if (mode === 'foot') return [['Use', interact], ['Board', board], ['Mission ▸', boardToggle], ['Go: ' + TOUCH_BTN.travel[(XR.tp || 0) % TOUCH_BTN.travel.length][0], travelNext],
     ['Lift ▲', () => liftKey(true)], ['Lift ▼', () => liftKey(false)], ...W, ['Warp 1×', k('Slash')], ...V, ['Close', wristToggle]];
   if (EVA.on) return [['Back in', k('KeyF')], ['Map', k('KeyM'), MAP.on], ['View', k('Tab')], ...W, ...V, ['Close', wristToggle]];
-  if (MAP.on) return [['Flight', k('KeyM')], ['Earth / Moon', k('KeyB')], ['Node', k('KeyY'), NODE.on], dest, ['SAS → node', k('Digit4')], ['Stage', k('Space')], ...W, ['Jump ⏭', k('Digit9')], ['Close', wristToggle]];
+  if (MAP.on) return [['Flight', k('KeyM')], ['Earth / Moon / Sun', k('KeyB')], ['Node', k('KeyY'), NODE.on], dest, ['SAS → node', k('Digit4')], ['Stage', k('Space')], ...W, ['Jump ⏭', k('Digit9')], ['Close', wristToggle]];
   return [dest, ['Map', k('KeyM'), MAP.on], ['SAS', k('KeyT'), vessel.sasOn], ['RCS', k('KeyR'), vessel.rcsOn], ['Autopilot', toggleAssist, !!vessel.assist], ['Stage', k('Space')],
     ...W, CAB.on ? [CAB.seated ? 'Unstrap' : 'Strap in', k('KeyB'), CAB.seated] : ['Cabin', k('Tab')], [CAB.on && !CAB.seated && vessel.status === 'flight' ? 'EVA' : 'Exit', k('KeyF')], ...V];
 }
@@ -5899,7 +6092,7 @@ function warpCap() {   // highest warp this player's situation allows, and why
   const st = vessel.status, r = vessel.r, alt = Math.hypot(r[0], r[1], r[2]) - RE;
   let burning = false;   // on rails engines() is not run, so check what would burn now
   for (const e of vessel.parts) if (e.eng && e.lit && e.out < (e.eng.n || 1) && vessel.pool[e.g + ':' + e.eng.fuel] > 0 && (e.eng.solid || vessel.throttle > 0 || e.stuck >= 0)) { burning = true; break; }
-  const thrusting = vessel.thrust > 0 || vessel.releaseT > 0 || burning || (vessel.rcsOn && (IN.tf || IN.tr || IN.tu));
+  const thrusting = vessel.thrust > 0 || vessel.releaseT > 0 || burning || (vessel.rcsOn && (IN.tf || IN.tr || IN.tu || vessel.assist?.rcsB?.lengthSq()));
   if (mode !== 'flight') return [PHYS_WARP_MAX, mode === 'foot' ? 'on foot' : 'in the hangar'];
   if (dronesFlying()) return [PHYS_WARP_MAX, 'booster landing'];
   if (st === 'destroyed') for (const pc of WRECK.pcs) if (!pc.rest && (pc.moon ? Math.hypot(pc.r[0] - MOON.r[0], pc.r[1] - MOON.r[1], pc.r[2] - MOON.r[2]) - MOON.R < 2e4 : Math.hypot(pc.r[0], pc.r[1], pc.r[2]) - RE < ATM_TOP + 1e4)) return [PHYS_WARP_MAX, 'wreckage falling'];   // short physics steps until it is down
@@ -5913,13 +6106,14 @@ function warpCap() {   // highest warp this player's situation allows, and why
     const o = elements(r, vessel.v), left = o.tAp - 60; let w = 1; for (const x of WARPS) if (x <= left / 2) w = x;
     if (w < WARP_ORBIT) return [w, 'circularisation ahead'];
   }
-  if (st === 'flight' && NODE.on && NODE.dvE.lengthSq() > 0.09) {   // slow down toward the node stop (in multiplayer the host must hear it early)
-    const left = NODE.t - burnTime(nodeLeft(_a).length()) / 2 - 30 - simT;
-    if (left > 0) { let w = 1; for (const x of WARPS) if (x <= left / 2) w = x; if (w < WARP_ORBIT) return [w, 'node ahead']; }
-  }
-  if (st !== 'flight' || Math.hypot(r[0], r[1], r[2]) < 2 * MOON.soi + 3.85e8) return [WARP_ORBIT, 'near the Earth and the Moon'];
-  relTo(r, vessel.v); if (REL.pl >= 0) return [WARP_ORBIT, 'inside ' + REL.name + '\'s sphere of influence'];
-  return [WARPS[WARPS.length - 1], ''];
+  let sw = Infinity, why = '';
+  const stopAt = (left, k) => { if (left > 0) { let w = 1; for (const x of WARPS) if (x <= left / 2) w = x; if (w < sw) { sw = w; why = k; } } };
+  if (st === 'flight' && NODE.on && NODE.dvE.lengthSq() > 0.09) stopAt(NODE.t - nodeBurn(nodeLeft(_a).length()) / 2 - 30 - simT, 'node ahead');   // slow down toward the node stop (in multiplayer the host must hear it early)
+  if (st === 'flight' && vessel.assist?.phase === 'wait') stopAt(vessel.assist.mcc - simT, 'course check ahead');
+  if (st === 'flight' && TLI.gen) return [1, 'planning the burn'];   // the planner works in frame slices: no sim time passes the burn it is placing
+  relTo(r, vessel.v);
+  const cap = st !== 'flight' || Math.hypot(r[0], r[1], r[2]) < 2 * MOON.soi + 3.85e8 ? [WARP_ORBIT, 'near the Earth and the Moon'] : REL.pl >= 0 ? [WARP_ORBIT, 'inside ' + REL.name + '\'s sphere of influence'] : [WARPS[WARPS.length - 1], ''];
+  return sw < cap[0] ? [sw, why] : cap;
 }
 const RAIL = { r: new Float64Array(3), v: new Float64Array(3), h: { h: 30 }, hv: { h: 30 } };   // h: test runs, hv: the vessel's own rails
 const railMoon = (t, y) => { ephAt(t); const pm = Math.hypot(y[0] - EPH.p[3], y[1] - EPH.p[4], y[2] - EPH.p[5]); if (pm < vessel.minMars) vessel.minMars = pm; const d = Math.hypot(y[0] - EPH.m[0], y[1] - EPH.m[1], y[2] - EPH.m[2]) - MOON.R; if (d < vessel.minMoonAlt) vessel.minMoonAlt = d; return false; };   // lunar contracts: closest pass on rails too
@@ -6465,7 +6659,7 @@ altitude   ${fmtD(alt)}${moon ? ' above the Moon' : ''}${radar}
 speed      ${spd.toFixed(0)} m/s   ${vUp >= 0 ? '▲' : '▼'} ${Math.abs(vUp).toFixed(0)} m/s
 orbit      ${o.ap === Infinity ? 'escaping' : o.ap > 10e3 ? `high ${fmtD(o.ap)} · low ${o.pe > 0 ? fmtD(o.pe) : 'in the ground'}` : '—'}
 Δv left    ${dvTot.toFixed(0)} m/s · stage ${vessel.stageIdx + 1}/${vessel.craft.nStages}
-G ${vessel.gNow.toFixed(1)} · warp ${warp}×${warp !== WARPS[warpIdx] ? ` (${warpNote})` : ''}${moonLine()}${REL.pl >= 0 ? `\nin ${REL.name}'s sphere of influence (altitude and orbit are ${REL.name}'s)` : ''}${heatLine()}${nodeLine()}${impactLine()}${missionLine()}`;
+G ${vessel.gNow.toFixed(1)} · warp ${warp}×${warp !== WARPS[warpIdx] ? ` (${warpNote})` : ''}${moonLine()}${marsLine()}${REL.pl >= 0 ? `\nin ${REL.name}'s sphere of influence (altitude and orbit are ${REL.name}'s)` : ''}${heatLine()}${nodeLine()}${impactLine()}${missionLine()}`;
     hud2.textContent = `${guideLine(o, vUp, moon)}\nthrottle ${(vessel.throttle * 100).toFixed(0)} % · SAS ${vessel.sasOn ? vessel.sas : 'off'}${A ? ' · ASSIST' : ''}${NET.peer ? mp : ''}${MAP.on ? `\ndestination: ${destGet()?.name || 'mission / default'}` : ''}`;
     if (EVA.on) hud2.textContent += evaLine();
     else if (CAB.on && !CAB.seated) hud2.textContent += '\nfloating free · B seat';
@@ -6482,7 +6676,7 @@ surface spd  ${gs.toFixed(1)} m/s
 Ap ${o.ap === Infinity ? 'escape' : fmtD(o.ap)}   Pe ${fmtD(o.pe)}
 T-Ap ${fmtT(o.tAp)}  incl ${o.inc.toFixed(2)}°
 dyn press    ${(vessel.q_dyn / 1000).toFixed(1)} kPa (max ${(vessel.maxQ / 1000).toFixed(1)})
-AoA ${(vessel.alpha / D2R).toFixed(1)}°   G ${vessel.gNow.toFixed(2)}${moonLine()}${REL.pl >= 0 ? `\nin ${REL.name}'s sphere of influence (altitude and orbit are ${REL.name}'s)` : ''}${windLine(altE)}${failLine()}${heatLine()}${nodeLine()}${boosterLine()}${impactLine()}${missionLine()}`;
+AoA ${(vessel.alpha / D2R).toFixed(1)}°   G ${vessel.gNow.toFixed(2)}${moonLine()}${marsLine()}${REL.pl >= 0 ? `\nin ${REL.name}'s sphere of influence (altitude and orbit are ${REL.name}'s)` : ''}${windLine(altE)}${failLine()}${heatLine()}${nodeLine()}${boosterLine()}${impactLine()}${missionLine()}`;
   hud2.textContent =
 `mass ${(vessel.m / 1000).toFixed(1)} t   thr ${(vessel.throttle * 100).toFixed(0)} %
 thrust ${(F / 1000).toFixed(0)} kN   TWR ${twr.toFixed(2)}
@@ -6509,6 +6703,11 @@ function guideLine(o, vUp, moon) {   // the cozy guide: one suggestion for right
   if (o.pe > (moon ? 15e3 : ATM_TOP)) return `In ${moon ? 'lunar ' : ''}orbit · M map · Y plan a burn`;
   if (vUp < -1) return 'G: landing / entry assist';
   return 'Shift / C throttle · WASD steer · G autopilot';
+}
+function marsLine() {   // on the way: Mars' distance, and the arrival of the planned transfer
+  if (vessel.status !== 'flight' || Math.hypot(vessel.r[0], vessel.r[1], vessel.r[2]) < 2e9 || REL.pl >= 0) return '';
+  const d = Math.hypot(vessel.r[0] - EPH.p[3], vessel.r[1] - EPH.p[4], vessel.r[2] - EPH.p[5]) - PLANETS[1].R;
+  return `\nMars ${fmtD(d)}${MARS.plan && MARS.plan.tArr > simT ? ` · planned arrival in ${fmtT(MARS.plan.tArr - simT)}` : ''}`;
 }
 function moonLine() {   // where the path meets or passes the Moon (from the last flown-ahead path)
   const P = MAP.cur; if (vessel.status !== 'flight' || !P.num || !(P.ca < 3 * MOON.soi)) return '';
@@ -6556,7 +6755,7 @@ renderer.setAnimationLoop(t => {
   renderer.render(scene, camera);
 });
 
-if (TEST) window.__sim = { fleetLand, fleetLost, fleetLaunch, patchDraw, facBuy, facApply, fac, FAC, landHome, proveCheck, resBuy, RES, PROVE, compileCraft, repAdd, careerLoss, payOf, STARS, launchQuote, careerStock, careerRecover, loanTake, loanRepay, loanTick, loanOwed, boardDraw, PLANETS, EPH, ephAt, marsPhase, REL, relTo, warpCap, edEnter, T, TIERS, tierCheck, tierMet, careerLaunch, edPanelDraw, ED, TP, tpTick, tgtQuat, STN, vesselPort, undock, hasTgt, doorTick, PTR, pointerTick, keyNext, keyHit, KEY_RC, KEY_HIT, WRIST, wristTick, wristToggle, XR, SELF, complexRoot, camera, selfAvatar, avatarPose, makeAvatar, AVA_: () => AVA, HANDS, handPose, handsTick, destPick, DEST, NODE, destroy, WRECK, SND, COZY, CMX, SKY, ENV, envUpdate, CL, CLOUD, clTau, clMapAt, cloudLight, clHashT: clHash, MAT, sun, SMK, smokeTick, GLOW, PLUME_LIGHT, renderer, VRC, VIG, vigTarget, vigTick, horizonQ, rig, CRE, warpJump, updateFoot, P, EVA, evaStart, evaEnd, evaTick, evaTurn, evaInput, ladderDist, hatchECI, CAB, cabEnter, cabToggle, cabBuckle, cabMove, CABIN, TGT, tgtAt, rdvWindow, rdvPark, IN, vessel, C, P, surfaceBelow, droneAhead, ORB, elements, CAR, craftCost, careerSave, FAIL, failLine, MIS, WX, IMP, contracts, missionAccept, windAt, predictImpact, boardToggle, contractWindow, missionCheck, raanOf, stage, board, keys, debris, get simT() { return simT; },
+if (TEST) window.__sim = { MC, lambert, marsPlan, marsBurn, marsMcc, MARS, mapFocus, mapToggle, MAP, planetHelioRV, sunGeo, fleetLand, fleetLost, fleetLaunch, patchDraw, facBuy, facApply, fac, FAC, landHome, proveCheck, resBuy, RES, PROVE, compileCraft, repAdd, careerLoss, payOf, STARS, launchQuote, careerStock, careerRecover, loanTake, loanRepay, loanTick, loanOwed, boardDraw, PLANETS, EPH, ephAt, marsPhase, REL, relTo, warpCap, edEnter, T, TIERS, tierCheck, tierMet, careerLaunch, edPanelDraw, ED, TP, tpTick, tgtQuat, STN, vesselPort, undock, hasTgt, doorTick, PTR, pointerTick, keyNext, keyHit, KEY_RC, KEY_HIT, WRIST, wristTick, wristToggle, XR, SELF, complexRoot, camera, selfAvatar, avatarPose, makeAvatar, AVA_: () => AVA, HANDS, handPose, handsTick, destPick, DEST, NODE, destroy, WRECK, SND, COZY, CMX, SKY, ENV, envUpdate, CL, CLOUD, clTau, clMapAt, cloudLight, clHashT: clHash, MAT, sun, SMK, smokeTick, GLOW, PLUME_LIGHT, renderer, VRC, VIG, vigTarget, vigTick, horizonQ, rig, CRE, warpJump, updateFoot, P, EVA, evaStart, evaEnd, evaTick, evaTurn, evaInput, ladderDist, hatchECI, CAB, cabEnter, cabToggle, cabBuckle, cabMove, CABIN, TGT, tgtAt, rdvWindow, rdvPark, IN, vessel, C, P, surfaceBelow, droneAhead, ORB, elements, CAR, craftCost, careerSave, FAIL, failLine, MIS, WX, IMP, contracts, missionAccept, windAt, predictImpact, boardToggle, contractWindow, missionCheck, raanOf, stage, board, keys, debris, get simT() { return simT; },
   assist() { vessel.assist = null; toggleAssist(); },
   run(sec) { const n = Math.round(sec / DT); for (let i = 0; i < n; i++) { simT += DT; updateEarth(); step(DT); dronesTick(DT); wreckTick(DT); if (EVA.on) evaTick(DT); assistT += DT; if (assistT >= 0.1) { assistT = 0; assistUpdate(); } } }, DRONES, WATCH, toggleAssist,
   coast(sec) { propagate(vessel.r, vessel.v, simT, sec, RAIL.hv, railMoon); simT += sec; updateEarth(); }, propagate, ephAt, EPH, MOON, relElements, REL, moonH, moonHd, mPatches, CR, SUN, mapFocus, pathUpdate,
