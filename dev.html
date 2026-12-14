@@ -45,6 +45,7 @@ button.tg.on{border-color:rgba(255,180,90,.5);background:rgba(255,180,90,.1)}but
 input{cursor:text;width:70px;text-align:center}
 #bar{position:fixed;left:12px;bottom:12px;display:flex;gap:6px;z-index:4;font:12px system-ui,-apple-system,'Segoe UI',Roboto,sans-serif}
 #bar button{padding:5px 10px;font-size:12px;background:rgba(28,20,14,.62);border-color:rgba(255,210,160,.18);color:#e9dccd}#bar button:hover{background:rgba(48,36,26,.85)}
+#bar button.go{background:linear-gradient(180deg,#ffbe6e,#f09a3e);color:#241608;border-color:#ffc985;font-weight:650}#bar button.go kbd{color:#241608;background:rgba(0,0,0,.15)}
 #bar kbd{font:600 10px system-ui,sans-serif;margin-left:6px;padding:0 4px;border-radius:4px;background:rgba(255,255,255,.1);color:#cdbfb0}
 #after{position:fixed;left:50%;bottom:66px;transform:translateX(-50%);z-index:5;display:none;flex-direction:column;align-items:center;gap:8px;padding:12px 16px;border-radius:14px;background:rgba(28,20,14,.82);border:1px solid rgba(255,210,160,.2);box-shadow:0 8px 28px rgba(0,0,0,.45);font:14px system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;color:#efe6da;max-width:94vw}
 #after .t{font-weight:650}#after .row{justify-content:center}#after kbd{font:600 10px system-ui,sans-serif;margin-left:7px;padding:0 4px;border-radius:4px;background:rgba(0,0,0,.18)}
@@ -3272,6 +3273,38 @@ function flyAgain() {   // the same design back on the pad: in the seat if you w
   const fly = mode === 'flight'; resetVessel();
   if (fly) board(); else note(`${vessel.craft.name} is back on the pad`);
 }
+// GO: the whole game on one button. Pad clear: the cheapest stock rocket you may fly that reaches where you are going (vacuum Δv from the pad
+// against DEST_DV, lift-off TWR >= 1.15, unlocked parts and the high bay in a career); rolled out, crew aboard, autopilot flying it
+function quickPick() {
+  const k = destGet()?.k || 'leo', need = DEST_DV[k] * 1000, res = resNow(); let best = null, far = null;
+  for (const f of PRESETS) {
+    const craft = f(), cc = compileCraft(craft, res), pool = poolsOf(cc.parts);
+    if (CAR.on && (cc.parts.some(p => p.tp.tier > CAR.tier) || cc.parts.reduce((a, p) => Math.max(a, p.y + p.h), 0) > FAC_H[CAR.fac.h] + 0.01)) continue;
+    const dv = dvSim(cc.parts, cc.chunks, pool, 0, cc.nStages, 0).reduce((a, b) => a + b.dv, 0), twr = dvSim(cc.parts, cc.chunks, pool, 0, cc.nStages, 1)[0]?.twr ?? 0;
+    if (twr < 1.15) continue;
+    const c = { craft, dv, cost: CAR.on ? launchQuote(cc.parts).cash : craftCost(cc.parts, true) };
+    if (dv >= need && (!best || c.cost < best.cost)) best = c;
+    if (!far || dv > far.dv) far = c;
+  }
+  const pick = best || far, dn = (destGet() || DEST_L[1]).name;
+  if (pick) note(best ? `${pick.craft.name} for ${dn}: needs ${(need / 1000).toFixed(1)} km/s, it has ${(pick.dv / 1000).toFixed(1)}`
+    : `Nothing you can fly reaches ${dn} yet (${(need / 1000).toFixed(1)} km/s) — sending the ${pick.craft.name} (${(pick.dv / 1000).toFixed(1)} km/s)`);
+  else note('No stock rocket is unlocked yet — build one in the hangar');
+  return pick?.craft || null;
+}
+const QUICK = { craft: null, k: '' };   // the rocket GO picked, and for where (a new destination re-picks it while it waits on the pad)
+function quickGo() {
+  let fresh = false, after = false;
+  if (mode === 'build') { if (!ED.craft.parts.length) return note('Nothing to launch yet — pick a part to start'); edLaunch(); }
+  else {
+    const k = destGet()?.k || 'leo', auto = !!LAUNCH_CRAFT && LAUNCH_CRAFT === QUICK.craft; after = afterState();
+    fresh = vessel.status === 'none' || (after || vessel.status === 'pad') && auto && QUICK.k !== k || after && !LAUNCH_CRAFT;
+    if (fresh) { const c = quickPick(); if (!c) return; LAUNCH_CRAFT = QUICK.craft = c; QUICK.k = k; if (NET.live) netSend({ t: 'craft', craft: craftSpec() }, true); }
+    if (fresh || after) { resetVessel(); if (SPEC.i >= 0) specEnd(); }
+  }
+  if (vessel.status === 'pad' && (mode !== 'flight' || fresh || after)) board();
+  if (mode === 'flight' && !vessel.assist) toggleAssist();
+}
 function changeDesign() { if (LAUNCH_CRAFT) { ED.craft = JSON.parse(JSON.stringify(LAUNCH_CRAFT)); ED.pick = -1; ED.view = 0; edChanged(); } padClear(); MAP.on = false; CAB.on = false; EVA.on = false; mode = 'foot'; if (SPEC.i >= 0) specEnd(); edEnter(); }
 const AFTER = { el: document.getElementById('after'), st: '' };
 function afterDraw() {   // after a crash, a splashdown or a landing at home: one small card, three ways on
@@ -3806,6 +3839,8 @@ function keyAction(e) {   // a key press: from the keyboard, or { code, key } fr
     if (e.code === 'KeyE') liftKey(true);
     if (e.code === 'KeyQ') liftKey(false);
     if (e.code === 'KeyB') board();
+    if (e.code === 'KeyG') quickGo();
+    if (e.code === 'Tab') destToggle();
     if (e.code === 'KeyP') boardToggle();
     if (e.code === 'KeyF') interact();
     if (e.code === 'KeyN') netPrompt();
@@ -3835,7 +3870,7 @@ function keyAction(e) {   // a key press: from the keyboard, or { code, key } fr
   if (e.code === 'Digit1') { vessel.sas = 'hold'; vessel.sasOn = true; }
   if (e.code === 'Digit2') { vessel.sas = 'pro'; vessel.sasOn = true; }
   if (e.code === 'Digit3') { vessel.sas = 'retro'; vessel.sasOn = true; }
-  if (e.code === 'KeyG') toggleAssist();
+  if (e.code === 'KeyG') { if (afterState()) quickGo(); else toggleAssist(); }
   if (e.code === 'Digit4') { if (!NODE.on) note('No node — Y to place one'); else { vessel.sas = 'node'; vessel.sasOn = true; } }
   if (e.code === 'Digit5' || e.code === 'Digit6') { if (!hasTgt(MIS.active?.c)) note('No rendezvous target — P: mission board'); else if (fac().mc < 2) note('Target tools need the mission control upgrade (mission board: facilities)'); else { vessel.sas = e.code === 'Digit5' ? 'tgt' : 'rrel'; vessel.sasOn = true; } }
   if (e.code === 'KeyM') mapToggle();
@@ -3853,8 +3888,8 @@ addEventListener('keyup', e => keys.delete(e.code));
 // Buttons stand in for the keys of the current mode and go through keyAction, so every rule stays in one place.
 const TOUCH = { on: false, x: 0, z: 0, run: false, el: null, stick: null, knob: null, pad: null, mode: '', travel: false, more: false, look: new Map(), pinch: 0 };
 const TOUCH_BTN = {
-  foot: [['Jet ▲', 'Space', 1], ['Jet ▼', 'KeyC', 1], ['Use', 'KeyF'], ['Board', 'KeyB'], ['Watch', 'Digit0'], ['Missions', 'KeyP'], ['Lift ▲', 'KeyE'], ['Lift ▼', 'KeyQ'], ['Travel', 'travel'], ['Multi', 'KeyN']],
-  flight: [['Stage', 'Space'], ['Autopilot', 'KeyG'], ['Thr +', 'ShiftLeft', 1], ['Thr −', 'KeyC', 1], ['Full', 'KeyZ'], ['Cut', 'KeyX'], ['View', 'Tab'], ['Watch', 'Digit0'], ['Map', 'KeyM'], ['More ▸', 'more']],
+  foot: [['GO', 'KeyG'], ['Where', 'Tab'], ['Watch', 'Digit0'], ['Jet ▲', 'Space', 1], ['Jet ▼', 'KeyC', 1], ['Use', 'KeyF'], ['Board', 'KeyB'], ['Missions', 'KeyP'], ['Lift ▲', 'KeyE'], ['Lift ▼', 'KeyQ'], ['Travel', 'travel'], ['Multi', 'KeyN']],
+  flight: [['Autopilot', 'KeyG'], ['Watch', 'Digit0'], ['Stage', 'Space'], ['Thr +', 'ShiftLeft', 1], ['Thr −', 'KeyC', 1], ['Full', 'KeyZ'], ['Cut', 'KeyX'], ['View', 'Tab'], ['Map', 'KeyM'], ['More ▸', 'more']],
   more: [['◀ Less', 'more'], ['Roll ◀', 'KeyQ', 1], ['Roll ▶', 'KeyE', 1], ['Info', 'Backquote'], ['Seat', 'KeyB'], ['EVA / Exit', 'KeyF'], ['SAS', 'KeyT'], ['Prograde', 'Digit2'], ['Retro', 'Digit3'], ['Target', 'Digit5'], ['Kill rel', 'Digit6'],
     ['RCS', 'KeyR'], ['RCS fwd', 'KeyI', 1], ['RCS back', 'KeyK', 1], ['Warp −', 'Comma'], ['Warp +', 'Period'], ['Booster', 'KeyV'], ['Save', 'F5'], ['Load', 'F9'], ['Revert', 'Backspace']],
   map: [['Flight', 'KeyM'], ['Destination', 'Tab'], ['Earth / Moon / Sun', 'KeyB'], ['Node', 'KeyY'], ['Pro +', 'KeyU', 1], ['Pro −', 'KeyJ', 1], ['Nrm +', 'KeyI', 1], ['Nrm −', 'KeyK', 1], ['Rad +', 'KeyO', 1], ['Rad −', 'KeyL', 1],
@@ -4703,17 +4738,17 @@ function destPick(k) {
 const BAR = { el: document.getElementById('bar'), st: '' };
 function barDraw() {
   const vis = !renderer.xr.isPresenting && mode !== 'build' && AFTER.el.style.display !== 'flex' && [startEl, helpEl, boardEl, DEST.el].every(e => e.style.display !== 'flex');
-  const items = !vis ? [] : mode === 'foot' ? [['Board', 'B', 'KeyB'], ['Watch', '0', 'Digit0'], ['Missions', 'P', 'KeyP'], ['Multiplayer', 'N', 'KeyN'], ['Controls', 'H', 'KeyH']]
-    : [['Map', 'M', 'KeyM'], ['Watch', '0', 'Digit0'], ['Destination', 'Tab', 'dest'], ['Missions', 'P', 'KeyP'], ['Controls', 'H', 'KeyH'], ['All numbers', '`', 'Backquote']];
+  const items = !vis ? [] : mode === 'foot' ? [['GO', 'G', 'KeyG'], ['Where', 'Tab', 'dest'], ['Watch', '0', 'Digit0'], ['Board', 'B', 'KeyB'], ['Missions', 'P', 'KeyP'], ['Multiplayer', 'N', 'KeyN'], ['Controls', 'H', 'KeyH']]
+    : [['Autopilot', 'G', 'KeyG'], ['Where', 'Tab', 'dest'], ['Watch', '0', 'Digit0'], ['Map', 'M', 'KeyM'], ['Missions', 'P', 'KeyP'], ['Controls', 'H', 'KeyH'], ['All numbers', '`', 'Backquote']];
   const st = items.map(i => i[0]).join(); if (st === BAR.st) return; BAR.st = st; BAR.el.textContent = '';
   for (const [name, key, code] of items) {
-    const b = document.createElement('button'); b.textContent = name; const k = document.createElement('kbd'); k.textContent = key; b.append(k);
+    const b = document.createElement('button'); b.textContent = name; if (code === 'KeyG') b.className = 'go'; const k = document.createElement('kbd'); k.textContent = key; b.append(k);
     b.onclick = () => { if (code === 'dest') destToggle(); else keyAction({ code, key: '' }); BAR.st = ''; }; BAR.el.append(b);
   }
 }
 function destToggle() {   // the destination pop-up (console DEST key, the bar, Tab in the map)
   const E = DEST.el; if (E.style.display === 'flex') { E.style.display = 'none'; return; }
-  if (mode !== 'flight') return note('Board first: the destination is set from the cockpit');
+  if (mode !== 'flight' && mode !== 'foot') return;
   document.exitPointerLock(); destDraw(); E.style.display = 'flex';
 }
 const DEST_DV = { '': 9.4, leo: 9.4, iss: 9.8, polar: 10.0, gto: 11.9, moon: 12.7, mars: 13.2 };   // km/s of vacuum Δv from the pad (gravity, drag and steering losses included)
@@ -5703,8 +5738,8 @@ function wristKeys() {   // [label, action, lit] for the situation now (built on
   const dest = ['Dest: ' + dn.split(' ')[0], destNext], rocket = ['Rocket ▸', () => { WRIST.page = 'rocket'; WRIST.drawT = 0; }];
   if (WRIST.page === 'rocket' && mode !== 'build') return rocketKeys(dest, W);
   if (mode === 'build') return [['Exit', k('KeyF')], ['Launch', edLaunch], ['Remove', () => edDelete(ED.pick >= 0 ? ED.pick : ED.hover)], ['Move', () => edTake(ED.pick >= 0 ? ED.pick : ED.hover, true)], ['Copy', () => edTake(ED.pick >= 0 ? ED.pick : ED.hover, false)], ['Undo', () => edHistory(true)], ['Redo', () => edHistory(false)], ['Symmetry ×' + ED.sym, k('KeyZ')], ['Size ' + ED.size + ' m', edSize], ...V];
-  if (mode === 'foot') return [['Use', interact], ['Board', board], ['Mission ▸', boardToggle], ['Go: ' + TOUCH_BTN.travel[(XR.tp || 0) % TOUCH_BTN.travel.length][0], travelNext],
-    ['Lift ▲', () => liftKey(true)], ['Lift ▼', () => liftKey(false)], ...W, rocket, ...V, ['Close', wristToggle]];
+  if (mode === 'foot') return [['GO', quickGo], dest, ['Watch spot', specNext], ['Use', interact], ['Mission ▸', boardToggle], ['Travel: ' + TOUCH_BTN.travel[(XR.tp || 0) % TOUCH_BTN.travel.length][0], travelNext],
+    ['Lift ▲', () => liftKey(true)], ['Lift ▼', () => liftKey(false)], ...W, rocket, ['Close', wristToggle]];
   if (EVA.on) return [['Back in', k('KeyF')], ['Map', k('KeyM'), MAP.on], ['View', k('Tab')], ...W, rocket, ...V, ['Close', wristToggle]];
   if (MAP.on) return [['Flight', k('KeyM')], ['Earth / Moon / Sun', k('KeyB')], ['Node', k('KeyY'), NODE.on], dest, ['SAS → node', k('Digit4')], ['Stage', k('Space')], ...W, ['Jump ⏭', k('Digit9')], ['Close', wristToggle]];
   return [rocket, ['Map', k('KeyM'), MAP.on], ['SAS', k('KeyT'), vessel.sasOn], ['RCS', k('KeyR'), vessel.rcsOn], ['Autopilot', toggleAssist, !!vessel.assist], ['Stage', k('Space')],
@@ -7054,7 +7089,7 @@ if (TEST) window.__sim = { MC, lambert, marsPlan, marsBurn, marsMcc, MARS, mapFo
   run(sec) { const n = Math.round(sec / DT); for (let i = 0; i < n; i++) { simT += DT; updateEarth(); step(DT); dronesTick(DT); wreckTick(DT); if (EVA.on) evaTick(DT); assistT += DT; if (assistT >= 0.1) { assistT = 0; assistUpdate(); } } }, DRONES, WATCH, toggleAssist,
   coast(sec) { propagate(vessel.r, vessel.v, simT, sec, RAIL.hv, railMoon); simT += sec; updateEarth(); }, propagate, ephAt, EPH, MOON, relElements, REL, moonH, moonHd, mPatches, CR, SUN, mapFocus, pathUpdate,
   walk(code, sec) { keys.add(code); const n = Math.round(sec * 60); for (let i = 0; i < n; i++) updateFoot(1 / 60); keys.delete(code); },
-  liftKey, surfaceBelow, mode: () => mode, ED, PRESETS, PB, compileCraft, dvSim, poolsOf, edEnter, edExit, edLaunch, edPress, edRelease, edDelete, edNodes, edPointer, edHistory, edTake, edDrop, edNudge, edTweak, wristKeys, rocketKeys, SPEC, specNext, specEnd, flyAgain, afterState, changeDesign, AFTER, edChanged, edClick, edGhost, edSymCopies, edAssembly, edFits, edPlacementAt, keyAction, interact,
+  liftKey, surfaceBelow, mode: () => mode, ED, PRESETS, PB, compileCraft, dvSim, poolsOf, edEnter, edExit, edLaunch, edPress, edRelease, edDelete, edNodes, edPointer, edHistory, edTake, edDrop, edNudge, edTweak, wristKeys, rocketKeys, quickGo, quickPick, destPick, SPEC, specNext, specEnd, flyAgain, afterState, changeDesign, AFTER, edChanged, edClick, edGhost, edSymCopies, edAssembly, edFits, edPlacementAt, keyAction, interact,
   setCraft(c) { LAUNCH_CRAFT = c; resetVessel(); }, cam(y, p, d) { camYaw = y; camPitch = p; camDist = d; },
   moonLocal() { return new THREE.Vector3(MOON.r[0], MOON.r[1], MOON.r[2]).sub(_a.copy(SITE_O).applyQuaternion(earthQ)).normalize().applyQuaternion(earthQi).applyQuaternion(siteQi); }, MAP, NODE, TLI, tliEval, tliPlan, mccPlan, tliPump, nodeCycle, nodeSet, nodeLeft, burnTime, mapToggle, quicksave, quickload, heating, setSimT(t) { simT = t; updateEarth(); if (vessel.status !== 'flight') attach(); }, get board_mode() { return mode; }, NET, origin, patches, netHost, netJoin, myPad: () => myPad, warp: () => NET.effW, get av() { return NET.av; }, AVA, makeAvatar, avatarPose, renderer, scene, camera, get rv() { return NET.rv; }, warpIdx: v => warpIdx = v, setCam(p, y, d) { camPitch = p; camYaw = y; camDist = d; } };
 </script>
